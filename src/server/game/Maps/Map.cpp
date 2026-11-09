@@ -955,6 +955,8 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
             scratch.heaviestTaskX = task.x;
             scratch.heaviestTaskY = task.y;
             scratch.heaviestTaskPlayers = uint32(task.players.size());
+            scratch.heaviestTaskAlliance = uint32(std::count_if(task.players.begin(), task.players.end(),
+                [](Player const* player) { return player->GetTeamId() == TEAM_ALLIANCE; }));
         }
     }
 }
@@ -1006,6 +1008,7 @@ void Map::FinishPhase()
             _threadingStats.heaviestTaskX = scratch.heaviestTaskX;
             _threadingStats.heaviestTaskY = scratch.heaviestTaskY;
             _threadingStats.heaviestTaskPlayers = scratch.heaviestTaskPlayers;
+            _threadingStats.heaviestTaskAlliance = scratch.heaviestTaskAlliance;
         }
 
         scratch.updateObjectLog.clear();
@@ -1230,12 +1233,13 @@ void Map::LogThreadingStats()
     double const ticks = stats.ticks ? double(stats.ticks) : 1.0;
 
     LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, phase ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
-        "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players, deferred ops {}, "
-        "grid loads deferred {}, violations: {}",
+        "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players ({} alliance, "
+        "{} horde), deferred ops {}, grid loads deferred {}, violations: {}",
         GetId(), _threadsPerMap, stats.ticks,
         stats.phaseMs[0] / ticks, stats.phaseMs[1] / ticks, stats.phaseMs[2] / ticks, stats.phaseMs[3] / ticks,
         stats.serialMs / ticks, stats.heaviestTaskMs, stats.heaviestTaskX, stats.heaviestTaskY,
-        stats.heaviestTaskPlayers, stats.deferredOps, stats.gridLoadsDeferred, MapThreading::TakeViolationSummary(this));
+        stats.heaviestTaskPlayers, stats.heaviestTaskAlliance, stats.heaviestTaskPlayers - stats.heaviestTaskAlliance,
+        stats.deferredOps, stats.gridLoadsDeferred, MapThreading::TakeViolationSummary(this));
 
     _threadingStats = MapThreadingStats();
 }

@@ -205,6 +205,7 @@ struct MapWorkerScratch
     uint32 heaviestTaskX{0};
     uint32 heaviestTaskY{0};
     uint32 heaviestTaskPlayers{0};
+    uint32 heaviestTaskAlliance{0}; // Alliance players among heaviestTaskPlayers
 };
 
 class Map : public GridRefMgr<MapGridType>
@@ -700,6 +701,7 @@ private:
         uint32 heaviestTaskX{0};
         uint32 heaviestTaskY{0};
         uint32 heaviestTaskPlayers{0};
+        uint32 heaviestTaskAlliance{0};
         uint64 deferredOps{0};
         uint64 gridLoadsDeferred{0};
     };
