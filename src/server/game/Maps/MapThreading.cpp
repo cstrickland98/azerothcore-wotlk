@@ -16,14 +16,24 @@
  */
 
 #include "MapThreading.h"
+#include "Define.h"
 #include "Log.h"
 #include "Map.h"
 #include "Object.h"
+#include "StringFormat.h"
 #include <algorithm>
 #include <cstdlib>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
+
+#if AC_PLATFORM == AC_PLATFORM_WINDOWS
+// Declared here instead of including windows.h into the game library
+extern "C" __declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long framesToSkip,
+    unsigned long framesToCapture, void** backTrace, unsigned long* backTraceHash);
+extern "C" char __ImageBase;
+#endif
 
 namespace
 {
@@ -34,6 +44,24 @@ namespace
         uint64 logged = 0;
         std::unordered_map<uint32 /*mapId*/, uint64> sinceLastSummary;
     };
+
+    // Return addresses of the calling stack as offsets into worldserver.exe, symbolized offline against the PDB
+    // (bot-perf.symbolize_offsets.py). Empty where stack capture is not implemented.
+    std::string CaptureStackOffsets()
+    {
+        std::string out;
+#if AC_PLATFORM == AC_PLATFORM_WINDOWS
+        void* frames[32];
+        unsigned short const count = RtlCaptureStackBackTrace(2, 32, frames, nullptr);
+        uintptr_t const base = reinterpret_cast<uintptr_t>(&__ImageBase);
+        for (unsigned short i = 0; i < count; ++i)
+        {
+            uintptr_t const address = reinterpret_cast<uintptr_t>(frames[i]);
+            out += address >= base ? Acore::StringFormat(" +{:x}", address - base) : std::string(" ?");
+        }
+#endif
+        return out;
+    }
 
     std::mutex ViolationLock;
     std::unordered_map<std::string, ViolationSite> ViolationSites;
@@ -122,8 +150,8 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
 
     if (log)
         LOG_WARN("maps.threading", "Ownership violation at {}: object {} in grid [{},{}] written from the task of "
-            "grid [{},{}] on map {}", site ? site : "?", obj ? obj->GetGUID().ToString() : "<null>", gridX, gridY,
-            context.gridX, context.gridY, mapId);
+            "grid [{},{}] on map {}; stack{}", site ? site : "?", obj ? obj->GetGUID().ToString() : "<null>", gridX,
+            gridY, context.gridX, context.gridY, mapId, CaptureStackOffsets());
 }
 
 std::string MapThreading::TakeViolationSummary(Map const* map)
