@@ -28,6 +28,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "Map.h"
 #include "MoveSplineInit.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
@@ -73,6 +74,72 @@ namespace
             if (Player* targetPlayer = target->ToPlayer())
                 fn(targetPlayer);
         });
+    }
+
+    // Runs fn(target, source) for an action that changes another object than the script's owner. Outside colour
+    // passes, or when the running grid task may change target, it is a plain call. Otherwise it runs at the end of
+    // the pass on the task that owns target, with target and source looked up again by GUID: fn is skipped when
+    // target has left the world, and gets a null source when source is gone. fn must capture values only.
+    template <typename Fn>
+    void RunOnTarget(WorldObject* target, WorldObject* source, Fn fn)
+    {
+        Map* map = target->FindMap();
+        if (!map || !map->IsParallelPhase() || map->CanWriteNow(target))
+        {
+            fn(target, source);
+            return;
+        }
+
+        map->RunOnOwner(target, [fn = std::move(fn), sourceGuid = source ? source->GetGUID() : ObjectGuid::Empty](
+            WorldObject* owned) mutable
+        {
+            if (!owned->IsInWorld())
+                return;
+
+            fn(owned, sourceGuid ? owned->GetMap()->FindObjectForDeferredOp(sourceGuid) : nullptr);
+        });
+    }
+
+    // Starts timed action list id on a target running SmartAI or SmartGameObjectAI
+    void SetTargetScript9(WorldObject* target, SmartScriptHolder& e, uint32 id, WorldObject* invoker)
+    {
+        if (Creature* creature = target->ToCreature())
+        {
+            if (SmartAI* ai = CAST_AI(SmartAI, creature->AI()))
+                ai->SetScript9(e, id, invoker);
+            else
+                LOG_ERROR("sql.sql", "SmartScript: Action target Creature(entry: {}) is not using SmartAI, "
+                    "action skipped to prevent crash.", creature->GetEntry());
+        }
+        else if (GameObject* gameObject = target->ToGameObject())
+        {
+            if (SmartGameObjectAI* ai = CAST_AI(SmartGameObjectAI, gameObject->AI()))
+                ai->SetScript9(e, id, invoker);
+            else
+                LOG_ERROR("sql.sql", "SmartScript: Action target GameObject(entry: {}) is not using "
+                    "SmartGameObjectAI, action skipped to prevent crash.", gameObject->GetEntry());
+        }
+    }
+
+    // Stores a copy of targets as list id of a target running SmartAI or SmartGameObjectAI
+    void StoreTargetListOn(WorldObject* target, ObjectVector const& targets, uint32 id)
+    {
+        if (Creature* creature = target->ToCreature())
+        {
+            if (SmartAI* ai = CAST_AI(SmartAI, creature->AI()))
+                ai->GetScript()->StoreTargetList(ObjectVector(targets), id);
+            else
+                LOG_ERROR("sql.sql",
+                    "SmartScript: Action target for SMART_ACTION_SEND_TARGET_TO_TARGET is not using SmartAI, skipping");
+        }
+        else if (GameObject* gameObject = target->ToGameObject())
+        {
+            if (SmartGameObjectAI* ai = CAST_AI(SmartGameObjectAI, gameObject->AI()))
+                ai->GetScript()->StoreTargetList(ObjectVector(targets), id);
+            else
+                LOG_ERROR("sql.sql", "SmartScript: Action target for SMART_ACTION_SEND_TARGET_TO_TARGET is not using "
+                    "SmartGameObjectAI, skipping");
+        }
     }
 }
 
@@ -272,7 +339,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             mTextTimer = e.action.talk.duration;
             mUseTextTimer = true;
 
-            talker->AI()->Talk(e.action.talk.textGroupID, talkTarget, Milliseconds(e.action.talk.delay));
+            // the talker can be a target creature, far from the owner
+            RunOnTarget(talker, talkTarget, [textGroupId = e.action.talk.textGroupID, delay = e.action.talk.delay](
+                WorldObject* talkerObj, WorldObject* whisperTarget)
+            {
+                if (Creature* talkerCreature = talkerObj->ToCreature())
+                    talkerCreature->AI()->Talk(textGroupId, whisperTarget, Milliseconds(delay));
+            });
             LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_TALK: talker: {} ({}), textId: {}", talker->GetName(), talker->GetGUID().ToString(), mLastTextID);
             break;
         }
@@ -299,7 +372,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsUnit(target))
                 {
-                    target->ToUnit()->HandleEmoteCommand(e.action.emote.emote);
+                    RunOnTarget(target, nullptr, [emote = e.action.emote.emote](
+                        WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->HandleEmoteCommand(emote);
+                    });
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_PLAY_EMOTE: target: {} ({}), emote: {}",
                                    target->GetName(), target->GetGUID().ToString(), e.action.emote.emote);
                 }
@@ -477,27 +555,35 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsCreature(target))
+                if (!IsCreature(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [factionId = e.action.faction.factionID](
+                    WorldObject* obj, WorldObject* /*source*/)
                 {
-                    if (e.action.faction.factionID)
+                    Creature* creature = obj->ToCreature();
+                    if (!creature)
+                        return;
+
+                    if (factionId)
                     {
-                        target->ToCreature()->SetFaction(e.action.faction.factionID);
+                        creature->SetFaction(factionId);
                         LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_FACTION: Creature entry {}, GuidLow {} set faction to {}",
-                                  target->GetEntry(), target->GetGUID().ToString(), e.action.faction.factionID);
+                                  creature->GetEntry(), creature->GetGUID().ToString(), factionId);
                     }
                     else
                     {
-                        if (CreatureTemplate const* ci = sObjectMgr->GetCreatureTemplate(target->ToCreature()->GetEntry()))
+                        if (CreatureTemplate const* ci = sObjectMgr->GetCreatureTemplate(creature->GetEntry()))
                         {
-                            if (target->ToCreature()->GetFaction() != ci->faction)
+                            if (creature->GetFaction() != ci->faction)
                             {
-                                target->ToCreature()->SetFaction(ci->faction);
+                                creature->SetFaction(ci->faction);
                                 LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_FACTION: Creature entry {}, GuidLow {} set faction to {}",
-                                          target->GetEntry(), target->GetGUID().ToString(), ci->faction);
+                                          creature->GetEntry(), creature->GetGUID().ToString(), ci->faction);
                             }
                         }
                     }
-                }
+                });
             }
             break;
         }
@@ -590,7 +676,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsCreature(target))
                     continue;
 
-                target->ToCreature()->SetReactState(ReactStates(e.action.react.state));
+                RunOnTarget(target, nullptr, [state = e.action.react.state](WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Creature* creature = obj->ToCreature())
+                        creature->SetReactState(ReactStates(state));
+                });
             }
             break;
         }
@@ -605,7 +695,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (IsUnit(target))
                 {
                     uint32 emote = Acore::Containers::SelectRandomContainerElement(emotes);
-                    target->ToUnit()->HandleEmoteCommand(emote);
+                    RunOnTarget(target, nullptr, [emote](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->HandleEmoteCommand(emote);
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_RANDOM_EMOTE: Creature guidLow {} handle random emote {}",
                               target->GetGUID().ToString(), emote);
                 }
@@ -880,11 +974,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                 if (!(e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) || !target->ToUnit()->HasAura(e.action.cast.spell))
                 {
-                    if (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)
-                    {
-                        tempLastInvoker->ToUnit()->InterruptNonMeleeSpells(false);
-                    }
-
                     TriggerCastFlags triggerFlags = TRIGGERED_NONE;
                     if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
                     {
@@ -898,7 +987,21 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         }
                     }
 
-                    tempLastInvoker->ToUnit()->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlags);
+                    // the invoker can be far from the owner: it interrupts and casts on its own grid task
+                    bool const interrupt = (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS) != 0;
+                    RunOnTarget(tempLastInvoker, target, [spellId = e.action.cast.spell, interrupt, triggerFlags](
+                        WorldObject* casterObj, WorldObject* spellTarget)
+                    {
+                        Unit* caster = casterObj->ToUnit();
+                        if (!caster)
+                            return;
+
+                        if (interrupt)
+                            caster->InterruptNonMeleeSpells(false);
+
+                        if (Unit* targetUnit = spellTarget ? spellTarget->ToUnit() : nullptr)
+                            caster->CastSpell(targetUnit, spellId, triggerFlags);
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_INVOKER_CAST: Invoker {} casts spell {} on target {} with castflags {}",
                               tempLastInvoker->GetGUID().ToString(), e.action.cast.spell, target->GetGUID().ToString(), e.action.cast.castFlags);
                 }
@@ -916,7 +1019,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsUnit(target))
                 {
-                    target->ToUnit()->AddAura(e.action.cast.spell, target->ToUnit());
+                    RunOnTarget(target, nullptr, [spellId = e.action.cast.spell](
+                        WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->AddAura(spellId, unitTarget);
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_ADD_AURA: Adding aura {} to unit {}",
                               e.action.cast.spell, target->GetGUID().ToString());
                 }
@@ -976,18 +1084,26 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsUnit(target))
                 {
-                    if (!e.action.unitFlag.type)
+                    RunOnTarget(target, nullptr, [flag = e.action.unitFlag.flag, type = e.action.unitFlag.type](
+                        WorldObject* obj, WorldObject* /*source*/)
                     {
-                        target->ToUnit()->SetFlag(UNIT_FIELD_FLAGS, e.action.unitFlag.flag);
-                        LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_UNIT_FLAG. Unit {} added flag {} to UNIT_FIELD_FLAGS",
-                                  target->GetGUID().ToString(), e.action.unitFlag.flag);
-                    }
-                    else
-                    {
-                        target->ToUnit()->SetFlag(UNIT_FIELD_FLAGS_2, e.action.unitFlag.flag);
-                        LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_UNIT_FLAG. Unit {} added flag {} to UNIT_FIELD_FLAGS_2",
-                                  target->GetGUID().ToString(), e.action.unitFlag.flag);
-                    }
+                        Unit* unitTarget = obj->ToUnit();
+                        if (!unitTarget)
+                            return;
+
+                        if (!type)
+                        {
+                            unitTarget->SetFlag(UNIT_FIELD_FLAGS, flag);
+                            LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_UNIT_FLAG. "
+                                "Unit {} added flag {} to UNIT_FIELD_FLAGS", unitTarget->GetGUID().ToString(), flag);
+                        }
+                        else
+                        {
+                            unitTarget->SetFlag(UNIT_FIELD_FLAGS_2, flag);
+                            LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_UNIT_FLAG. "
+                                "Unit {} added flag {} to UNIT_FIELD_FLAGS_2", unitTarget->GetGUID().ToString(), flag);
+                        }
+                    });
                 }
             }
             break;
@@ -998,18 +1114,27 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsUnit(target))
                 {
-                    if (!e.action.unitFlag.type)
+                    RunOnTarget(target, nullptr, [flag = e.action.unitFlag.flag, type = e.action.unitFlag.type](
+                        WorldObject* obj, WorldObject* /*source*/)
                     {
-                        target->ToUnit()->RemoveFlag(UNIT_FIELD_FLAGS, e.action.unitFlag.flag);
-                        LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_REMOVE_UNIT_FLAG. Unit {} removed flag {} to UNIT_FIELD_FLAGS",
-                                  target->GetGUID().ToString(), e.action.unitFlag.flag);
-                    }
-                    else
-                    {
-                        target->ToUnit()->RemoveFlag(UNIT_FIELD_FLAGS_2, e.action.unitFlag.flag);
-                        LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_REMOVE_UNIT_FLAG. Unit {} removed flag {} to UNIT_FIELD_FLAGS_2",
-                                  target->GetGUID().ToString(), e.action.unitFlag.flag);
-                    }
+                        Unit* unitTarget = obj->ToUnit();
+                        if (!unitTarget)
+                            return;
+
+                        if (!type)
+                        {
+                            unitTarget->RemoveFlag(UNIT_FIELD_FLAGS, flag);
+                            LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_REMOVE_UNIT_FLAG. "
+                                "Unit {} removed flag {} to UNIT_FIELD_FLAGS", unitTarget->GetGUID().ToString(), flag);
+                        }
+                        else
+                        {
+                            unitTarget->RemoveFlag(UNIT_FIELD_FLAGS_2, flag);
+                            LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_REMOVE_UNIT_FLAG. "
+                                "Unit {} removed flag {} to UNIT_FIELD_FLAGS_2",
+                                unitTarget->GetGUID().ToString(), flag);
+                        }
+                    });
                 }
             }
             break;
@@ -1157,18 +1282,26 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsUnit(target))
                     continue;
 
-                if (e.action.removeAura.spell)
+                RunOnTarget(target, nullptr, [spellId = e.action.removeAura.spell,
+                    charges = e.action.removeAura.charges](WorldObject* obj, WorldObject* /*source*/)
                 {
-                    if (e.action.removeAura.charges)
+                    Unit* unitTarget = obj->ToUnit();
+                    if (!unitTarget)
+                        return;
+
+                    if (spellId)
                     {
-                        if (Aura* aur = target->ToUnit()->GetAura(e.action.removeAura.spell))
-                            aur->ModCharges(-static_cast<int32>(e.action.removeAura.charges), AURA_REMOVE_BY_EXPIRE);
+                        if (charges)
+                        {
+                            if (Aura* aur = unitTarget->GetAura(spellId))
+                                aur->ModCharges(-static_cast<int32>(charges), AURA_REMOVE_BY_EXPIRE);
+                        }
+                        else
+                            unitTarget->RemoveAurasDueToSpell(spellId);
                     }
                     else
-                        target->ToUnit()->RemoveAurasDueToSpell(e.action.removeAura.spell);
-                }
-                else
-                    target->ToUnit()->RemoveAllAuras();
+                        unitTarget->RemoveAllAuras();
+                });
 
                 LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_REMOVEAURASFROMSPELL: Unit {}, spell {}",
                           target->GetGUID().ToString(), e.action.removeAura.spell);
@@ -1325,8 +1458,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_UPDATE_TEMPLATE:
         {
             for (WorldObject* target : targets)
-                if (IsCreature(target))
-                    target->ToCreature()->UpdateEntry(e.action.updateTemplate.creature, target->ToCreature()->GetCreatureData(), e.action.updateTemplate.updateLevel != 0);
+            {
+                if (!IsCreature(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [entry = e.action.updateTemplate.creature,
+                    updateLevel = e.action.updateTemplate.updateLevel != 0](WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Creature* creature = obj->ToCreature())
+                        creature->UpdateEntry(entry, creature->GetCreatureData(), updateLevel);
+                });
+            }
             break;
         }
         case SMART_ACTION_DIE:
@@ -1422,10 +1564,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if (e.action.forceDespawn.delay || e.action.forceDespawn.forceRespawnTimer)
                         LOG_ERROR("sql.sql", "SmartScript: SMART_ACTION_FORCE_DESPAWN has removeObjectFromWorld set. delay and forceRespawnTimer ignored.");
 
-                    if (Creature* creature = target->ToCreature())
-                        creature->AddObjectToRemoveList();
-                    else if (GameObject* go = target->ToGameObject())
-                        go->AddObjectToRemoveList();
+                    RunOnTarget(target, nullptr, [](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Creature* creature = obj->ToCreature())
+                            creature->AddObjectToRemoveList();
+                        else if (GameObject* gameObject = obj->ToGameObject())
+                            gameObject->AddObjectToRemoveList();
+                    });
                 }
                 else
                 {
@@ -1436,10 +1581,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         despawnDelay = 1ms;
 
                     Seconds forceRespawnTimer(e.action.forceDespawn.forceRespawnTimer);
-                    if (Creature* creature = target->ToCreature())
-                        creature->DespawnOrUnsummon(despawnDelay, forceRespawnTimer);
-                    else if (GameObject* go = target->ToGameObject())
-                        go->DespawnOrUnsummon(despawnDelay, forceRespawnTimer);
+                    RunOnTarget(target, nullptr, [despawnDelay, forceRespawnTimer](
+                        WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Creature* creature = obj->ToCreature())
+                            creature->DespawnOrUnsummon(despawnDelay, forceRespawnTimer);
+                        else if (GameObject* gameObject = obj->ToGameObject())
+                            gameObject->DespawnOrUnsummon(despawnDelay, forceRespawnTimer);
+                    });
                 }
             }
 
@@ -1498,36 +1647,35 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SET_DATA:
         {
+            // the sender is the script's creature or gameobject; without one, SmartAI targets get no invoker
+            WorldObject* sender = me ? static_cast<WorldObject*>(me) : static_cast<WorldObject*>(go);
             for (WorldObject* target : targets)
             {
-                if (Creature* cTarget = target->ToCreature())
+                if (!target->ToCreature() && !target->ToGameObject())
+                    continue;
+
+                RunOnTarget(target, sender, [field = e.action.setData.field, data = e.action.setData.data](
+                    WorldObject* obj, WorldObject* setter)
                 {
-                    CreatureAI* ai = cTarget->AI();
-                    //                            Make sure we check that the sender is either a creature or gameobject
-                    if (IsSmart(cTarget, true) && (me || go))
+                    if (Creature* cTarget = obj->ToCreature())
                     {
-                        if (me)
-                            ENSURE_AI(SmartAI, ai)->SetData(e.action.setData.field, e.action.setData.data, me);
+                        CreatureAI* ai = cTarget->AI();
+                        SmartAI* smartAI = CAST_AI(SmartAI, ai);
+                        if (smartAI && setter)
+                            smartAI->SetData(field, data, setter);
                         else
-                            ENSURE_AI(SmartAI, ai)->SetData(e.action.setData.field, e.action.setData.data, go);
+                            ai->SetData(field, data);
                     }
-                    else
-                        ai->SetData(e.action.setData.field, e.action.setData.data);
-                }
-                else if (GameObject* oTarget = target->ToGameObject())
-                {
-                    GameObjectAI* ai = oTarget->AI();
-                    //                            Make sure we check that the sender is either a creature or gameobject
-                    if (IsSmart(oTarget, true) && (me || go))
+                    else if (GameObject* oTarget = obj->ToGameObject())
                     {
-                        if (me)
-                            ENSURE_AI(SmartGameObjectAI, ai)->SetData(e.action.setData.field, e.action.setData.data, me);
+                        GameObjectAI* ai = oTarget->AI();
+                        SmartGameObjectAI* smartAI = CAST_AI(SmartGameObjectAI, ai);
+                        if (smartAI && setter)
+                            smartAI->SetData(field, data, setter);
                         else
-                            ENSURE_AI(SmartGameObjectAI, ai)->SetData(e.action.setData.field, e.action.setData.data, go);
+                            ai->SetData(field, data);
                     }
-                    else
-                        ai->SetData(e.action.setData.field, e.action.setData.data);
-                }
+                });
             }
             break;
         }
@@ -1584,8 +1732,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SET_VISIBILITY:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->SetVisible(e.action.visibility.state);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [state = e.action.visibility.state](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Unit* unitTarget = obj->ToUnit())
+                        unitTarget->SetVisible(state);
+                });
+            }
 
             break;
         }
@@ -1783,10 +1940,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsCreature(target))
+                if (!IsCreature(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [run = e.action.setRun.run](WorldObject* obj, WorldObject* /*source*/)
                 {
-                    target->ToCreature()->SetWalk(e.action.setRun.run ? false : true);
-                }
+                    if (Creature* creature = obj->ToCreature())
+                        creature->SetWalk(run ? false : true);
+                });
             }
 
             break;
@@ -2040,8 +2201,16 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_CLOSE_GOSSIP:
         {
             for (WorldObject* target : targets)
-                if (IsPlayer(target))
-                    target->ToPlayer()->PlayerTalkClass->SendCloseGossip();
+            {
+                if (!IsPlayer(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [](WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Player* player = obj->ToPlayer())
+                        player->PlayerTalkClass->SendCloseGossip();
+                });
+            }
             break;
         }
         case SMART_ACTION_EQUIP:
@@ -2173,16 +2342,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
             for (WorldObject* target : targets)
             {
-                if (Creature* creature = target->ToCreature())
+                if (!target->ToCreature() && !target->ToGameObject())
+                    continue;
+
+                RunOnTarget(target, GetLastInvoker(), [holder = e, id = e.action.timedActionList.id](
+                    WorldObject* obj, WorldObject* invoker) mutable
                 {
-                    if (IsSmart(creature))
-                        CAST_AI(SmartAI, creature->AI())->SetScript9(e, e.action.timedActionList.id, GetLastInvoker());
-                }
-                else if (GameObject* go = target->ToGameObject())
-                {
-                    if (IsSmart(go))
-                        CAST_AI(SmartGameObjectAI, go->AI())->SetScript9(e, e.action.timedActionList.id, GetLastInvoker());
-                }
+                    SetTargetScript9(obj, holder, id, invoker);
+                });
             }
             break;
         }
@@ -2220,8 +2387,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsUnit(caster))
                     continue;
 
-                Unit* casterUnit = caster->ToUnit();
-
                 bool interruptedSpell = false;
 
                 for (WorldObject* target : targets)
@@ -2231,13 +2396,26 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                     if (!(e.action.crossCast.flags & SMARTCAST_AURA_NOT_PRESENT) || !target->ToUnit()->HasAura(e.action.crossCast.spell))
                     {
-                        if (!interruptedSpell && e.action.crossCast.flags & SMARTCAST_INTERRUPT_PREVIOUS)
-                        {
-                            casterUnit->InterruptNonMeleeSpells(false);
+                        bool const interrupt = !interruptedSpell &&
+                            (e.action.crossCast.flags & SMARTCAST_INTERRUPT_PREVIOUS);
+                        if (interrupt)
                             interruptedSpell = true;
-                        }
 
-                        casterUnit->CastSpell(target->ToUnit(), e.action.crossCast.spell, (e.action.crossCast.flags & SMARTCAST_TRIGGERED) != 0);
+                        // the caster can be far from the owner: it interrupts and casts on its own grid task
+                        RunOnTarget(caster, target, [spellId = e.action.crossCast.spell, interrupt,
+                            triggered = (e.action.crossCast.flags & SMARTCAST_TRIGGERED) != 0](
+                            WorldObject* casterObj, WorldObject* spellTarget)
+                        {
+                            Unit* casterUnit = casterObj->ToUnit();
+                            if (!casterUnit)
+                                return;
+
+                            if (interrupt)
+                                casterUnit->InterruptNonMeleeSpells(false);
+
+                            if (Unit* targetUnit = spellTarget ? spellTarget->ToUnit() : nullptr)
+                                casterUnit->CastSpell(targetUnit, spellId, triggered);
+                        });
                     }
                     else
                         LOG_DEBUG("scripts.ai", "Spell {} not cast because it has flag SMARTCAST_AURA_NOT_PRESENT and the target ({}) already has the aura", e.action.crossCast.spell, target->GetGUID().ToString());
@@ -2260,16 +2438,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
             for (WorldObject* target : targets)
             {
-                if (Creature* creature = target->ToCreature())
+                if (!target->ToCreature() && !target->ToGameObject())
+                    continue;
+
+                RunOnTarget(target, GetLastInvoker(), [holder = e, id](WorldObject* obj, WorldObject* invoker) mutable
                 {
-                    if (IsSmart(creature))
-                        CAST_AI(SmartAI, creature->AI())->SetScript9(e, id, GetLastInvoker());
-                }
-                else if (GameObject* go = target->ToGameObject())
-                {
-                    if (IsSmart(go))
-                        CAST_AI(SmartGameObjectAI, go->AI())->SetScript9(e, id, GetLastInvoker());
-                }
+                    SetTargetScript9(obj, holder, id, invoker);
+                });
             }
             break;
         }
@@ -2284,16 +2459,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
             for (WorldObject* target : targets)
             {
-                if (Creature* creature = target->ToCreature())
+                if (!target->ToCreature() && !target->ToGameObject())
+                    continue;
+
+                RunOnTarget(target, GetLastInvoker(), [holder = e, id](WorldObject* obj, WorldObject* invoker) mutable
                 {
-                    if (IsSmart(creature))
-                        CAST_AI(SmartAI, creature->AI())->SetScript9(e, id, GetLastInvoker());
-                }
-                else if (GameObject* go = target->ToGameObject())
-                {
-                    if (IsSmart(go))
-                        CAST_AI(SmartGameObjectAI, go->AI())->SetScript9(e, id, GetLastInvoker());
-                }
+                    SetTargetScript9(obj, holder, id, invoker);
+                });
             }
             break;
         }
@@ -2314,10 +2486,18 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     foundTarget = true;
 
-                    if (e.action.moveRandom.distance)
-                        target->ToCreature()->GetMotionMaster()->MoveRandom(float(e.action.moveRandom.distance));
-                    else
-                        target->ToCreature()->GetMotionMaster()->MoveIdle();
+                    RunOnTarget(target, nullptr, [distance = e.action.moveRandom.distance](
+                        WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        Creature* creature = obj->ToCreature();
+                        if (!creature)
+                            return;
+
+                        if (distance)
+                            creature->GetMotionMaster()->MoveRandom(float(distance));
+                        else
+                            creature->GetMotionMaster()->MoveIdle();
+                    });
                 }
             }
 
@@ -2333,15 +2513,33 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SET_UNIT_FIELD_BYTES_1:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->SetByteFlag(UNIT_FIELD_BYTES_1, e.action.setunitByte.type, e.action.setunitByte.byte1);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [type = e.action.setunitByte.type, byte1 = e.action.setunitByte.byte1](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Unit* unitTarget = obj->ToUnit())
+                        unitTarget->SetByteFlag(UNIT_FIELD_BYTES_1, type, byte1);
+                });
+            }
             break;
         }
         case SMART_ACTION_REMOVE_UNIT_FIELD_BYTES_1:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->RemoveByteFlag(UNIT_FIELD_BYTES_1, e.action.delunitByte.type, e.action.delunitByte.byte1);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [type = e.action.delunitByte.type, byte1 = e.action.delunitByte.byte1](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Unit* unitTarget = obj->ToUnit())
+                        unitTarget->RemoveByteFlag(UNIT_FIELD_BYTES_1, type, byte1);
+                });
+            }
             break;
         }
         case SMART_ACTION_INTERRUPT_SPELL:
@@ -2444,22 +2642,39 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             if (!storedTargets)
                 break;
 
+            uint32 const listId = e.action.sendTargetToTarget.id;
             for (WorldObject* target : targets)
             {
-                if (IsCreature(target))
+                if (!IsCreature(target) && !IsGameObject(target))
+                    continue;
+
+                // a target outside the running grid task's area gets the list on its own task, as GUIDs looked up
+                // again there (the stored objects are only valid during this call)
+                Map* map = target->FindMap();
+                if (!map || !map->IsParallelPhase() || map->CanWriteNow(target))
                 {
-                    if (SmartAI* ai = CAST_AI(SmartAI, target->ToCreature()->AI()))
-                        ai->GetScript()->StoreTargetList(ObjectVector(*storedTargets), e.action.sendTargetToTarget.id);   // store a copy of target list
-                    else
-                        LOG_ERROR("sql.sql", "SmartScript: Action target for SMART_ACTION_SEND_TARGET_TO_TARGET is not using SmartAI, skipping");
+                    StoreTargetListOn(target, *storedTargets, listId);
+                    continue;
                 }
-                else if (IsGameObject(target))
+
+                std::vector<ObjectGuid> storedGuids;
+                storedGuids.reserve(storedTargets->size());
+                for (WorldObject* stored : *storedTargets)
+                    storedGuids.push_back(stored->GetGUID());
+
+                map->RunOnOwner(target, [storedGuids = std::move(storedGuids), listId](WorldObject* owned)
                 {
-                    if (SmartGameObjectAI* ai = CAST_AI(SmartGameObjectAI, target->ToGameObject()->AI()))
-                        ai->GetScript()->StoreTargetList(ObjectVector(*storedTargets), e.action.sendTargetToTarget.id);   // store a copy of target list
-                    else
-                        LOG_ERROR("sql.sql", "SmartScript: Action target for SMART_ACTION_SEND_TARGET_TO_TARGET is not using SmartGameObjectAI, skipping");
-                }
+                    if (!owned->IsInWorld())
+                        return;
+
+                    ObjectVector resolved;
+                    resolved.reserve(storedGuids.size());
+                    for (ObjectGuid const& guid : storedGuids)
+                        if (WorldObject* obj = owned->GetMap()->FindObjectForDeferredOp(guid))
+                            resolved.push_back(obj);
+
+                    StoreTargetListOn(owned, resolved, listId);
+                });
             }
             break;
         }
@@ -2997,17 +3212,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                 for (WorldObject* objTarget : targets)
                 {
-                    if (Creature const* unitTarget = objTarget->ToCreature())
+                    if (!objTarget->ToCreature() && !objTarget->ToGameObject())
+                        continue;
+
+                    RunOnTarget(objTarget, nullptr, [actionId](WorldObject* obj, WorldObject* /*source*/)
                     {
-                        if (unitTarget->IsAIEnabled)
+                        if (Creature const* unitTarget = obj->ToCreature())
                         {
-                            unitTarget->AI()->DoAction(actionId);
+                            if (unitTarget->IsAIEnabled)
+                            {
+                                unitTarget->AI()->DoAction(actionId);
+                            }
                         }
-                    }
-                    else if (GameObject const* gobjTarget = objTarget->ToGameObject())
-                    {
-                        gobjTarget->AI()->DoAction(actionId);
-                    }
+                        else if (GameObject const* gobjTarget = obj->ToGameObject())
+                        {
+                            gobjTarget->AI()->DoAction(actionId);
+                        }
+                    });
                 }
 
             }
