@@ -34,6 +34,406 @@ MT001	src/server/game/Server/WorldSessionMgr.cpp	delete tmp;
 MT001	src/server/game/Server/WorldSessionMgr.cpp	delete tmp;
 MT001	src/server/game/Spells/Auras/SpellAuras.cpp	delete aurApp;
 MT001	src/server/game/TC9Sidecar/TC9GrpcHandler.cpp	delete item;
+MT002	src/server/game/Entities/Player/Player.cpp	u->RemovePlayerFromVision(this);
+MT002	src/server/game/Entities/Unit/Unit.cpp	Map* playerMap = p->FindMap();
+MT002	src/server/game/Entities/Unit/Unit.cpp	if (!playerMap || playerMap->CanWriteNow(p))
+MT002	src/server/game/Entities/Unit/Unit.cpp	if (Player* player = target->ToPlayer())
+MT002	src/server/game/Entities/Unit/Unit.cpp	playerMap->RunOnOwner(p, [unitKey = this](WorldObject* target)
+MT002	src/server/game/Entities/Vehicle/Vehicle.cpp	LOG_FATAL("vehicles", "Vehicle(), unit: {}, entry: {}, typeid: {}, this_entry: {}, this_typeid: {}!", unit->GetName(), unit->GetEntry(), unit->GetTypeId(), _me ? _me->GetEntry() : 0, _me ? _me->GetTypeId() : 0);
+MT002	src/server/game/Entities/Vehicle/Vehicle.cpp	if (Unit* unit = ObjectAccessor::GetUnit(*_me, itr->second.Passenger.Guid))
+MT002	src/server/game/Entities/Vehicle/Vehicle.cpp	unit->_ExitVehicle();
+MT002	src/server/game/Groups/Group.cpp	else if (m_bgGroup->GetBgRaid(TEAM_HORDE) == this)
+MT002	src/server/game/Groups/Group.cpp	if (m_bgGroup->GetBgRaid(TEAM_ALLIANCE) == this)
+MT002	src/server/game/Groups/Group.cpp	m_bgGroup->SetBgRaid(TEAM_ALLIANCE, nullptr);
+MT002	src/server/game/Groups/Group.cpp	m_bgGroup->SetBgRaid(TEAM_HORDE, nullptr);
+MT002	src/server/game/Maps/Map.cpp	m_bg->SetBgMap(nullptr);
+MT002	src/server/game/Spells/Spell.cpp	modOwner->SetSpellModTakingSpell(this, false);
+MT010	src/common/Configuration/Config.h	std::vector<std::string /*config variant*/> _moduleConfigFiles;
+MT010	src/common/IPLocation/IPLocation.h	std::vector<IpLocationRecord> _ipLocationStore;
+MT010	src/common/Logging/Log.h	std::unordered_map<std::string, std::unique_ptr<Logger>> loggers;
+MT010	src/common/Logging/Log.h	std::unordered_map<uint8, AppenderCreatorFn> appenderFactory;
+MT010	src/common/Logging/Log.h	std::unordered_map<uint8, std::unique_ptr<Appender>> appenders;
+MT010	src/common/Metric/Metric.h	std::unordered_map<std::string, int64> _thresholds;
+MT010	src/server/game/AI/SmartScripts/SmartScriptMgr.h	SmartAIEventMap mEventMap[SMART_SCRIPT_TYPE_MAX];
+MT010	src/server/game/AI/SmartScripts/SmartScriptMgr.h	std::unordered_map<uint32, WaypointPath> waypoint_map;
+MT010	src/server/game/Accounts/AccountMgr.h	rbac::RBACDefaultPermissionsContainer _defaultPermissions;
+MT010	src/server/game/Accounts/AccountMgr.h	rbac::RBACPermissionsContainer _permissions;
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementCriteriaDataMap _criteriaDataMap;
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementCriteriaEntryList _achievementCriteriasByTimedType[ACHIEVEMENT_TIMED_TYPE_MAX];
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementCriteriaEntryList _achievementCriteriasByType[ACHIEVEMENT_CRITERIA_TYPE_TOTAL];
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementCriteriaListByAchievement _achievementCriteriaListByAchievement;
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementListByReferencedId _achievementListByReferencedId;
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementRewardLocales _achievementRewardLocales;
+MT010	src/server/game/Achievements/AchievementMgr.h	AchievementRewards _achievementRewards;
+MT010	src/server/game/Achievements/AchievementMgr.h	AllCompletedAchievements _allCompletedAchievements;
+MT010	src/server/game/Achievements/AchievementMgr.h	std::map<uint32, AchievementCriteriaEntryList> _achievementCriteriasByCondition[ACHIEVEMENT_CRITERIA_CONDITION_TOTAL];
+MT010	src/server/game/Achievements/AchievementMgr.h	std::map<uint32, AchievementCriteriaEntryList> _specialList[ACHIEVEMENT_CRITERIA_TYPE_TOTAL];
+MT010	src/server/game/AuctionHouse/AuctionHouseMgr.h	ItemMap _mAitems;
+MT010	src/server/game/Autobroadcast/AutobroadcastMgr.h	AutobroadcastsMap _autobroadcasts; // autobroadcast messages
+MT010	src/server/game/Autobroadcast/AutobroadcastMgr.h	AutobroadcastsWeightMap _autobroadcastsWeights; // Weights for each message
+MT010	src/server/game/Battlefield/BattlefieldMgr.h	BattlefieldMap _battlefieldMap;
+MT010	src/server/game/Battlefield/BattlefieldMgr.h	BattlefieldSet _battlefieldSet;
+MT010	src/server/game/Battlegrounds/ArenaSeason/ArenaSeasonMgr.h	ArenaSeasonRewardGroupsBySeasonContainer _arenaSeasonRewardGroupsStore;
+MT010	src/server/game/Battlegrounds/ArenaTeamMgr.h	ArenaTeamContainer ArenaTeamStore;
+MT010	src/server/game/Battlegrounds/BattlegroundMgr.h	BattleMastersMap mBattleMastersMap;
+MT010	src/server/game/Battlegrounds/BattlegroundMgr.h	BattlegroundDataContainer bgDataStore;
+MT010	src/server/game/Battlegrounds/BattlegroundMgr.h	BattlegroundMapTemplateContainer _battlegroundMapTemplates;
+MT010	src/server/game/Battlegrounds/BattlegroundMgr.h	BattlegroundTemplateMap _battlegroundTemplates;
+MT010	src/server/game/Battlegrounds/BattlegroundMgr.h	std::vector<uint64> m_QueueUpdateScheduler; // filled from map threads (a battleground losing a player), drained by Update
+MT010	src/server/game/Cache/WhoListCacheMgr.h	WhoListInfoVector _whoListStorage;
+MT010	src/server/game/Calendar/CalendarMgr.h	CalendarEventInviteStore _invites;
+MT010	src/server/game/Calendar/CalendarMgr.h	CalendarEventStore _events;
+MT010	src/server/game/Calendar/CalendarMgr.h	std::deque<uint64> _freeEventIds;
+MT010	src/server/game/Calendar/CalendarMgr.h	std::deque<uint64> _freeInviteIds;
+MT010	src/server/game/Conditions/ConditionMgr.h	ConditionContainer ConditionStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	ConditionReferenceContainer ConditionReferenceStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	CreatureSpellConditionContainer SpellClickEventConditionStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	CreatureSpellConditionContainer VehicleSpellConditionStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	NpcVendorConditionContainer NpcVendorConditionContainerStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	ObjectVisibilityConditionContainer ObjectVisibilityConditionStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	SmartEventConditionContainer SmartEventConditionStore;
+MT010	src/server/game/Conditions/ConditionMgr.h	std::list<Condition*> AllocatedMemoryStore; // some garbage collection :)
+MT010	src/server/game/DungeonFinding/LFGMgr.h	GuidSet _rbDroppedGroups;
+MT010	src/server/game/DungeonFinding/LFGMgr.h	GuidSet _rbPrevGroups;
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LFGDungeonContainer LfgDungeonStore;
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgCachedDungeonContainer CachedDungeonMapStore; ///< Stores all dungeons by groupType
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgDungeonCooldownContainer DungeonCooldownStore; ///< Stores dungeon cooldowns per player
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgGroupDataContainer GroupsStore; ///< Group data
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgPlayerBootContainer BootsStore; ///< Current player kicks
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgPlayerDataContainer PlayersStore; ///< Player data
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgProposalContainer ProposalsStore; ///< Current Proposals
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgQueueContainer QueuesStore; ///< Queues
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgRewardContainer RewardMapStore; ///< Stores rewards for random dungeons
+MT010	src/server/game/DungeonFinding/LFGMgr.h	LfgRoleCheckContainer RoleChecksStore; ///< Current Role checks
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBCacheMap RBCacheStore[2]; // for 2 factions
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBInternalInfoMap _rbCopy;
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBInternalInfoMapMap RBInternalInfoStoreCurr[2]; // for 2 factions
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBInternalInfoMapMap RBInternalInfoStorePrev[2]; // for 2 factions
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBSearchersMap RBSearchersStore[2]; // for 2 factions
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBStoreMap RaidBrowserStore[2]; // for 2 factions
+MT010	src/server/game/DungeonFinding/LFGMgr.h	RBUsedDungeonsSet RBUsedDungeonsStore[2]; // for 2 factions
+MT010	src/server/game/Entities/Corpse/Corpse.h	Player* lootRecipient;
+MT010	src/server/game/Entities/Creature/Creature.h	CreatureSpellCooldowns m_CreatureSpellCooldowns;
+MT010	src/server/game/Entities/Creature/Creature.h	CreatureTextRepeatGroup m_textRepeat;
+MT010	src/server/game/Entities/Creature/Creature.h	Spell const* _focusSpell; ///> Locks the target during spell cast for proper facing
+MT010	src/server/game/Entities/Creature/Creature.h	VendorItemCounts m_vendorItemCounts;
+MT010	src/server/game/Entities/Creature/Creature.h	std::unordered_map<uint8, uint32> m_textCooldowns; // groupID -> expiry time (s)
+MT010	src/server/game/Entities/Creature/CreatureGroups.h	Creature* m_leader; //Important do not forget sometimes to work with pointers instead synonims :D:D
+MT010	src/server/game/Entities/Creature/CreatureGroups.h	CreatureGroupInfoType CreatureGroupMap;
+MT010	src/server/game/Entities/Creature/CreatureGroups.h	CreatureGroupMemberType m_members;
+MT010	src/server/game/Entities/Creature/CreatureGroups.h	CreatureGroupMembersType CreatureGroupMembers;
+MT010	src/server/game/Entities/DynamicObject/DynamicObject.h	Aura* _aura;
+MT010	src/server/game/Entities/DynamicObject/DynamicObject.h	Aura* _removedAura;
+MT010	src/server/game/Entities/DynamicObject/DynamicObject.h	Unit* _caster;
+MT010	src/server/game/Entities/GameObject/GameObject.h	ChairSlotAndUser ChairListSlots;
+MT010	src/server/game/Entities/GameObject/GameObject.h	GuidSet m_unique_users;
+MT010	src/server/game/Entities/GameObject/GameObject.h	std::unordered_map<ObjectGuid, int32> m_SkillupList;
+MT010	src/server/game/Entities/Item/Container/Bag.h	Item* m_bagslot[MAX_BAG_SIZE];
+MT010	src/server/game/Entities/Item/Item.h	Bag* m_container;
+MT010	src/server/game/Entities/Object/Object.h	GuidUnorderedSet _allowedLooters;
+MT010	src/server/game/Entities/Object/Object.h	Map* m_currMap; //current object's Map location
+MT010	src/server/game/Entities/Object/Object.h	Transport* m_transport;
+MT010	src/server/game/Entities/Pet/Pet.h	AutoSpellList m_autospells;
+MT010	src/server/game/Entities/Pet/Pet.h	PetSpellMap m_spells;
+MT010	src/server/game/Entities/Pet/Pet.h	Player* m_owner;
+MT010	src/server/game/Entities/Player/Player.h	ActionButtonList m_actionButtons;
+MT010	src/server/game/Entities/Player/Player.h	DFQuestsDoneList m_DFQuests;
+MT010	src/server/game/Entities/Player/Player.h	EnchantDurationList m_enchantDuration;
+MT010	src/server/game/Entities/Player/Player.h	EquipmentSets m_EquipmentSets;
+MT010	src/server/game/Entities/Player/Player.h	Group* m_groupInvite;
+MT010	src/server/game/Entities/Player/Player.h	GuidSet m_receivedSpectatorResetFor;
+MT010	src/server/game/Entities/Player/Player.h	InstanceTimeMap _instanceResetTimes;
+MT010	src/server/game/Entities/Player/Player.h	Item* m_items[PLAYER_SLOTS_COUNT];
+MT010	src/server/game/Entities/Player/Player.h	ItemDurationList m_itemDuration;
+MT010	src/server/game/Entities/Player/Player.h	ItemDurationList m_itemSoulboundTradeable;
+MT010	src/server/game/Entities/Player/Player.h	ItemMap mMitems; //template defined in objectmgr.cpp
+MT010	src/server/game/Entities/Player/Player.h	JoinedChannelsList m_channels;
+MT010	src/server/game/Entities/Player/Player.h	PlayerMails m_mail;
+MT010	src/server/game/Entities/Player/Player.h	PlayerSettingMap m_charSettingsMap;
+MT010	src/server/game/Entities/Player/Player.h	PlayerSpellMap m_spells;
+MT010	src/server/game/Entities/Player/Player.h	PlayerTalentMap m_talents;
+MT010	src/server/game/Entities/Player/Player.h	QuestSet m_monthlyquests;
+MT010	src/server/game/Entities/Player/Player.h	QuestSet m_timedquests;
+MT010	src/server/game/Entities/Player/Player.h	QuestSet m_weeklyquests;
+MT010	src/server/game/Entities/Player/Player.h	QuestStatusMap m_QuestStatus;
+MT010	src/server/game/Entities/Player/Player.h	QuestStatusSaveMap m_QuestStatusSave;
+MT010	src/server/game/Entities/Player/Player.h	QuestStatusSaveMap m_RewardedQuestsSave;
+MT010	src/server/game/Entities/Player/Player.h	RewardedQuestSet m_RewardedQuests;
+MT010	src/server/game/Entities/Player/Player.h	SeasonalEventQuestMap m_seasonalquests;
+MT010	src/server/game/Entities/Player/Player.h	SkillStatusMap mSkillStatus;
+MT010	src/server/game/Entities/Player/Player.h	Spell* m_spellModTakingSpell;
+MT010	src/server/game/Entities/Player/Player.h	SpellCooldowns m_spellCooldowns;
+MT010	src/server/game/Entities/Player/Player.h	SpellModContainer m_spellMods[MAX_SPELLMOD];
+MT010	src/server/game/Entities/Player/Player.h	WorldObject* m_seer;
+MT010	src/server/game/Entities/Player/Player.h	WorldSession* m_session;
+MT010	src/server/game/Entities/Player/Player.h	std::deque<PendingSpellCastRequest> SpellQueue;
+MT010	src/server/game/Entities/Player/Player.h	std::set<Unit*> m_isInSharedVisionOf;
+MT010	src/server/game/Entities/Player/Player.h	std::vector<Item*> m_itemUpdateQueue;
+MT010	src/server/game/Entities/Player/Player.h	std::vector<ItemSetEffect*> ItemSetEff;
+MT010	src/server/game/Entities/Player/Player.h	std::vector<Unit*> m_newVisible; // pussywizard
+MT010	src/server/game/Entities/Player/SocialMgr.h	SocialMap m_socialMap;
+MT010	src/server/game/Entities/Transport/Transport.h	PassengerSet _passengers;
+MT010	src/server/game/Entities/Transport/Transport.h	PassengerSet _staticPassengers;
+MT010	src/server/game/Entities/Unit/Unit.h	AttackerSet m_attackers;
+MT010	src/server/game/Entities/Unit/Unit.h	AuraApplicationList m_interruptableAuras; // auras which have interrupt mask applied on unit
+MT010	src/server/game/Entities/Unit/Unit.h	AuraEffectList m_modAuras[TOTAL_AURAS];
+MT010	src/server/game/Entities/Unit/Unit.h	AuraList m_removedAuras;
+MT010	src/server/game/Entities/Unit/Unit.h	AuraList m_scAuras; // casted singlecast auras, guarded by _scAurasLock
+MT010	src/server/game/Entities/Unit/Unit.h	CharmThreatMap _charmThreatInfo;
+MT010	src/server/game/Entities/Unit/Unit.h	ControlSet m_Controlled;
+MT010	src/server/game/Entities/Unit/Unit.h	Diminishing m_Diminishing;
+MT010	src/server/game/Entities/Unit/Unit.h	DynObjectList m_dynObj;
+MT010	src/server/game/Entities/Unit/Unit.h	PetAuraSet m_petAuras;
+MT010	src/server/game/Entities/Unit/Unit.h	SharedVisionList m_sharedVision;
+MT010	src/server/game/Entities/Unit/Unit.h	Spell* m_currentSpells[CURRENT_MAX_SPELL];
+MT010	src/server/game/Entities/Unit/Unit.h	SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
+MT010	src/server/game/Entities/Unit/Unit.h	Unit* m_attacking;
+MT010	src/server/game/Entities/Unit/Unit.h	ValuesUpdateCache _valuesUpdateCache;
+MT010	src/server/game/Entities/Unit/Unit.h	Vehicle* m_vehicle;
+MT010	src/server/game/Entities/Unit/Unit.h	Vehicle* m_vehicleKit;
+MT010	src/server/game/Entities/Unit/Unit.h	VisibleAuraMap m_visibleAuras;
+MT010	src/server/game/Entities/Unit/Unit.h	std::set<SafeUnitPointer*> SafeUnitPointerSet;
+MT010	src/server/game/Entities/Unit/Unit.h	std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
+MT010	src/server/game/Entities/Unit/Unit.h	std::unordered_set<AbstractFollower*> m_followingMe; // guarded by _followersLock
+MT010	src/server/game/Entities/Unit/Unit.h	std::unordered_set<Unit*> m_ComboPointHolders; // guarded by _comboPointHoldersLock
+MT010	src/server/game/Entities/Unit/Unit.h	std::vector<Aura*> m_auraUpdateList; // owned auras not known to be static on the owner, see _UpdateSpells
+MT010	src/server/game/Entities/Unit/Unit.h	std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
+MT010	src/server/game/Events/GameEventMgr.h	ActiveEvents _activeEvents;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventBitmask _gameEventBattlegroundHolidays;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventDataMap _gameEvent;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventGuidMap GameEventCreatureGuids;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventGuidMap GameEventGameobjectGuids;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventIdMap _gameEventPoolIds;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventModelEquipMap _gameEventModelEquip;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventNPCFlagMap _gameEventNPCFlags;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventNPCVendorMap _gameEventVendors;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventQuestMap _gameEventCreatureQuests;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventQuestMap _gameEventGameObjectQuests;
+MT010	src/server/game/Events/GameEventMgr.h	GameEventSeasonalQuestsMap _gameEventSeasonalQuestsMap;
+MT010	src/server/game/Events/GameEventMgr.h	HolidayMainStageMap _holidayMainStages;
+MT010	src/server/game/Events/GameEventMgr.h	QuestIdToEventConditionMap _questToEventConditions;
+MT010	src/server/game/Events/GameEventMgr.h	std::vector<uint32> ModifiedHolidays;
+MT010	src/server/game/Globals/ObjectMgr.h	AcoreStringContainer _acoreStringStore;
+MT010	src/server/game/Globals/ObjectMgr.h	AreaTriggerContainer _areaTriggerStore;
+MT010	src/server/game/Globals/ObjectMgr.h	AreaTriggerScriptContainer _areaTriggerScriptStore;
+MT010	src/server/game/Globals/ObjectMgr.h	AreaTriggerTeleportContainer _areaTriggerTeleportStore;
+MT010	src/server/game/Globals/ObjectMgr.h	BaseXPContainer _baseXPTable;
+MT010	src/server/game/Globals/ObjectMgr.h	BreadcrumbQuestMap _breadcrumbsForQuest;
+MT010	src/server/game/Globals/ObjectMgr.h	BroadcastTextContainer _broadcastTextStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CacheVendorItemContainer _cacheVendorItemStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CellObjectGuidsMap _emptyCellObjectGuidsMap;
+MT010	src/server/game/Globals/ObjectMgr.h	CharacterConversionMap FactionChangeAchievements;
+MT010	src/server/game/Globals/ObjectMgr.h	CharacterConversionMap FactionChangeItems;
+MT010	src/server/game/Globals/ObjectMgr.h	CharacterConversionMap FactionChangeQuests;
+MT010	src/server/game/Globals/ObjectMgr.h	CharacterConversionMap FactionChangeReputation;
+MT010	src/server/game/Globals/ObjectMgr.h	CharacterConversionMap FactionChangeSpells;
+MT010	src/server/game/Globals/ObjectMgr.h	CharacterConversionMap FactionChangeTitles;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureAddonContainer _creatureAddonStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureAddonContainer _creatureTemplateAddonStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureBaseStatsContainer _creatureBaseStatsStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureCustomIDsContainer _creatureCustomIDsStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureDataContainer _creatureDataStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureLocaleContainer _creatureLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureModelContainer _creatureModelStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureQuestItemMap _creatureQuestItemStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureSparringContainer _creatureSparringStore;
+MT010	src/server/game/Globals/ObjectMgr.h	CreatureTemplateContainer _creatureTemplateStore;
+MT010	src/server/game/Globals/ObjectMgr.h	DungeonEncounterContainer _dungeonEncounterStore;
+MT010	src/server/game/Globals/ObjectMgr.h	DungeonProgressionRequirementsContainer _accessRequirementStore;
+MT010	src/server/game/Globals/ObjectMgr.h	EquipmentInfoContainer _equipmentInfoStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ExclusiveQuestGroups mExclusiveQuestGroups;
+MT010	src/server/game/Globals/ObjectMgr.h	FishingBaseSkillContainer _fishingBaseForAreaStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectAddonContainer _gameObjectAddonStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectDataContainer _gameObjectDataStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectLocaleContainer _gameObjectLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectQuestItemMap _gameObjectQuestItemStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectSummonDataContainer _goSummonDataStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectTemplateAddonContainer _gameObjectTemplateAddonStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameObjectTemplateContainer _gameObjectTemplateStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GameTeleContainer _gameTeleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GossipMenuItemsContainer _gossipMenuItemsStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GossipMenuItemsLocaleContainer _gossipMenuItemsLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GossipMenusContainer _gossipMenusStore;
+MT010	src/server/game/Globals/ObjectMgr.h	GossipTextContainer _gossipTextStore;
+MT010	src/server/game/Globals/ObjectMgr.h	HalfNameContainer _petHalfName0;
+MT010	src/server/game/Globals/ObjectMgr.h	HalfNameContainer _petHalfName1;
+MT010	src/server/game/Globals/ObjectMgr.h	HalfNameContainerLocale _petHalfLocaleName0;
+MT010	src/server/game/Globals/ObjectMgr.h	HalfNameContainerLocale _petHalfLocaleName1;
+MT010	src/server/game/Globals/ObjectMgr.h	InstanceTemplateContainer _instanceTemplateStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ItemLocaleContainer _itemLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ItemSetNameContainer _itemSetNameStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ItemSetNameLocaleContainer _itemSetNameLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ItemTemplateContainer _itemTemplateStore;
+MT010	src/server/game/Globals/ObjectMgr.h	LinkedRespawnContainer _linkedRespawnStore;
+MT010	src/server/game/Globals/ObjectMgr.h	MailLevelRewardContainer _mailLevelRewardStore;
+MT010	src/server/game/Globals/ObjectMgr.h	MapObjectGuids _mapObjectGuidsStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ModuleStringContainer _moduleStringStore;
+MT010	src/server/game/Globals/ObjectMgr.h	NpcTextLocaleContainer _npcTextLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	PageTextContainer _pageTextStore;
+MT010	src/server/game/Globals/ObjectMgr.h	PageTextLocaleContainer _pageTextLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	PetLevelInfoContainer _petInfoStore; // [creature_id][level]
+MT010	src/server/game/Globals/ObjectMgr.h	PlayerShapeshiftModelMap _playerShapeshiftModel;
+MT010	src/server/game/Globals/ObjectMgr.h	PlayerTotemModelMap _playerTotemModel;
+MT010	src/server/game/Globals/ObjectMgr.h	PlayerXPperLevel _playerXPperLevel;
+MT010	src/server/game/Globals/ObjectMgr.h	PointOfInterestContainer _pointsOfInterestStore;
+MT010	src/server/game/Globals/ObjectMgr.h	PointOfInterestLocaleContainer _pointOfInterestLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ProfanityNamesContainer _profanityNamesStore;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestAreaTriggerContainer _questAreaTriggerStore;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestGreetingContainer _questGreetingStore;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestLocaleContainer _questLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestMap _questTemplates;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestMoneyRewardStore _questMoneyRewards;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestOfferRewardLocaleContainer _questOfferRewardLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestPOIContainer _questPOIStore;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestRelations _creatureQuestInvolvedRelations;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestRelations _creatureQuestRelations;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestRelations _goQuestInvolvedRelations;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestRelations _goQuestRelations;
+MT010	src/server/game/Globals/ObjectMgr.h	QuestRequestItemsLocaleContainer _questRequestItemsLocaleStore;
+MT010	src/server/game/Globals/ObjectMgr.h	RepOnKillContainer _repOnKillStore;
+MT010	src/server/game/Globals/ObjectMgr.h	RepRewardRateContainer _repRewardRateStore;
+MT010	src/server/game/Globals/ObjectMgr.h	RepSpilloverTemplateContainer _repSpilloverTemplateStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ReservedNamesContainer _reservedNamesStore;
+MT010	src/server/game/Globals/ObjectMgr.h	ScriptNameContainer _scriptNamesStore;
+MT010	src/server/game/Globals/ObjectMgr.h	SpawnGroupDataContainer _spawnGroupDataStore;
+MT010	src/server/game/Globals/ObjectMgr.h	SpawnGroupLinkContainer _spawnGroupMapStore;
+MT010	src/server/game/Globals/ObjectMgr.h	SpellClickInfoContainer _spellClickInfoStore;
+MT010	src/server/game/Globals/ObjectMgr.h	SpellScriptsContainer _spellScriptsStore;
+MT010	src/server/game/Globals/ObjectMgr.h	TavernAreaTriggerContainer _tavernAreaTriggerStore;
+MT010	src/server/game/Globals/ObjectMgr.h	TempSummonDataContainer _tempSummonDataStore;
+MT010	src/server/game/Globals/ObjectMgr.h	VehicleAccessoryContainer _vehicleAccessoryStore;
+MT010	src/server/game/Globals/ObjectMgr.h	VehicleAccessoryContainer _vehicleTemplateAccessoryStore;
+MT010	src/server/game/Globals/ObjectMgr.h	VehicleSeatAddonContainer _vehicleSeatAddonStore;
+MT010	src/server/game/Globals/ObjectMgr.h	std::map<HighGuid, std::unique_ptr<ObjectGuidGeneratorBase>> _guidGenerators;
+MT010	src/server/game/Globals/ObjectMgr.h	std::set<uint32> _difficultyEntries[MAX_DIFFICULTY - 1]; // already loaded difficulty 1 value in creatures, used in CheckCreatureTemplate
+MT010	src/server/game/Globals/ObjectMgr.h	std::set<uint32> _hasDifficultyEntries[MAX_DIFFICULTY - 1]; // already loaded creatures with difficulty 1 values, used in CheckCreatureTemplate
+MT010	src/server/game/Globals/ObjectMgr.h	std::set<uint32> _transportMaps; // Helper container storing map ids that are for transports only, loaded from gameobject_template
+MT010	src/server/game/Globals/ObjectMgr.h	std::unordered_map<ObjectGuid::LowType, CreatureMovementData> _creatureMovementOverrides;
+MT010	src/server/game/Globals/ObjectMgr.h	std::unordered_map<uint32, Trainer::Trainer> _trainers;
+MT010	src/server/game/Globals/ObjectMgr.h	std::unordered_map<uint32, uint32> _creatureDefaultTrainers;
+MT010	src/server/game/Globals/ObjectMgr.h	std::unordered_map<uint8, std::vector<Trainer::Trainer const*>> _classTrainers;
+MT010	src/server/game/Globals/ObjectMgr.h	std::vector<CreatureTemplate*> _creatureTemplateStoreFast; // pussywizard
+MT010	src/server/game/Globals/ObjectMgr.h	std::vector<GameobjectInstanceSavedState> GameobjectInstanceSavedStateList;
+MT010	src/server/game/Globals/ObjectMgr.h	std::vector<ItemTemplate*> _itemTemplateStoreFast; // pussywizard
+MT010	src/server/game/Globals/ObjectMgr.h	std::vector<Quest*> _questTemplatesFast; // pussywizard
+MT010	src/server/game/Globals/ObjectMgr.h	std::vector<std::vector<PlayerInfo*>> _playerInfo;
+MT010	src/server/game/Groups/Group.h	InvitesList m_invitees;
+MT010	src/server/game/Groups/Group.h	MemberSlotList m_memberSlots;
+MT010	src/server/game/Groups/Group.h	Rolls RollId;
+MT010	src/server/game/Groups/GroupMgr.h	GroupContainer GroupStore;
+MT010	src/server/game/Groups/GroupMgr.h	GroupIds _groupIds;
+MT010	src/server/game/Guilds/Guild.h	std::unordered_map<uint32, Member> m_members;
+MT010	src/server/game/Guilds/Guild.h	std::vector<BankTab> m_bankTabs;
+MT010	src/server/game/Guilds/Guild.h	std::vector<RankInfo> m_ranks;
+MT010	src/server/game/Guilds/GuildMgr.h	GuildContainer GuildStore;
+MT010	src/server/game/Instances/InstanceSaveMgr.h	InstanceSaveHashMap m_instanceSaveById;
+MT010	src/server/game/Instances/InstanceSaveMgr.h	ResetTimeByMapDifficultyMap m_resetExtendedTimeByMapDifficulty;
+MT010	src/server/game/Instances/InstanceSaveMgr.h	ResetTimeByMapDifficultyMap m_resetTimeByMapDifficulty;
+MT010	src/server/game/Instances/InstanceSaveMgr.h	ResetTimeQueue m_resetTimeQueue;
+MT010	src/server/game/Loot/LootItemStorage.h	LootItemContainer lootItemStore;
+MT010	src/server/game/Mails/ServerMailMgr.h	ServerMailContainer _serverMailStore;
+MT010	src/server/game/Maps/Map.h	CreatureBySpawnIdContainer _creatureBySpawnIdStore;
+MT010	src/server/game/Maps/Map.h	CreatureGroupHolderType CreatureGroupHolder;
+MT010	src/server/game/Maps/Map.h	GameObjectBySpawnIdContainer _gameobjectBySpawnIdStore;
+MT010	src/server/game/Maps/Map.h	Map* m_parentMap;
+MT010	src/server/game/Maps/Map.h	PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
+MT010	src/server/game/Maps/Map.h	ScriptScheduleMap m_scriptSchedule;
+MT010	src/server/game/Maps/Map.h	TransportsContainer _transports;
+MT010	src/server/game/Maps/Map.h	UpdatableObjectList _updatableObjectList;
+MT010	src/server/game/Maps/Map.h	ZoneDynamicInfoMap _zoneDynamicInfo;
+MT010	src/server/game/Maps/Map.h	ZoneWideVisibleWorldObjectsMap _zoneWideVisibleWorldObjectsMap;
+MT010	src/server/game/Maps/Map.h	std::map<HighGuid, std::unique_ptr<ObjectGuidGeneratorBase>> _guidGenerators;
+MT010	src/server/game/Maps/Map.h	std::set<RespawnEntry> _respawnQueue;
+MT010	src/server/game/Maps/Map.h	std::unordered_map<ObjectGuid, Corpse*> _corpsesByPlayer;
+MT010	src/server/game/Maps/Map.h	std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick; // see FindObjectForDeferredOp
+MT010	src/server/game/Maps/Map.h	std::unordered_map<ObjectGuid::LowType /*dbGUID*/, time_t> _creatureRespawnTimes;
+MT010	src/server/game/Maps/Map.h	std::unordered_map<ObjectGuid::LowType /*dbGUID*/, time_t> _goRespawnTimes;
+MT010	src/server/game/Maps/Map.h	std::unordered_map<uint32, uint32> _zonePlayerCountMap;
+MT010	src/server/game/Maps/Map.h	std::unordered_map<uint32/*gridId*/, std::unordered_set<Corpse*>> _corpsesByGrid;
+MT010	src/server/game/Maps/Map.h	std::unordered_set<Corpse*> _corpseBones;
+MT010	src/server/game/Maps/Map.h	std::unordered_set<Object*> _updateObjects; // guarded by _updateObjectsLock outside phases
+MT010	src/server/game/Maps/Map.h	std::unordered_set<ObjectGuid::LowType> _forcedCreatureRespawns;
+MT010	src/server/game/Maps/Map.h	std::unordered_set<Unit*> i_objectsForDelayedVisibility;
+MT010	src/server/game/Maps/Map.h	std::unordered_set<WorldObject*> i_objectsToRemove;
+MT010	src/server/game/Maps/Map.h	std::unordered_set<uint32> _toggledSpawnGroupIds;
+MT010	src/server/game/Maps/Map.h	std::vector<Creature*> _creaturesToMove;
+MT010	src/server/game/Maps/Map.h	std::vector<DynamicObject*> _dynamicObjectsToMove;
+MT010	src/server/game/Maps/Map.h	std::vector<GameObject*> _gameObjectsToMove;
+MT010	src/server/game/Maps/Map.h	std::vector<MapGridTask> _gridTasks;
+MT010	src/server/game/Maps/Map.h	std::vector<MapWorkerScratch> _scratch;
+MT010	src/server/game/Maps/Map.h	std::vector<Player*> _serialPlayers;
+MT010	src/server/game/Maps/Map.h	std::vector<Unit*> _serialDelayedVisibility;
+MT010	src/server/game/Maps/Map.h	std::vector<WorldObject*> _serialUpdatables;
+MT010	src/server/game/Maps/Map.h	std::vector<WorldObject*> _updatableRemovals;
+MT010	src/server/game/Maps/Map.h	std::vector<int32> _gridTaskIndex;
+MT010	src/server/game/Maps/MapMgr.h	InstanceIds _instanceIds;
+MT010	src/server/game/Maps/MapMgr.h	MapMapType i_maps;
+MT010	src/server/game/Maps/TransportMgr.h	TransportAnimationContainer _transportAnimations;
+MT010	src/server/game/Maps/TransportMgr.h	TransportInstanceMap _instanceTransports;
+MT010	src/server/game/Maps/TransportMgr.h	TransportTemplates _transportTemplates;
+MT010	src/server/game/Misc/GameGraveyard.h	GraveyardContainer _graveyardStore;
+MT010	src/server/game/Misc/GameGraveyard.h	WGGraveyardContainer GraveyardStore;
+MT010	src/server/game/Movement/Waypoints/WaypointMgr.h	std::unordered_map<uint32, WaypointPath> _waypointStore;
+MT010	src/server/game/OutdoorPvP/OutdoorPvPMgr.h	std::map<OutdoorPvPTypes, std::unique_ptr<OutdoorPvPData>> m_OutdoorPvPDatas;
+MT010	src/server/game/OutdoorPvP/OutdoorPvPMgr.h	std::map<uint32/*zoneid*/, OutdoorPvP*> m_OutdoorPvPMap;
+MT010	src/server/game/OutdoorPvP/OutdoorPvPMgr.h	std::vector<std::unique_ptr<OutdoorPvP>> m_OutdoorPvPSet;
+MT010	src/server/game/Petitions/PetitionMgr.h	PetitionContainer PetitionStore;
+MT010	src/server/game/Petitions/PetitionMgr.h	SignatureContainer SignatureStore;
+MT010	src/server/game/Petitions/PetitionMgr.h	std::unordered_map<uint32, ObjectGuid> PetitionIdToItemGuid;
+MT010	src/server/game/Pools/PoolMgr.h	PoolGroupCreatureMap mPoolCreatureGroups;
+MT010	src/server/game/Pools/PoolMgr.h	PoolGroupGameObjectMap mPoolGameobjectGroups;
+MT010	src/server/game/Pools/PoolMgr.h	PoolGroupPoolMap mPoolPoolGroups;
+MT010	src/server/game/Pools/PoolMgr.h	PoolGroupQuestMap mPoolQuestGroups;
+MT010	src/server/game/Pools/PoolMgr.h	PoolTemplateDataMap mPoolTemplate;
+MT010	src/server/game/Pools/PoolMgr.h	PooledQuestRelation mQuestCreatureRelation;
+MT010	src/server/game/Pools/PoolMgr.h	PooledQuestRelation mQuestGORelation;
+MT010	src/server/game/Pools/PoolMgr.h	SearchMap mCreatureSearchMap;
+MT010	src/server/game/Pools/PoolMgr.h	SearchMap mGameobjectSearchMap;
+MT010	src/server/game/Pools/PoolMgr.h	SearchMap mPoolSearchMap;
+MT010	src/server/game/Pools/PoolMgr.h	SearchMap mQuestSearchMap;
+MT010	src/server/game/Pools/PoolMgr.h	std::unordered_map<uint32, std::vector<uint32>> mAutoSpawnPoolsPerMap;
+MT010	src/server/game/Pools/PoolMgr.h	std::unordered_set<uint32> mActiveEventPools;
+MT010	src/server/game/Scripting/ScriptSystem.h	PointMoveMap m_mPointMoveMap; //coordinates for waypoints
+MT010	src/server/game/Spells/SpellMgr.h	CreatureImmunitiesMap mCreatureImmunities;
+MT010	src/server/game/Spells/SpellMgr.h	EnchantCustomAttribute mEnchantCustomAttr;
+MT010	src/server/game/Spells/SpellMgr.h	PetDefaultSpellsMap mPetDefaultSpellsMap; // only spells not listed in related mPetLevelupSpellMap entry
+MT010	src/server/game/Spells/SpellMgr.h	PetLevelupSpellMap mPetLevelupSpellMap;
+MT010	src/server/game/Spells/SpellMgr.h	SameEffectStackMap mSpellSameEffectStack;
+MT010	src/server/game/Spells/SpellMgr.h	SameEffectStackSharedMiscMap mSpellSameEffectSharedMisc;
+MT010	src/server/game/Spells/SpellMgr.h	SkillLineAbilityMap mSkillLineAbilityMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellAreaForAreaMap mSpellAreaForAreaMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellAreaForAuraMap mSpellAreaForAuraMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellAreaForQuestMap mSpellAreaForQuestEndMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellAreaForQuestMap mSpellAreaForQuestMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellAreaMap mSpellAreaMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellBonusMap mSpellBonusMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellChainMap mSpellChains;
+MT010	src/server/game/Spells/SpellMgr.h	SpellConeMap mSpellCones;
+MT010	src/server/game/Spells/SpellMgr.h	SpellCooldownOverrideMap mSpellCooldownOverrideMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellDifficultySearcherMap mSpellDifficultySearcherMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellEnchantProcEventMap mSpellEnchantProcEventMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellGroupSpellMap mSpellGroupSpell;
+MT010	src/server/game/Spells/SpellMgr.h	SpellGroupStackMap mSpellGroupStack;
+MT010	src/server/game/Spells/SpellMgr.h	SpellInfoMap mSpellInfoMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellLearnSkillMap mSpellLearnSkills;
+MT010	src/server/game/Spells/SpellMgr.h	SpellLinkedMap mSpellLinkedMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellMixologyMap mSpellMixologyMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellPetAuraMap mSpellPetAuraMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellProcMap mSpellProcMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellRequiredMap mSpellReq;
+MT010	src/server/game/Spells/SpellMgr.h	SpellSpellGroupMap mSpellSpellGroup;
+MT010	src/server/game/Spells/SpellMgr.h	SpellTargetPositionMap mSpellTargetPositions;
+MT010	src/server/game/Spells/SpellMgr.h	SpellThreatMap mSpellThreatMap;
+MT010	src/server/game/Spells/SpellMgr.h	SpellsRequiringSpellMap mSpellsReqSpell;
+MT010	src/server/game/Spells/SpellMgr.h	TalentAdditionalSet mTalentSpellAdditionalSet;
+MT010	src/server/game/Texts/CreatureTextMgr.h	CreatureTextMap mTextMap;
+MT010	src/server/game/Texts/CreatureTextMgr.h	CreatureTextOptionsContainer mTextOptionsMap;
+MT010	src/server/game/Texts/CreatureTextMgr.h	LocaleCreatureTextMap mLocaleTextMap;
+MT010	src/server/game/Tickets/TicketMgr.h	GmTicketList _ticketList;
+MT010	src/server/game/Warden/WardenCheckMgr.h	std::map<uint32, WardenCheckResult> CheckResultStore;
+MT010	src/server/game/Warden/WardenCheckMgr.h	std::vector<WardenCheck> CheckStore;
+MT010	src/server/game/Warden/WardenCheckMgr.h	std::vector<uint16> CheckIdPool[MAX_WARDEN_CHECK_TYPES];
+MT010	src/server/game/World/WorldState.h	WorldStatesMap _worldstates;
 MT030	src/server/game/Entities/Creature/TemporarySummon.cpp	GetMap()->RunOnOwner(owner, [this](WorldObject* target)
 MT030	src/server/game/Entities/Player/Player.cpp	map->DeferToPhaseEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
 MT030	src/server/game/Entities/Unit/Unit.cpp	charmMap->RunOnOwner(charmer, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](WorldObject* target)
@@ -75,3 +475,58 @@ MT031	src/server/game/Spells/Auras/SpellAuraEffects.cpp	if (Unit* deferredTarget
 MT031	src/server/game/Spells/Spell.cpp	Unit* threatCaster = victim ? ObjectAccessor::GetUnit(*victim, casterGuid) : nullptr;
 MT031	src/server/scripts/Pet/pet_dk.cpp	Creature* gargoyle = ObjectAccessor::GetCreature(*target, gargoyleGuid);
 MT031	src/server/scripts/Pet/pet_mage.cpp	Unit* image = ObjectAccessor::GetUnit(*target, imageGuid);
+MT050	src/server/game/AI/CoreAI/PetAI.cpp	owner->ToPlayer()->GetSession()->HandlePetActionHelper(me, me->GetGUID(), std::abs(me->GetCharmInfo()->GetForcedSpell()), ACT_ENABLED, me->GetCharmInfo()->GetForcedTarget());
+MT050	src/server/game/Entities/Player/PlayerUpdates.cpp	session->HandleCastSpellOpcode(request->requestPacket);
+MT050	src/server/game/Entities/Player/PlayerUpdates.cpp	session->HandleUseItemOpcode(request->requestPacket);
+MT050	src/server/game/Maps/Map.cpp	itr->GetSource()->GetSession()->HandleTC9PrepareForRedirect(emptyPacket);
+MT050	src/server/game/Server/WorldSessionMgr.cpp	if (oldSession->HandleSocketClosed())
+MT050	src/server/game/Server/WorldSessionMgr.cpp	if (pSession->HandleSocketClosed())
+MT080	src/server/scripts/Pet/pet_dk.cpp	if (me->GetMap()->CanWriteNow(target))
+MT080	src/server/scripts/Pet/pet_dk.cpp	if (me->GetMap()->CanWriteNow(who))
+MT080	src/server/scripts/Pet/pet_dk.cpp	me->GetMap()->RunOnOwner(target, [casterGuid = me->GetGUID()](WorldObject* obj)
+MT080	src/server/scripts/Pet/pet_dk.cpp	me->GetMap()->RunOnOwner(who, [gargoyleGuid = me->GetGUID()](WorldObject* target)
+MT080	src/server/scripts/Pet/pet_mage.cpp	if (!gargoyle || me->GetMap()->CanWriteNow(gargoyle))
+MT080	src/server/scripts/Pet/pet_mage.cpp	if (me->GetMap()->CanWriteNow(unit))
+MT080	src/server/scripts/Pet/pet_mage.cpp	if (selection && me->GetMap()->CanWriteNow(selection) && me->CanSeeOrDetect(selection))
+MT080	src/server/scripts/Pet/pet_mage.cpp	me->GetMap()->RunOnOwner(unit, [imageGuid = me->GetGUID(), threat = pair.second->GetThreat()](WorldObject* target)
+MT090	src/server/game/AI/ScriptedAI/ScriptedEscortAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/ScriptedAI/ScriptedEscortAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/ScriptedAI/ScriptedFollowerAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/ScriptedAI/ScriptedFollowerAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/ScriptedAI/ScriptedFollowerAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/SmartScripts/SmartAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/SmartScripts/SmartAI.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/SmartScripts/SmartScript.cpp	for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+MT090	src/server/game/AI/SmartScripts/SmartScript.cpp	for (GroupReference* it = lootGroup->GetFirstMember(); it != nullptr; it = it->next())
+MT090	src/server/game/Battlegrounds/Arena.cpp	for (Group::member_citerator mitr = group->GetMemberSlots().begin(); mitr != group->GetMemberSlots().end(); ++mitr)
+MT090	src/server/game/DungeonFinding/LFGMgr.cpp	for (Group::member_citerator mitr = p->GetGroup()->GetMemberSlots().begin(); mitr != p->GetGroup()->GetMemberSlots().end(); ++mitr)
+MT090	src/server/game/DungeonFinding/LFGMgr.cpp	for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr && joinData.result == LFG_JOIN_OK; itr = itr->next())
+MT090	src/server/game/DungeonFinding/LFGMgr.cpp	for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr && joinData.result == LFG_JOIN_OK; itr = itr->next())
+MT090	src/server/game/DungeonFinding/LFGMgr.cpp	for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/DungeonFinding/LFGMgr.cpp	for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/DungeonFinding/LFGScripts.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/BattleGroundHandler.cpp	for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/GroupHandler.cpp	for (auto const& slot : group->GetMemberSlots())
+MT090	src/server/game/Handlers/LFGHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/LootHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/MiscHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/MiscHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/MiscHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/QuestHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/Handlers/QuestHandler.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/game/OutdoorPvP/OutdoorPvP.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Commands/cs_group.cpp	for (GroupReference* it = group->GetFirstMember(); it != nullptr; it = it->next())
+MT090	src/server/scripts/Commands/cs_group.cpp	for (auto const& slot : groupTarget->GetMemberSlots())
+MT090	src/server/scripts/Commands/cs_lfg.cpp	for (GroupReference* itr = groupTarget->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Commands/cs_misc.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Commands/cs_tele.cpp	for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/EasternKingdoms/zone_blasted_lands.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Kalimdor/zone_desolace.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Kalimdor/zone_silithus.cpp	Group::MemberSlotList const& members = EventGroup->GetMemberSlots();
+MT090	src/server/scripts/Kalimdor/zone_tanaris.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Northrend/IcecrownCitadel/boss_lady_deathwhisper.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Northrend/IcecrownCitadel/boss_lady_deathwhisper.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/OutdoorPvP/OutdoorPvPNA.cpp	for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+MT090	src/server/scripts/Outland/zone_shadowmoon_valley.cpp	Group::MemberSlotList const& members = EventGroup->GetMemberSlots();
+MT090	src/server/scripts/Pet/pet_generic.cpp	for (GroupReference* itr = player->GetGroup()->GetFirstMember(); itr != nullptr && limit < 4; itr = itr->next(), ++limit)
+MT090	src/test/server/game/Entities/PlayerCharmAITest.cpp	ASSERT_EQ(group.GetFirstMember()->GetSource(), distantMember);
