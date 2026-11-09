@@ -1159,11 +1159,28 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         }
         catch (...)
         {
-            // Every helper is done here: leave the map in its serial state for whoever handles the exception
+            // Every helper is done here. A grid task stopped halfway: its queued work and per-worker scratch are
+            // undefined, so the server stops with a dump instead of carrying on with a half-updated map
+            MapThreading::Context const context = MapThreading::Current();
             MapThreading::Current() = MapThreading::Context();
             _parallelPhase.store(false, std::memory_order_relaxed);
             _mapCollisionData.GetDynamicTree().SetDeferWrites(false);
-            throw;
+
+            std::string what = "unknown exception";
+            try
+            {
+                throw;
+            }
+            catch (std::exception const& e)
+            {
+                what = e.what();
+            }
+            catch (...)
+            {
+            }
+
+            ABORT("Map {} ({}) colour {} pass: a grid task threw ({}); update thread was on grid [{},{}], helper "
+                "grids are logged above", GetId(), GetMapName(), colour, what, context.gridX, context.gridY);
         }
 
         _parallelPhase.store(false, std::memory_order_relaxed);

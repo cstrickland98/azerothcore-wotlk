@@ -21,6 +21,7 @@
 #include "Define.h"
 #include <chrono>
 #include <condition_variable>
+#include <exception>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -38,6 +39,7 @@ public:
     MapWorkerPool& operator=(MapWorkerPool const&) = delete;
 
     // Runs job(workerIndex) once on every worker, the calling thread being worker 0, and returns when all are done.
+    // Rethrows worker 0's exception, else the first one a helper threw, once every worker is done.
     // When helpers are still running stallAfter after the start, onStall is called once on worker 0 while it waits;
     // a stuck worker 0 is not reported here, the caller can time the whole run.
     void Run(std::function<void(uint32)> const& job, std::function<void()> const& onStall = nullptr,
@@ -56,6 +58,7 @@ private:
     uint64 _generation;
     uint32 _running;
     bool _stop;
+    std::exception_ptr _helperError;   // first exception a helper threw in the current Run()
 };
 
 #endif // ACORE_MAP_WORKER_POOL_H

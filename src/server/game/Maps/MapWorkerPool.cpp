@@ -92,6 +92,11 @@ void MapWorkerPool::Run(std::function<void(uint32)> const& job, std::function<vo
 
         _done.wait(guard, allDone);
         _job = nullptr;
+
+        if (!error)
+            error = _helperError;
+
+        _helperError = nullptr;
     }
 
     if (error)
@@ -125,15 +130,18 @@ void MapWorkerPool::WorkerMain(uint32 workerIndex)
         {
             (*job)(workerIndex);
         }
-        catch (std::exception const& e)
-        {
-            LOG_ERROR("maps.threading", "Map worker {}: exception in a parallel phase: {}", workerIndex, e.what());
-            MapThreading::Current() = MapThreading::Context();
-        }
         catch (...)
         {
-            LOG_ERROR("maps.threading", "Map worker {}: unknown exception in a parallel phase", workerIndex);
+            // Handed to Run(), which rethrows it on the map's update thread: a task that stopped halfway leaves
+            // the pass's queued work and scratch undefined, so it must not be swallowed here
+            MapThreading::Context const context = MapThreading::Current();
+            LOG_ERROR("maps.threading", "Map worker {}: a grid task threw (grid [{},{}])", workerIndex, context.gridX,
+                context.gridY);
             MapThreading::Current() = MapThreading::Context();
+
+            std::lock_guard<std::mutex> guard(_lock);
+            if (!_helperError)
+                _helperError = std::current_exception();
         }
 
         bool last = false;
