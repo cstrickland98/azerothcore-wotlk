@@ -26,6 +26,7 @@
 #include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PoolMgr.h"
@@ -899,9 +900,25 @@ void GameObject::Update(uint32 diff)
                         {
                             if (m_groupLootTimer <= diff)
                             {
-                                Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                                if (group)
+                                // Ending the roll stores the item on the winner, who can be anywhere: in a colour
+                                // pass of a map updated by several threads the roll ends on the world thread once
+                                // every map has updated, a few milliseconds later
+                                if (GetMap()->IsParallelPhase())
+                                {
+                                    sMapMgr->AtTickEnd([groupLowGuid = lootingGroupLowGUID, chestGuid = GetGUID(),
+                                        mapId = GetMapId(), instanceId = GetInstanceId()]()
+                                    {
+                                        Map* map = sMapMgr->FindMap(mapId, instanceId);
+                                        GameObject* chest = map ? map->GetGameObject(chestGuid) : nullptr;
+                                        Group* group = sGroupMgr->GetGroupByGUID(groupLowGuid);
+                                        // A chest despawned in the meantime took its loot, and the roll's items
+                                        if (chest && group)
+                                            group->EndRoll(&chest->loot);
+                                    });
+                                }
+                                else if (Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID))
                                     group->EndRoll(&loot);
+
                                 m_groupLootTimer = 0;
                                 lootingGroupLowGUID = 0;
                             }
