@@ -681,6 +681,10 @@ public:
     uint32 m_deferredTargets = 0;
     // shared with the deferred ops; ~Spell sets it false so an op left behind by a forced delete is a no-op
     std::shared_ptr<bool> _deferredAlive;
+    // set when the finish phase / the spell mod removal is held back for the deferred targets, which still
+    // need the combo points and the mods; RunPostponedFinish() runs them after the last one
+    bool m_finishPhasePending = false;
+    bool m_removeModsPending = false;
     bool m_needComboPoints;
     uint8 m_applyMultiplierMask;
     float m_damageMultipliers[3];
@@ -750,6 +754,8 @@ public:
     void DoAllEffectOnTarget(TargetInfo* target);
     void _DoAllEffectOnTarget(TargetInfo* target);      // DoAllEffectOnTarget once target->processed is set
     void DeferTargetToPhaseEnd(ObjectGuid targetGuid);
+    void ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState);
+    void RunPostponedFinish();
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);

@@ -2665,49 +2665,93 @@ void Spell::DeferTargetToPhaseEnd(ObjectGuid targetGuid)
             return;
 
         --m_deferredTargets;
+        ProcessDeferredTarget(targetGuid, deferredState);
+        // single exit: whatever happened to this target, the last one runs what the cast held back
+        RunPostponedFinish();
+    });
+}
 
-        if (!m_caster->IsInWorld())
-            return;
+void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
+{
+    if (!m_caster->IsInWorld())
+        return;
 
-        TargetInfo* target = nullptr;
-        for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+    // as UpdatePointers(): the original caster may have left the world since the phase. Done before the
+    // target lookup, as RunPostponedFinish() (finish procs) relies on it too.
+    if (m_originalCasterGUID != m_caster->GetGUID())
+    {
+        m_originalCaster = ObjectAccessor::GetUnit(*m_caster, m_originalCasterGUID);
+        if (m_originalCaster && !m_originalCaster->IsInWorld())
+            m_originalCaster = nullptr;
+    }
+
+    TargetInfo* target = nullptr;
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+    {
+        if (targetInfo.targetGUID == targetGuid)
         {
-            if (targetInfo.targetGUID == targetGuid)
-            {
-                target = &targetInfo;
-                break;
-            }
+            target = &targetInfo;
+            break;
         }
+    }
 
-        if (!target)
-            return;
+    if (!target)
+        return;
 
-        // as UpdatePointers(): the original caster may have left the world since the phase
-        if (m_originalCasterGUID != m_caster->GetGUID())
-        {
-            m_originalCaster = ObjectAccessor::GetUnit(*m_caster, m_originalCasterGUID);
-            if (m_originalCaster && !m_originalCaster->IsInWorld())
-                m_originalCaster = nullptr;
-        }
+    // the spell may have finished meanwhile; process the target in the state it was deferred in
+    uint32 const currentState = m_spellState;
+    m_spellState = deferredState;
 
-        // the spell may have finished meanwhile; process the target in the state it was deferred in
-        uint32 const currentState = m_spellState;
-        m_spellState = deferredState;
+    Player* modOwner = m_caster->GetSpellModOwner();
+    if (modOwner)
+        modOwner->SetSpellModTakingSpell(this, true);
 
+    PrepareTargetProcessing();
+    _DoAllEffectOnTarget(target);
+    FinishTargetProcessing();
+
+    if (modOwner)
+        modOwner->SetSpellModTakingSpell(this, false);
+
+    if (m_spellState == deferredState)                  // keep a state the processing set (finish / cancel)
+        m_spellState = currentState;
+}
+
+/*
+ * The finish phase (combo points taken / granted, finish procs with the crit mask of every target) and the
+ * spell mod removal of finish(true) must come after the deferred targets, which still need the combo points
+ * and the mods. handle_immediate / handle_delayed / finish hold them back while any is pending; the last
+ * deferred target runs them here, with the spell state already restored.
+ */
+void Spell::RunPostponedFinish()
+{
+    if (m_deferredTargets || (!m_finishPhasePending && !m_removeModsPending))
+        return;
+
+    bool const finishPhase = m_finishPhasePending;
+    bool const removeMods = m_removeModsPending;
+    m_finishPhasePending = false;
+    m_removeModsPending = false;
+
+    if (!m_caster->IsInWorld())
+        return;
+
+    if (finishPhase)
+    {
+        // as in handle_immediate(), which cast() runs with the spell taking the mods
         Player* modOwner = m_caster->GetSpellModOwner();
         if (modOwner)
             modOwner->SetSpellModTakingSpell(this, true);
 
-        PrepareTargetProcessing();
-        _DoAllEffectOnTarget(target);
-        FinishTargetProcessing();
+        _handle_finish_phase();
 
         if (modOwner)
             modOwner->SetSpellModTakingSpell(this, false);
+    }
 
-        if (m_spellState == deferredState)              // keep a state the processing set (finish / cancel)
-            m_spellState = currentState;
-    });
+    if (removeMods)
+        if (Player* modOwner = m_caster->GetSpellModOwner())
+            modOwner->RemoveSpellMods(this);
 }
 
 void Spell::_DoAllEffectOnTarget(TargetInfo* target)
@@ -4405,7 +4449,11 @@ void Spell::handle_immediate()
     FinishTargetProcessing();
 
     // spell is finished, perform some last features of the spell here
-    _handle_finish_phase();
+    // (after the targets deferred to the phase end, which need the combo points: see RunPostponedFinish)
+    if (m_deferredTargets)
+        m_finishPhasePending = true;
+    else
+        _handle_finish_phase();
 
     // Remove used for cast item if need (it can be already nullptr after TakeReagents call
     TakeCastItem();
@@ -4481,7 +4529,11 @@ uint64 Spell::handle_delayed(uint64 t_offset)
     if (next_time == 0)
     {
         // spell is finished, perform some last features of the spell here
-        _handle_finish_phase();
+        // (deferred targets count as processed; after them if any is pending: see RunPostponedFinish)
+        if (m_deferredTargets)
+            m_finishPhasePending = true;
+        else
+            _handle_finish_phase();
 
         finish(true);                                       // successfully finish spell cast
 
@@ -4822,8 +4874,14 @@ void Spell::finish(bool ok)
 
     // Take mods after trigger spell (needed for 14177 to affect 48664)
     // mods are taken only on succesfull cast and independantly from targets of the spell
+    // (a target deferred to the phase end still needs them: RunPostponedFinish takes them after it)
     if (Player* player = unitCaster->GetSpellModOwner())
-        player->RemoveSpellMods(this);
+    {
+        if (m_deferredTargets)
+            m_removeModsPending = true;
+        else
+            player->RemoveSpellMods(this);
+    }
 
     // xinef: clear reactive auras states after spell cast
     if (m_spellInfo->CasterAuraState == AURA_STATE_DEFENSE || m_spellInfo->CasterAuraState == AURA_STATE_HUNTER_PARRY)
