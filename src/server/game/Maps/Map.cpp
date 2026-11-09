@@ -832,6 +832,13 @@ void Map::BuildGridTasks(bool fullTick)
             if (!obj->IsInWorld())
                 continue;
 
+            // Transports update alone: they relocate passengers that can stand in other tasks' grids
+            if (obj->IsGameObject() && obj->ToGameObject()->IsTransport())
+            {
+                _serialUpdatables.push_back(obj);
+                continue;
+            }
+
             if (MapGridTask* task = GetObjectGridCoord(obj, gridX, gridY) ? GetOrCreateGridTask(gridX, gridY) : nullptr)
             {
                 task->objects.push_back(obj);
