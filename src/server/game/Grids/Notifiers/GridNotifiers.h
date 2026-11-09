@@ -1275,12 +1275,13 @@ namespace Acore
         explicit NearestVisibleDetectableContestedGuardUnitCheck(Unit const* unit) : me(unit) {}
         bool operator()(Unit* u)
         {
-            if (!u->CanSeeOrDetect(me, true, true, false))
+            // The faction test is cheap, the sight test is not: most units in range are no guards
+            if (!u->IsContestedGuard())
             {
                 return false;
             }
 
-            if (!u->IsContestedGuard())
+            if (!u->CanSeeOrDetect(me, true, true, false))
             {
                 return false;
             }

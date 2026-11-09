@@ -13876,15 +13876,17 @@ void Unit::SetContestedPvP(Player* attackedPlayer, bool lookForNearContestedGuar
         return;
 
     // check if there any guards that should care about the contested flag on player
+    // Runs on every hit of a PvP fight: look only at creatures (guards are creatures, a crowd of players around
+    // the fight is skipped) and stop at the first guard
     if (lookForNearContestedGuards)
     {
-        std::list<Unit*> targets;
+        Creature* guard = nullptr;
         Acore::NearestVisibleDetectableContestedGuardUnitCheck u_check(this);
-        Acore::UnitListSearcher<Acore::NearestVisibleDetectableContestedGuardUnitCheck> searcher(this, targets, u_check);
+        Acore::CreatureSearcher<Acore::NearestVisibleDetectableContestedGuardUnitCheck> searcher(this, guard, u_check);
         Cell::VisitObjects(this, searcher, MAX_AGGRO_RADIUS);
 
         // return if there are no contested guards found
-        if (!targets.size())
+        if (!guard)
         {
             return;
         }
