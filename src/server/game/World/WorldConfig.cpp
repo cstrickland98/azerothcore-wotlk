@@ -574,7 +574,19 @@ void WorldConfig::BuildConfigCache()
     SetConfigValue<bool>(CONFIG_SHOW_MUTE_IN_WORLD, "ShowMuteInWorld", false);
     SetConfigValue<bool>(CONFIG_SHOW_BAN_IN_WORLD, "ShowBanInWorld", false);
     SetConfigValue<uint32>(CONFIG_NUMTHREADS, "MapUpdate.Threads", 1);
-    SetConfigValue<uint32>(CONFIG_MAP_THREADS_PER_MAP, "MapUpdate.ThreadsPerMap", 1);
+    // Read when a continent is created, so a reload could not apply them to the running maps
+    SetConfigValue<uint32>(CONFIG_MAP_THREADS_PER_MAP, "MapUpdate.ThreadsPerMap", 1, ConfigValueCache::Reloadable::No);
+    SetConfigValue<std::string>(CONFIG_MAP_THREADS_PER_MAP_MAPS, "MapUpdate.ThreadsPerMap.Maps", "",
+        ConfigValueCache::Reloadable::No);
+    SetConfigValue<std::string>(CONFIG_MAP_THREADS_PER_MAP_ON_VIOLATION, "MapUpdate.ThreadsPerMap.OnViolation",
+        "Report", ConfigValueCache::Reloadable::Yes, [](std::string const& value)
+        {
+            return value == "Report" || value == "Degrade" || value == "Stop";
+        }, "Report, Degrade or Stop");
+    SetConfigValue<bool>(CONFIG_MAP_THREADS_PER_MAP_EMULATE, "MapUpdate.ThreadsPerMap.Emulate", false,
+        ConfigValueCache::Reloadable::No);
+    SetConfigValue<uint32>(CONFIG_MAP_THREADS_PER_MAP_SHUFFLE_SEED, "MapUpdate.ThreadsPerMap.ShuffleSeed", 0,
+        ConfigValueCache::Reloadable::No);
     SetConfigValue<uint32>(CONFIG_MAX_RESULTS_LOOKUP_COMMANDS, "Command.LookupMaxResults", 0);
 
     // Warden

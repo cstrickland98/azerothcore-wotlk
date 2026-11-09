@@ -1342,11 +1342,53 @@ MapUpdate.Threads = 1
 #    MapUpdate.ThreadsPerMap
 #        Description: Number of threads updating each continent (Eastern Kingdoms, Kalimdor, Outland,
 #                     Northrend and the other non-instanced maps). With more than 1, a continent's grids
-#                     update in four phases of a checkerboard; instances, battlegrounds and arenas keep a
-#                     single thread. Experimental. Takes effect on startup.
+#                     update in four colour passes of a checkerboard; instances, battlegrounds and arenas
+#                     keep a single thread. Experimental. Takes effect on startup.
 #        Default:     1 - (One thread per map, as MapUpdate.Threads distributes them)
 
 MapUpdate.ThreadsPerMap = 1
+
+#
+#    MapUpdate.ThreadsPerMap.Maps
+#        Description: Continent ids that use MapUpdate.ThreadsPerMap, separated by commas. The other
+#                     continents keep one thread. Empty means every continent. Takes effect on startup.
+#        Example:     "0,1,530,571" - (Eastern Kingdoms, Kalimdor, Outland, Northrend)
+#        Default:     "" - (Every continent)
+
+MapUpdate.ThreadsPerMap.Maps = ""
+
+#
+#    MapUpdate.ThreadsPerMap.OnViolation
+#        Description: What a continent updated by several threads does when a thread changes an object
+#                     that another thread owns (a missing threading rule, logged in the maps.threading
+#                     category with a stack).
+#                     Report  - Logs the first hits of each site and counts the rest. For test servers.
+#                     Degrade - Logs the hit and runs that continent with one thread from the next update.
+#                               The offending change has already happened and may have corrupted memory.
+#                     Stop    - Stops the server with a crash dump. For debugging.
+#        Default:     "Report"
+
+MapUpdate.ThreadsPerMap.OnViolation = "Report"
+
+#
+#    MapUpdate.ThreadsPerMap.Emulate
+#        Description: Runs a continent's four update passes and every threading check on one thread,
+#                     with MapUpdate.ThreadsPerMap = 1. Threading problems then stop or report at the same
+#                     place every time, which makes them reproducible in a debugger. For developers; slower.
+#                     Takes effect on startup.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+MapUpdate.ThreadsPerMap.Emulate = 0
+
+#
+#    MapUpdate.ThreadsPerMap.ShuffleSeed
+#        Description: Shuffles the order in which grids are updated within each pass, and the order in which
+#                     their queued work is merged, to find code that depends on that order. The seed is
+#                     logged at startup. For developers. Takes effect on startup.
+#        Default:     0 - (Disabled, fixed order)
+
+MapUpdate.ThreadsPerMap.ShuffleSeed = 0
 
 #
 #    MoveMaps.Enable

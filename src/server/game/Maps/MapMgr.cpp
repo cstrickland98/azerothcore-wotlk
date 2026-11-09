@@ -31,10 +31,56 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "StringConvert.h"
 #include "TC9Sidecar.h"
+#include "Tokenize.h"
 #include "Transport.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
+#include <cctype>
+
+namespace
+{
+    // Threads per map for a continent: MapUpdate.ThreadsPerMap, limited to the continents listed in
+    // MapUpdate.ThreadsPerMap.Maps when that list is set. Logs the outcome once per continent, so the startup log
+    // says which maps run with how many threads, and why.
+    uint32 GetThreadsPerMapFor(uint32 mapId, char const* mapName)
+    {
+        uint32 const threads = std::max<uint32>(sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP), 1);
+        if (threads == 1)
+            return 1;
+
+        std::string_view const listed = sWorld->getStringConfig(CONFIG_MAP_THREADS_PER_MAP_MAPS);
+        if (!listed.empty())
+        {
+            bool found = false;
+            for (std::string_view token : Acore::Tokenize(listed, ',', false))
+            {
+                while (!token.empty() && std::isspace(static_cast<unsigned char>(token.front())))
+                    token.remove_prefix(1);
+                while (!token.empty() && std::isspace(static_cast<unsigned char>(token.back())))
+                    token.remove_suffix(1);
+
+                if (Optional<uint32> id = Acore::StringTo<uint32>(token); id && *id == mapId)
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                LOG_WARN("maps.threading", "Map {} ({}): 1 thread (not listed in MapUpdate.ThreadsPerMap.Maps)", mapId,
+                    mapName);
+                return 1;
+            }
+        }
+
+        LOG_WARN("maps.threading", "Map {} ({}): {} threads (MapUpdate.ThreadsPerMap)", mapId, mapName, threads);
+        return threads;
+    }
+}
 
 MapMgr::MapMgr() : _mapsUpdating(false)
 {
@@ -88,7 +134,7 @@ Map* MapMgr::CreateBaseMap(uint32 id)
             {
                 map = new Map(id, 0, REGULAR_DIFFICULTY);
                 if (entry->IsWorldMap())
-                    map->SetThreadsPerMap(sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP));
+                    map->SetThreadsPerMap(GetThreadsPerMapFor(id, entry->name[0]));
             }
 
             i_maps[id] = map;
