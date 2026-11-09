@@ -36,7 +36,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 
-MapMgr::MapMgr()
+MapMgr::MapMgr() : _mapsUpdating(false)
 {
     i_timer[3].SetInterval(sWorld->getIntConfig(CONFIG_INTERVAL_MAPUPDATE));
     mapUpdateStep = 0;
@@ -270,6 +270,8 @@ void MapMgr::Update(uint32 diff)
         }
     }
 
+    _mapsUpdating.store(true, std::memory_order_release);
+
     MapMapType::iterator iter = i_maps.begin();
     for (; iter != i_maps.end(); ++iter)
     {
@@ -282,6 +284,10 @@ void MapMgr::Update(uint32 diff)
 
     if (m_updater.activated())
         m_updater.wait();
+
+    // Before DelayedUpdate, so objects removed from the world this tick are still allocated
+    RunTickEndWork();
+    _mapsUpdating.store(false, std::memory_order_release);
 
     if (mapUpdateStep < 3)
     {
@@ -305,6 +311,30 @@ void MapMgr::Update(uint32 diff)
 
 void MapMgr::DoDelayedMovesAndRemoves()
 {
+}
+
+void MapMgr::AtTickEnd(std::function<void()> fn)
+{
+    if (!_mapsUpdating.load(std::memory_order_acquire))
+    {
+        fn();
+        return;
+    }
+
+    std::lock_guard<std::mutex> guard(_tickEndLock);
+    _tickEndWork.push_back(std::move(fn));
+}
+
+void MapMgr::RunTickEndWork()
+{
+    std::vector<std::function<void()>> work;
+    {
+        std::lock_guard<std::mutex> guard(_tickEndLock);
+        work.swap(_tickEndWork);
+    }
+
+    for (std::function<void()>& fn : work)
+        fn();
 }
 
 bool MapMgr::ExistMapAndVMap(uint32 mapid, float x, float y)

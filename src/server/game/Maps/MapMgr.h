@@ -25,6 +25,10 @@
 #include "MapUpdater.h"
 #include "Object.h"
 #include "Timer.h"
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <vector>
 
 class Transport;
 class StaticTransport;
@@ -152,6 +156,11 @@ public:
 
     MapUpdater* GetMapUpdater() { return &m_updater; }
 
+    // Runs fn on the world thread after every map has finished this tick's update, before the maps free their
+    // removed objects. Called while no map update is running, it runs fn at once. Work queued while the queue
+    // runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
+    void AtTickEnd(std::function<void()> fn);
+
     template<typename Worker>
     void DoForAllMaps(Worker&& worker);
 
@@ -176,6 +185,12 @@ private:
     InstanceIds _instanceIds;
     uint32 _nextInstanceId;
     MapUpdater m_updater;
+
+    void RunTickEndWork();
+
+    std::atomic<bool> _mapsUpdating;
+    std::mutex _tickEndLock;
+    std::vector<std::function<void()>> _tickEndWork;
 };
 
 template<typename Worker>
