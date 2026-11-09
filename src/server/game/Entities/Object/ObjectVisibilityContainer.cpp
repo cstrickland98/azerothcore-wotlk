@@ -19,6 +19,7 @@
 #include "MapThreading.h"
 #include "Object.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include <cstring>
 
 #ifdef _WIN32
@@ -162,8 +163,8 @@ void ObjectVisibilityContainer::CleanReferences(bool close)
 
     for (auto const& kvPair : visiblePlayers)
     {
-        AssertListedObjectAlive(kvPair.second, kvPair.first);
-        kvPair.second->GetObjectVisibilityContainer().DirectRemoveVisibilityReference(selfGuid);
+        AssertListedObjectAlive(kvPair.second.player, kvPair.first);
+        kvPair.second.player->GetObjectVisibilityContainer().DirectRemoveVisibilityReference(selfGuid);
     }
 
     for (auto const& kvPair : visibleWorldObjects)
@@ -192,12 +193,15 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
     other.AssertAlive(_selfObject->GetGUID());
     MT_ASSERT_WRITABLE(_selfObject);
 
+    Player* self = _selfObject->ToPlayer();
+    VisiblePlayer const visiblePlayer{self, self->GetSession()->GetPacketInterest()};
+
     std::scoped_lock guard(_lock, other._lock);
     if (_closed || other._closed)
         return;
 
     _visibleWorldObjectsMap->insert(std::make_pair(worldObject->GetGUID(), worldObject));
-    other._visiblePlayersMap.insert(std::make_pair(_selfObject->GetGUID(), _selfObject->ToPlayer()));
+    other._visiblePlayersMap.insert(std::make_pair(_selfObject->GetGUID(), visiblePlayer));
 }
 
 void ObjectVisibilityContainer::UnlinkWorldObjectVisibility(WorldObject* worldObject)
@@ -232,18 +236,24 @@ void ObjectVisibilityContainer::UnlinkVisiblePlayer(Player* player)
     other._visibleWorldObjectsMap->erase(_selfObject->GetGUID());
 }
 
-void ObjectVisibilityContainer::SnapshotVisiblePlayers(std::vector<Player*>& out) const
+void ObjectVisibilityContainer::SnapshotVisiblePlayers(std::vector<Player*>& out, std::optional<uint16> wantedOpcode) const
 {
     std::lock_guard<Acore::SpinLock> guard(_lock);
     std::size_t const count = _visiblePlayersMap.size();
     ASSERT(count < 1000000, "ObjectVisibilityContainer: {} visible players on {}", count, _selfObject->GetGUID().ToString());
     out.reserve(count);
+    std::size_t visited = 0;
     for (auto const& kvPair : _visiblePlayersMap)
     {
-        if (out.size() >= count)
+        if (++visited > count)
             ABORT("ObjectVisibilityContainer: the visible players of {} (in world: {}) iterate past their size {}", _selfObject->GetGUID().ToString(), _selfObject->IsInWorld(), count);
-        AssertListedObjectAlive(kvPair.second, kvPair.first);
-        out.push_back(kvPair.second);
+
+        VisiblePlayer const& visiblePlayer = kvPair.second;
+        if (wantedOpcode && !IsPacketWanted(visiblePlayer.packetInterest, *wantedOpcode))
+            continue;
+
+        AssertListedObjectAlive(visiblePlayer.player, kvPair.first);
+        out.push_back(visiblePlayer.player);
     }
 }
 

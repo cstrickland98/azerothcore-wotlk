@@ -23,6 +23,7 @@
 #define _OPCODES_H
 
 #include "Define.h"
+#include <bitset>
 #include <string>
 
 /// List of Opcodes
@@ -1351,6 +1352,16 @@ enum OpcodeMisc : uint16
 
 typedef Opcodes OpcodeClient;
 typedef Opcodes OpcodeServer;
+
+// Opcodes indexed by value, e.g. the server packets a session without a client reacts to
+// (WorldSession::SetPacketInterest)
+typedef std::bitset<NUM_MSG_TYPES> OpcodeSet;
+
+// True if `interest` is null (every packet is wanted) or holds the opcode
+inline bool IsPacketWanted(OpcodeSet const* interest, uint16 opcode)
+{
+    return !interest || (opcode < interest->size() && interest->test(opcode));
+}
 
 /// Player state
 enum SessionStatus

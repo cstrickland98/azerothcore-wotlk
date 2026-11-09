@@ -463,6 +463,15 @@ public:
     bool ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData);
 
     void SendPacket(WorldPacket const* packet);
+
+    // A session without a client (a server-driven character) can name the server packets it reacts to. The
+    // others are dropped before the send hooks, and broadcasts and object updates skip the session for them
+    // instead of building and walking to it. Set it before the player enters the world: a nearby object reads
+    // it when the player starts to see the object. Null (the default): every packet.
+    void SetPacketInterest(OpcodeSet const* interest) { _packetInterest = interest; }
+    [[nodiscard]] OpcodeSet const* GetPacketInterest() const { return _packetInterest; }
+    [[nodiscard]] bool WantsPacket(uint16 opcode) const { return IsPacketWanted(_packetInterest, opcode); }
+
     void SendPetNameInvalid(uint32 error, std::string const& name, DeclinedName* declinedName);
     void SendPartyResult(PartyOperation operation, std::string const& member, PartyResult res, uint32 val = 0);
 
@@ -1294,6 +1303,7 @@ private:
     Player* _player;
     std::shared_ptr<WorldSocket> m_Socket;
     std::string m_Address;
+    OpcodeSet const* _packetInterest = nullptr;
 
     AccountTypes _security;
     bool _skipQueue;

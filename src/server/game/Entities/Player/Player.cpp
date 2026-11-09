@@ -5887,7 +5887,7 @@ void Player::SendMessageToSetInRange(WorldPacket const* data, float dist, bool s
         SendDirectMessage(data);
 
     Acore::MessageDistDeliverer notifier(this, data, dist);
-    GetObjectVisibilityContainer().ForEachVisiblePlayer([&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
+    GetObjectVisibilityContainer().ForEachVisiblePlayerWanting(data->GetOpcode(), [&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
 }
 
 void Player::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const
@@ -5896,7 +5896,7 @@ void Player::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcv
         SendDirectMessage(data);
 
     Acore::MessageDistDeliverer notifier(this, data, 0.0f, Acore::TeamFilter::All, skipped_rcvr);
-    GetObjectVisibilityContainer().ForEachVisiblePlayer([&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
+    GetObjectVisibilityContainer().ForEachVisiblePlayerWanting(data->GetOpcode(), [&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
 }
 
 void Player::SendDirectMessage(WorldPacket const* data) const

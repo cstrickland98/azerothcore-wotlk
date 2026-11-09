@@ -556,6 +556,10 @@ void Object::ClearUpdateMask(bool remove)
 
 void Object::BuildFieldsUpdate(Player* player, UpdateDataMapType& data_map)
 {
+    // A session without a client drops object updates: do not build them
+    if (!player->GetSession()->WantsPacket(SMSG_UPDATE_OBJECT))
+        return;
+
     UpdateDataMapType::iterator iter = data_map.find(player);
 
     if (iter == data_map.end())
@@ -2213,13 +2217,13 @@ void WorldObject::SendMessageToSet(WorldPacket const* data, bool self) const
 void WorldObject::SendMessageToSetInRange(WorldPacket const* data, float dist, bool /*self*/) const
 {
     Acore::MessageDistDeliverer notifier(this, data, dist);
-    GetObjectVisibilityContainer().ForEachVisiblePlayer([&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
+    GetObjectVisibilityContainer().ForEachVisiblePlayerWanting(data->GetOpcode(), [&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
 }
 
 void WorldObject::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const
 {
     Acore::MessageDistDeliverer notifier(this, data, 0.0f, Acore::TeamFilter::All, skipped_rcvr);
-    GetObjectVisibilityContainer().ForEachVisiblePlayer([&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
+    GetObjectVisibilityContainer().ForEachVisiblePlayerWanting(data->GetOpcode(), [&notifier](Player const* target) { notifier.VisitVisiblePlayer(target); });
 }
 
 void WorldObject::SendObjectDeSpawnAnim(ObjectGuid guid)
@@ -3180,8 +3184,8 @@ void WorldObject::BuildUpdate(UpdateDataMapType& data_map)
     if (IsPlayer())
         BuildFieldsUpdate(ToPlayer(), data_map);
 
-    // Build update for visible players
-    DoForAllVisiblePlayers([this, &data_map](Player* player)
+    // Build update for visible players (skipping sessions that drop object updates without reading them)
+    GetObjectVisibilityContainer().ForEachVisiblePlayerWanting(SMSG_UPDATE_OBJECT, [this, &data_map](Player* player)
     {
         BuildFieldsUpdate(player, data_map);
     });

@@ -21,6 +21,7 @@
 #include "Common.h"
 #include "Errors.h"
 #include "ObjectGuid.h"
+#include "Opcodes.h"
 #include "SpinLock.h"
 #include <atomic>
 #include <cstddef>
@@ -64,8 +65,16 @@ public:
 
 typedef std::unordered_map<ObjectGuid, WorldObject*, std::hash<ObjectGuid>, std::equal_to<ObjectGuid>,
     VisibilityAllocator<std::pair<ObjectGuid const, WorldObject*>>> VisibleWorldObjectsMap;
-typedef std::unordered_map<ObjectGuid, Player*, std::hash<ObjectGuid>, std::equal_to<ObjectGuid>,
-    VisibilityAllocator<std::pair<ObjectGuid const, Player*>>> VisiblePlayersMap;
+// A player who can see the object, with the server packets its session takes (WorldSession::GetPacketInterest,
+// null: all), copied at link time so a broadcast can skip the player without reading it
+struct VisiblePlayer
+{
+    Player* player;
+    OpcodeSet const* packetInterest;
+};
+
+typedef std::unordered_map<ObjectGuid, VisiblePlayer, std::hash<ObjectGuid>, std::equal_to<ObjectGuid>,
+    VisibilityAllocator<std::pair<ObjectGuid const, VisiblePlayer>>> VisiblePlayersMap;
 
 // Class that manages the visibility containers of a worldobject
 // Thread safety: with intra-map threading the maps are written from several map threads
@@ -113,12 +122,15 @@ public:
     template<typename Worker>
     void ForEachVisiblePlayer(Worker&& worker) const
     {
-        ScratchBuffer<Player> scratch;
-        std::vector<Player*>& players = scratch.Get();
-        SnapshotVisiblePlayers(players);
+        ForEachVisiblePlayerImpl(std::nullopt, std::forward<Worker>(worker));
+    }
 
-        for (Player* player : players)
-            worker(player);
+    // Calls worker(Player*) for the players who can see us and whose session takes packets with this opcode
+    // (WorldSession::WantsPacket): a broadcast or object update skips sessions without a client this way.
+    template<typename Worker>
+    void ForEachVisiblePlayerWanting(uint16 opcode, Worker&& worker) const
+    {
+        ForEachVisiblePlayerImpl(opcode, std::forward<Worker>(worker));
     }
 
     // Calls worker(WorldObject*) for all worldobjects we (a player) can see. Does nothing for non-players.
@@ -145,9 +157,21 @@ private:
     void CleanReferences(bool close);
 
     // Copy the map's values under the lock. A map whose node chain was damaged by a stray write would be
-    // iterated forever here, allocating until memory runs out: both abort as soon as the copy outgrows size().
-    void SnapshotVisiblePlayers(std::vector<Player*>& out) const;
+    // iterated forever here, allocating until memory runs out: both abort as soon as the walk outgrows size().
+    // With an opcode, players whose session does not take it are left out.
+    void SnapshotVisiblePlayers(std::vector<Player*>& out, std::optional<uint16> wantedOpcode) const;
     void SnapshotVisibleWorldObjects(std::vector<WorldObject*>& out) const;
+
+    template<typename Worker>
+    void ForEachVisiblePlayerImpl(std::optional<uint16> wantedOpcode, Worker&& worker) const
+    {
+        ScratchBuffer<Player> scratch;
+        std::vector<Player*>& players = scratch.Get();
+        SnapshotVisiblePlayers(players, wantedOpcode);
+
+        for (Player* player : players)
+            worker(player);
+    }
 
     // Per-thread pool of snapshot vectors, so ForEach* does not allocate in steady state
     // and stays safe when a worker re-enters ForEach* (each nesting level takes its own vector).

@@ -1785,13 +1785,17 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data,
 {
     GetMap()->AddObjectToPendingUpdateList(target);
 
+    // A session without a client drops object updates: track what we see, but build no blocks
+    bool const wantsUpdates = GetSession()->WantsPacket(SMSG_UPDATE_OBJECT);
+
     if (HaveAtClient(target))
     {
         if (!CanSeeOrDetect(target, false, true))
         {
             BeforeVisibilityDestroy<T>(target, this);
 
-            target->BuildOutOfRangeUpdateBlock(&data);
+            if (wantsUpdates)
+                target->BuildOutOfRangeUpdateBlock(&data);
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
@@ -1799,7 +1803,8 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data,
     {
         if (CanSeeOrDetect(target, false, true))
         {
-            target->BuildCreateUpdateBlockForPlayer(&data, this);
+            if (wantsUpdates)
+                target->BuildCreateUpdateBlockForPlayer(&data, this);
             UpdateVisibilityOf_helper(this, target, visibleNow);
         }
     }
@@ -1833,7 +1838,8 @@ void Player::UpdateVisibilityOf(WorldObject* target)
     {
         if (CanSeeOrDetect(target, false, true))
         {
-            target->SendUpdateToPlayer(this);
+            if (GetSession()->WantsPacket(SMSG_UPDATE_OBJECT))
+                target->SendUpdateToPlayer(this);
             GetObjectVisibilityContainer().LinkWorldObjectVisibility(target);
 
             // target aura duration for caster show only if target exist at

@@ -308,6 +308,9 @@ ObjectGuid::LowType WorldSession::GetGuidLow() const
 /// Send a packet to the client
 void WorldSession::SendPacket(WorldPacket const* packet)
 {
+    if (!WantsPacket(packet->GetOpcode()))
+        return;
+
     sScriptMgr->OnPacketSent(this, *packet);
 
     if (!m_Socket)
