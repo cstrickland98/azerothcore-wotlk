@@ -42,13 +42,16 @@ MapWorkerPool::~MapWorkerPool()
             thread.join();
 }
 
-void MapWorkerPool::Run(std::function<void(uint32)> const& job)
+void MapWorkerPool::Run(std::function<void(uint32)> const& job, std::function<void()> const& onStall,
+    std::chrono::milliseconds stallAfter)
 {
     if (_threads.empty())
     {
         job(0);
         return;
     }
+
+    std::chrono::steady_clock::time_point const stallAt = std::chrono::steady_clock::now() + stallAfter;
 
     {
         std::lock_guard<std::mutex> guard(_lock);
@@ -71,8 +74,23 @@ void MapWorkerPool::Run(std::function<void(uint32)> const& job)
     }
 
     {
+        auto const allDone = [this] { return _running == 0; };
         std::unique_lock<std::mutex> guard(_lock);
-        _done.wait(guard, [this] { return _running == 0; });
+        if (onStall && !_done.wait_until(guard, stallAt, allDone))
+        {
+            guard.unlock();
+            try
+            {
+                onStall();
+            }
+            catch (...)
+            {
+                // Only a report: the helpers must still be waited for
+            }
+            guard.lock();
+        }
+
+        _done.wait(guard, allDone);
         _job = nullptr;
     }
 

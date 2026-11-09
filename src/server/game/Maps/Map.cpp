@@ -879,6 +879,8 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         context.workerIndex = workerIndex;
         context.gridX = int32(task.x);
         context.gridY = int32(task.y);
+        _scratch[workerIndex].currentTask.store(int32(task.y * MAX_NUMBER_OF_GRIDS + task.x),
+            std::memory_order_relaxed);
     }
 
     for (Player* player : task.players)
@@ -953,6 +955,7 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         context.workerIndex = 0;
         context.gridX = -1;
         context.gridY = -1;
+        _scratch[workerIndex].currentTask.store(-1, std::memory_order_relaxed);
 
         double const ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
         MapWorkerScratch& scratch = _scratch[workerIndex];
@@ -970,6 +973,9 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
 
 namespace
 {
+    // A colour pass running longer than this is reported as a probable hang
+    constexpr std::chrono::milliseconds SlowPassThreshold = std::chrono::seconds(30);
+
     template<class T>
     void AppendTo(std::vector<T>& target, std::vector<T> const& source)
     {
@@ -1064,7 +1070,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
     if (!_workerPool)
     {
-        _scratch.resize(_threadsPerMap);
+        _scratch = std::vector<MapWorkerScratch>(_threadsPerMap);
         _gridTaskIndex.assign(MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS, -1);
         _workerPool = std::make_unique<MapWorkerPool>(_threadsPerMap - 1);
         LOG_INFO("maps.threading", "Map {} ({}) updates on {} threads", GetId(), GetMapName(), _threadsPerMap);
@@ -1119,6 +1125,24 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         _mapCollisionData.GetDynamicTree().SetDeferWrites(true);
         _parallelPhase.store(true, std::memory_order_relaxed);
 
+        // Names the grids still running when helpers outlast the threshold, before a freeze detector kills the process
+        auto const reportStall = [this, colour]()
+        {
+            std::string running;
+            for (std::size_t worker = 0; worker < _scratch.size(); ++worker)
+            {
+                int32 const current = _scratch[worker].currentTask.load(std::memory_order_relaxed);
+                if (current < 0)
+                    continue;
+
+                running += Acore::StringFormat(" worker {} grid ({}, {});", worker, current % MAX_NUMBER_OF_GRIDS,
+                    current / MAX_NUMBER_OF_GRIDS);
+            }
+
+            LOG_ERROR("maps.threading", "Map {} colour {} pass still running after {} ms:{}", GetId(), colour,
+                SlowPassThreshold.count(), running.empty() ? std::string(" no task in progress") : running);
+        };
+
         try
         {
             _workerPool->Run([&](uint32 workerIndex)
@@ -1131,7 +1155,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
                     RunGridTask(_gridTasks[phaseTasks[i]], workerIndex, t_diff, s_diff, recheck);
                 }
-            });
+            }, reportStall, SlowPassThreshold);
         }
         catch (...)
         {
@@ -1145,7 +1169,21 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         _parallelPhase.store(false, std::memory_order_relaxed);
         _mapCollisionData.GetDynamicTree().SetDeferWrites(false);
 
-        _threadingStats.phaseMs[colour] += std::chrono::duration<double, std::milli>(Clock::now() - phaseStart).count();
+        double const passMs = std::chrono::duration<double, std::milli>(Clock::now() - phaseStart).count();
+        _threadingStats.phaseMs[colour] += passMs;
+
+        // Also covers a stuck worker 0, which the stall report cannot see while it is the one running the task
+        if (passMs > double(SlowPassThreshold.count()))
+        {
+            MapWorkerScratch const* heaviest = &_scratch.front();
+            for (MapWorkerScratch const& scratch : _scratch)
+                if (scratch.heaviestTaskMs > heaviest->heaviestTaskMs)
+                    heaviest = &scratch;
+
+            LOG_ERROR("maps.threading", "Map {} colour {} pass took {:.0f} ms; heaviest task grid ({}, {}) {:.0f} ms, "
+                "{} players", GetId(), colour, passMs, heaviest->heaviestTaskX, heaviest->heaviestTaskY,
+                heaviest->heaviestTaskMs, heaviest->heaviestTaskPlayers);
+        }
 
         FinishPhase();
     }

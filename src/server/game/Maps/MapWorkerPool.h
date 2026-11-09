@@ -19,6 +19,7 @@
 #define ACORE_MAP_WORKER_POOL_H
 
 #include "Define.h"
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -36,8 +37,11 @@ public:
     MapWorkerPool(MapWorkerPool const&) = delete;
     MapWorkerPool& operator=(MapWorkerPool const&) = delete;
 
-    // Runs job(workerIndex) once on every worker, the calling thread being worker 0, and returns when all are done
-    void Run(std::function<void(uint32)> const& job);
+    // Runs job(workerIndex) once on every worker, the calling thread being worker 0, and returns when all are done.
+    // When helpers are still running stallAfter after the start, onStall is called once on worker 0 while it waits;
+    // a stuck worker 0 is not reported here, the caller can time the whole run.
+    void Run(std::function<void(uint32)> const& job, std::function<void()> const& onStall = nullptr,
+        std::chrono::milliseconds stallAfter = std::chrono::seconds(30));
 
     [[nodiscard]] uint32 GetWorkerCount() const { return uint32(_threads.size()) + 1; }
 

@@ -206,6 +206,10 @@ struct MapWorkerScratch
     uint32 heaviestTaskY{0};
     uint32 heaviestTaskPlayers{0};
     uint32 heaviestTaskAlliance{0}; // Alliance players among heaviestTaskPlayers
+
+    // Grid of the task this worker is running (y * MAX_NUMBER_OF_GRIDS + x), -1 when idle. Read by the stall
+    // report from another thread; makes the struct immovable, so the scratch vector is built at its final size.
+    std::atomic<int32> currentTask{-1};
 };
 
 class Map : public GridRefMgr<MapGridType>
