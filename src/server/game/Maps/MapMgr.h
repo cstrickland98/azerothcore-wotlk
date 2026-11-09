@@ -28,6 +28,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 class Transport;
@@ -157,9 +158,17 @@ public:
     MapUpdater* GetMapUpdater() { return &m_updater; }
 
     // Runs fn on the world thread after every map has finished this tick's update, before the maps free their
-    // removed objects. Called while no map update is running, it runs fn at once. Work queued while the queue
-    // runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
+    // removed objects. Only a call from the world thread while no map update runs (between ticks, or before the
+    // first) runs fn at once. Every other call queues it: from a map, LFG or update worker during a tick, and from
+    // any other thread (network, CLI, SOAP) at any time, so fn always runs on the world thread. Work queued while
+    // the queue runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
     void AtTickEnd(std::function<void()> fn);
+
+    // Test seams. SetWorldThreadForTest makes the calling thread the world thread. SetMapsUpdatingForTest(true)
+    // marks a tick as running, so AtTickEnd queues; false ends it the way Update does: drains the queue on the
+    // calling thread, then clears the mark.
+    void SetWorldThreadForTest();
+    void SetMapsUpdatingForTest(bool updating);
 
     template<typename Worker>
     void DoForAllMaps(Worker&& worker);
@@ -188,6 +197,10 @@ private:
 
     void RunTickEndWork();
 
+    // Thread that runs Update: recorded by Initialize, which runs on it, and checked again by every Update
+    std::atomic<std::thread::id> _worldThreadId;
+    // Set from before the LFG update is scheduled until the tick-end queue has drained; written by the world
+    // thread only
     std::atomic<bool> _mapsUpdating;
     std::mutex _tickEndLock;
     std::vector<std::function<void()>> _tickEndWork;

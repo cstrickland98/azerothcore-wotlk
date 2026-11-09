@@ -39,6 +39,7 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <cctype>
+#include <thread>
 
 namespace
 {
@@ -88,7 +89,7 @@ namespace
     }
 }
 
-MapMgr::MapMgr() : _mapsUpdating(false)
+MapMgr::MapMgr() : _worldThreadId(std::thread::id()), _mapsUpdating(false)
 {
     i_timer[3].SetInterval(sWorld->getIntConfig(CONFIG_INTERVAL_MAPUPDATE));
     mapUpdateStep = 0;
@@ -107,6 +108,8 @@ MapMgr* MapMgr::instance()
 
 void MapMgr::Initialize()
 {
+    _worldThreadId.store(std::this_thread::get_id(), std::memory_order_release);
+
     int num_threads(sWorld->getIntConfig(CONFIG_NUMTHREADS));
 
     // Start mtmaps if needed
@@ -306,8 +309,17 @@ Map::EnterState MapMgr::PlayerCannotEnter(uint32 mapid, Player* player, bool log
 
 void MapMgr::Update(uint32 diff)
 {
+    // The thread that runs Update is the world thread, also when Initialize ran elsewhere or not at all
+    std::thread::id const thisThread = std::this_thread::get_id();
+    if (_worldThreadId.load(std::memory_order_relaxed) != thisThread)
+        _worldThreadId.store(thisThread, std::memory_order_release);
+
     for (uint8 i = 0; i < 4; ++i)
         i_timer[i].Update(diff);
+
+    // From before the LFG update is scheduled, so LFG work that calls AtTickEnd queues instead of running on its
+    // worker thread
+    _mapsUpdating.store(true, std::memory_order_release);
 
     // pussywizard: lfg compatibles update, schedule before maps so it is processed from the very beginning
     //if (mapUpdateStep == 0)
@@ -321,8 +333,6 @@ void MapMgr::Update(uint32 diff)
             sLFGMgr->Update(diff, 1);
         }
     }
-
-    _mapsUpdating.store(true, std::memory_order_release);
 
     MapMapType::iterator iter = i_maps.begin();
     for (; iter != i_maps.end(); ++iter)
@@ -367,7 +377,13 @@ void MapMgr::DoDelayedMovesAndRemoves()
 
 void MapMgr::AtTickEnd(std::function<void()> fn)
 {
-    if (!_mapsUpdating.load(std::memory_order_acquire))
+    if (!fn)
+        return;
+
+    // _mapsUpdating is written by the world thread only, so the world thread reads it exactly; any other thread
+    // queues whatever it says
+    if (std::this_thread::get_id() == _worldThreadId.load(std::memory_order_acquire)
+        && !_mapsUpdating.load(std::memory_order_acquire))
     {
         fn();
         return;
@@ -375,6 +391,23 @@ void MapMgr::AtTickEnd(std::function<void()> fn)
 
     std::lock_guard<std::mutex> guard(_tickEndLock);
     _tickEndWork.push_back(std::move(fn));
+}
+
+void MapMgr::SetWorldThreadForTest()
+{
+    _worldThreadId.store(std::this_thread::get_id(), std::memory_order_release);
+}
+
+void MapMgr::SetMapsUpdatingForTest(bool updating)
+{
+    if (updating)
+    {
+        _mapsUpdating.store(true, std::memory_order_release);
+        return;
+    }
+
+    RunTickEndWork();
+    _mapsUpdating.store(false, std::memory_order_release);
 }
 
 void MapMgr::RunTickEndWork()
