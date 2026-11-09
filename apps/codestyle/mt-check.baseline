@@ -1,0 +1,77 @@
+# mt-check baseline: existing hits that are not reported.
+# Format: RULE<TAB>path<TAB>normalized line text. Regenerate with
+#   python apps/codestyle/mt-check.py --quick --all --update-baseline
+MT001	src/server/game/Entities/GameObject/GameObject.cpp	delete linkedGO;
+MT001	src/server/game/Entities/GameObject/GameObject.cpp	delete m_model;
+MT001	src/server/game/Entities/Item/Item.cpp	delete this;
+MT001	src/server/game/Entities/Item/Item.cpp	delete this;
+MT001	src/server/game/Entities/Player/Player.cpp	delete group;
+MT001	src/server/game/Entities/Player/PlayerStorage.cpp	delete pNewItem;
+MT001	src/server/game/Entities/Player/PlayerStorage.cpp	delete pNewItem;
+MT001	src/server/game/Groups/Group.cpp	delete this;
+MT001	src/server/game/Guilds/Guild.cpp	delete pItem;
+MT001	src/server/game/Guilds/Guild.cpp	delete pItem;
+MT001	src/server/game/Guilds/Guild.cpp	delete this;
+MT001	src/server/game/Guilds/Guild.cpp	delete this;
+MT001	src/server/game/Guilds/Guild.cpp	delete this;
+MT001	src/server/game/Guilds/GuildMgr.cpp	delete guild;
+MT001	src/server/game/Handlers/AuctionHouseHandler.cpp	delete item2;
+MT001	src/server/game/Handlers/CharacterHandler.cpp	delete ptr;
+MT001	src/server/game/Handlers/MailHandler.cpp	delete bodyItem;
+MT001	src/server/game/Handlers/PetHandler.cpp	delete spell;
+MT001	src/server/game/Instances/InstanceSaveMgr.cpp	delete oldSave;
+MT001	src/server/game/Instances/InstanceSaveMgr.cpp	delete save;
+MT001	src/server/game/Instances/InstanceSaveMgr.cpp	delete this;
+MT001	src/server/game/Mails/Mail.cpp	delete item;
+MT001	src/server/game/Maps/Map.cpp	delete corpse;
+MT001	src/server/game/Maps/Map.cpp	delete corpse;
+MT001	src/server/game/Maps/Map.cpp	delete player;
+MT001	src/server/game/Server/WorldSessionMgr.cpp	delete oldSession;
+MT001	src/server/game/Server/WorldSessionMgr.cpp	delete pSession;
+MT001	src/server/game/Server/WorldSessionMgr.cpp	delete pSession;
+MT001	src/server/game/Server/WorldSessionMgr.cpp	delete session; // session not added yet in session list, so not listed in queue
+MT001	src/server/game/Server/WorldSessionMgr.cpp	delete tmp;
+MT001	src/server/game/Server/WorldSessionMgr.cpp	delete tmp;
+MT001	src/server/game/Spells/Auras/SpellAuras.cpp	delete aurApp;
+MT001	src/server/game/TC9Sidecar/TC9GrpcHandler.cpp	delete item;
+MT030	src/server/game/Entities/Creature/TemporarySummon.cpp	GetMap()->RunOnOwner(owner, [this](WorldObject* target)
+MT030	src/server/game/Entities/Player/Player.cpp	map->DeferToPhaseEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
+MT030	src/server/game/Entities/Unit/Unit.cpp	charmMap->RunOnOwner(charmer, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](WorldObject* target)
+MT030	src/server/game/Entities/Unit/Unit.cpp	map->RunOnOwner(ownerGuid, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
+MT030	src/server/game/Entities/Unit/Unit.cpp	playerMap->RunOnOwner(p, [unitKey = this](WorldObject* target)
+MT030	src/server/game/Handlers/CharacterHandler.cpp	.WithChainingPreparedCallback([this, createInfo](QueryCallback& queryCallback, PreparedQueryResult result)
+MT030	src/server/game/Handlers/CharacterHandler.cpp	.WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
+MT030	src/server/game/Handlers/CharacterHandler.cpp	.WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
+MT030	src/server/game/Maps/Map.cpp	DeferToPhaseEnd([this, unit]() { i_objectsForDelayedVisibility.erase(unit); });
+MT030	src/server/game/Spells/Auras/SpellAuras.cpp	map->DeferToPhaseEnd([this]() { --m_pendingRemoteUnapplies; });
+MT030	src/server/game/Spells/Auras/SpellAuras.cpp	map->RunOnOwner(target, [this, aurApp, removeMode](WorldObject* obj)
+MT030	src/server/game/Spells/Spell.cpp	m_caster->GetMap()->DeferToPhaseEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
+MT031	src/server/game/Combat/CombatManager.cpp	Unit* owner = ObjectAccessor::GetUnit(*target, ownerGuid);
+MT031	src/server/game/Combat/CombatManager.cpp	Unit* whoUnit = ObjectAccessor::GetUnit(*target, whoGuid);
+MT031	src/server/game/Combat/ThreatManager.cpp	Unit* assistantUnit = ObjectAccessor::GetUnit(*target, assistantGuid);
+MT031	src/server/game/Combat/ThreatManager.cpp	Unit* owner = ObjectAccessor::GetUnit(*deferredTarget, ownerGuid);
+MT031	src/server/game/Combat/ThreatManager.cpp	Unit* targetUnit = ObjectAccessor::GetUnit(*deferredOwner, targetGuid);
+MT031	src/server/game/Entities/Creature/CreatureGroups.cpp	Unit* otherUnit = otherGuid ? ObjectAccessor::GetUnit(*creature, otherGuid) : nullptr;
+MT031	src/server/game/Entities/Creature/TemporarySummon.cpp	if (Creature* summon = ObjectAccessor::GetCreature(*summoner, summonGuid))
+MT031	src/server/game/Entities/Player/Player.cpp	if (Player* player = ObjectAccessor::FindPlayer(guid))
+MT031	src/server/game/Entities/Player/PlayerUpdates.cpp	Player* player = ObjectAccessor::FindPlayer(playerGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Creature* deadSummon = ObjectAccessor::GetCreature(*target, summonGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Player* deferredPlayer = playerGuid ? ObjectAccessor::GetPlayer(*target, playerGuid) : nullptr;
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredAttacker = attackerGuid ? ObjectAccessor::GetUnit(*target, attackerGuid) : nullptr;
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredKiller = killerGuid ? ObjectAccessor::GetUnit(*target, killerGuid) : nullptr;
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredTarget = ObjectAccessor::GetUnit(*target, targetGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredVictim = ObjectAccessor::GetUnit(*target, victimGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredVictim = ObjectAccessor::GetUnit(*target, victimGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredWho = ObjectAccessor::GetUnit(*target, whoGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* deferredWith = ObjectAccessor::GetUnit(*target, withGuid);
+MT031	src/server/game/Entities/Unit/Unit.cpp	Unit* summonKiller = killerGuid ? ObjectAccessor::GetUnit(*target, killerGuid) : nullptr;
+MT031	src/server/game/Entities/Unit/Unit.cpp	deferredPet->AI()->OwnerAttacked(victimGuid ? ObjectAccessor::GetUnit(*deferredPet, victimGuid) : nullptr);
+MT031	src/server/game/Entities/Unit/Unit.cpp	enterPvP(me, ObjectAccessor::GetPlayer(*me, attackedGuid));
+MT031	src/server/game/Entities/Unit/Unit.cpp	pet->AI()->OwnerAttackedBy(attackerGuid ? ObjectAccessor::GetUnit(*pet, attackerGuid) : nullptr);
+MT031	src/server/game/Grids/Notifiers/GridNotifiers.cpp	Player* self = ObjectAccessor::FindPlayer(selfGuid);
+MT031	src/server/game/Handlers/MovementHandler.cpp	Player* player = ObjectAccessor::FindPlayer(playerGuid);
+MT031	src/server/game/Spells/Auras/SpellAuraEffects.cpp	Unit* deferredTarget = ObjectAccessor::GetUnit(*deferredCaster, targetGuid);
+MT031	src/server/game/Spells/Auras/SpellAuraEffects.cpp	if (Unit* deferredTarget = ObjectAccessor::GetUnit(*deferredCaster, targetGuid))
+MT031	src/server/game/Spells/Spell.cpp	Unit* threatCaster = victim ? ObjectAccessor::GetUnit(*victim, casterGuid) : nullptr;
+MT031	src/server/scripts/Pet/pet_dk.cpp	Creature* gargoyle = ObjectAccessor::GetCreature(*target, gargoyleGuid);
+MT031	src/server/scripts/Pet/pet_mage.cpp	Unit* image = ObjectAccessor::GetUnit(*target, imageGuid);
