@@ -504,10 +504,10 @@ void Loot::AddItem(LootStoreItem const& item)
         {
             if (auto group = player->GetGroup())
             {
-                std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-                for (auto itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                // the loot check runs conditions and script hooks: copy the member list, do not hold the group lock
+                for (ObjectGuid const& memberGuid : group->LockedMembers())
                 {
-                    if (auto member = itr->GetSource())
+                    if (Player* member = ObjectAccessor::FindConnectedPlayer(memberGuid))
                     {
                         if (generatedLoot.AllowedForPlayer(member, sourceWorldObjectGUID))
                         {
@@ -569,10 +569,13 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     {
         roundRobinPlayer = lootOwner->GetGUID();
 
-        std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        // filling a member's loot can store currency in its bags: the member list is copied, the group lock is
+        // not held while it runs
+        for (ObjectGuid const& memberGuid : group->LockedMembers())
         {
-            if (Player* player = itr->GetSource()) // should actually be looted object instead of lootOwner but looter has to be really close so doesnt really matter
+            // should actually be looted object instead of lootOwner but looter has to be really close so doesnt
+            // really matter
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(memberGuid))
             {
                 if (player->IsAtLootRewardDistance(lootSource ? lootSource : lootOwner))
                 {

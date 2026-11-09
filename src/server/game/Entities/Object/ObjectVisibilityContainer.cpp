@@ -16,11 +16,14 @@
  */
 
 #include "ObjectVisibilityContainer.h"
+#include "LockTier.h"
+#include "Map.h"
 #include "MapThreading.h"
 #include "Object.h"
 #include "Player.h"
 #include "WorldSession.h"
 #include <cstring>
+#include <functional>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -52,6 +55,69 @@ namespace
         return heap;
     }
 #endif
+
+    // Takes a container lock only when the caller says the containers can be reached from several threads (see
+    // ObjectVisibilityContainer::TakesLocks). The answer is fixed when the guard is built, so lock and unlock pair up.
+    // The link tier is recorded either way, so checked builds verify the lock order with one thread per map too.
+    class ConditionalLock
+    {
+    public:
+        ConditionalLock(Acore::SpinLock& lock, bool take) : _tier(Acore::LockTier::Link),
+            _lock(take ? &lock : nullptr)
+        {
+            if (_lock)
+                _lock->lock();
+        }
+
+        ~ConditionalLock()
+        {
+            if (_lock)
+                _lock->unlock();
+        }
+
+        ConditionalLock(ConditionalLock const&) = delete;
+        ConditionalLock& operator=(ConditionalLock const&) = delete;
+
+    private:
+        Acore::LockTierGuard _tier;
+        Acore::SpinLock* _lock;
+    };
+
+    // Both locks of a link or unlink, taken as one unit in address order so two pairs sharing a container cannot
+    // deadlock, or neither of them (same rule as ConditionalLock).
+    class ConditionalPairLock
+    {
+    public:
+        ConditionalPairLock(Acore::SpinLock& a, Acore::SpinLock& b, bool take) : _tier(Acore::LockTier::Link),
+            _first(nullptr), _second(nullptr)
+        {
+            if (!take)
+                return;
+
+            bool const aFirst = std::less<Acore::SpinLock*>()(&a, &b);
+            _first = aFirst ? &a : &b;
+            _second = aFirst ? &b : &a;
+            _first->lock();
+            _second->lock();
+        }
+
+        ~ConditionalPairLock()
+        {
+            if (!_first)
+                return;
+
+            _second->unlock();
+            _first->unlock();
+        }
+
+        ConditionalPairLock(ConditionalPairLock const&) = delete;
+        ConditionalPairLock& operator=(ConditionalPairLock const&) = delete;
+
+    private:
+        Acore::LockTierGuard _tier;
+        Acore::SpinLock* _first;
+        Acore::SpinLock* _second;
+    };
 }
 
 void* VisibilityHeap::Allocate(std::size_t bytes)
@@ -124,6 +190,14 @@ void ObjectVisibilityContainer::AssertAlive(ObjectGuid key) const
         ABORT("ObjectVisibilityContainer: write for {} into the destroyed container at {}", key.ToString(), static_cast<void const*>(this));
 }
 
+bool ObjectVisibilityContainer::TakesLocks() const
+{
+    // Only a map that updates in colour passes lets two threads reach the same container. The answer is a per-map
+    // constant fixed at creation; an object without a map is not on any map thread, so it locks to stay safe.
+    Map const* map = _selfObject->FindMap();
+    return !map || map->UpdatesInColourPasses();
+}
+
 void ObjectVisibilityContainer::InitForPlayer()
 {
     _visibleWorldObjectsMap.emplace();
@@ -141,7 +215,7 @@ void ObjectVisibilityContainer::CloseForRemoval()
 
 void ObjectVisibilityContainer::Reopen()
 {
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     _closed = false;
 }
 
@@ -151,7 +225,7 @@ void ObjectVisibilityContainer::CleanReferences(bool close)
     VisiblePlayersMap visiblePlayers;
     VisibleWorldObjectsMap visibleWorldObjects;
     {
-        std::lock_guard<Acore::SpinLock> guard(_lock);
+        ConditionalLock guard(_lock, TakesLocks());
         if (close)
             _closed = true;
         visiblePlayers.swap(_visiblePlayersMap);
@@ -196,7 +270,7 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
     Player* self = _selfObject->ToPlayer();
     VisiblePlayer const visiblePlayer{self, self->GetSession()->GetPacketInterest()};
 
-    std::scoped_lock guard(_lock, other._lock);
+    ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
     if (_closed || other._closed)
         return;
 
@@ -215,7 +289,7 @@ void ObjectVisibilityContainer::UnlinkWorldObjectVisibility(WorldObject* worldOb
     other.AssertAlive(_selfObject->GetGUID());
     MT_ASSERT_WRITABLE(_selfObject);
 
-    std::scoped_lock guard(_lock, other._lock);
+    ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
     other._visiblePlayersMap.erase(_selfObject->GetGUID());
     _visibleWorldObjectsMap->erase(worldObject->GetGUID());
 }
@@ -231,14 +305,14 @@ void ObjectVisibilityContainer::UnlinkVisiblePlayer(Player* player)
     ASSERT(other._visibleWorldObjectsMap);
     MT_ASSERT_WRITABLE(player);
 
-    std::scoped_lock guard(_lock, other._lock);
+    ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
     _visiblePlayersMap.erase(player->GetGUID());
     other._visibleWorldObjectsMap->erase(_selfObject->GetGUID());
 }
 
 void ObjectVisibilityContainer::SnapshotVisiblePlayers(std::vector<Player*>& out, std::optional<uint16> wantedOpcode) const
 {
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     std::size_t const count = _visiblePlayersMap.size();
     ASSERT(count < 1000000, "ObjectVisibilityContainer: {} visible players on {}", count, _selfObject->GetGUID().ToString());
     out.reserve(count);
@@ -259,7 +333,7 @@ void ObjectVisibilityContainer::SnapshotVisiblePlayers(std::vector<Player*>& out
 
 void ObjectVisibilityContainer::SnapshotVisibleWorldObjects(std::vector<WorldObject*>& out) const
 {
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     if (!_visibleWorldObjectsMap)
         return;
 
@@ -277,19 +351,19 @@ void ObjectVisibilityContainer::SnapshotVisibleWorldObjects(std::vector<WorldObj
 
 bool ObjectVisibilityContainer::HasVisiblePlayers() const
 {
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     return !_visiblePlayersMap.empty();
 }
 
 bool ObjectVisibilityContainer::HasVisibleWorldObjects() const
 {
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     return _visibleWorldObjectsMap && !_visibleWorldObjectsMap->empty();
 }
 
 bool ObjectVisibilityContainer::IsWorldObjectVisible(ObjectGuid guid) const
 {
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     return _visibleWorldObjectsMap && _visibleWorldObjectsMap->find(guid) != _visibleWorldObjectsMap->end();
 }
 
@@ -298,13 +372,13 @@ void ObjectVisibilityContainer::DirectRemoveVisibilityReference(ObjectGuid guid)
     AssertAlive(guid);
     ASSERT(_visibleWorldObjectsMap);
     MT_ASSERT_WRITABLE(_selfObject);
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     _visibleWorldObjectsMap->erase(guid);
 }
 
 void ObjectVisibilityContainer::DirectRemoveVisiblePlayerReference(ObjectGuid guid)
 {
     AssertAlive(guid);
-    std::lock_guard<Acore::SpinLock> guard(_lock);
+    ConditionalLock guard(_lock, TakesLocks());
     _visiblePlayersMap.erase(guid);
 }

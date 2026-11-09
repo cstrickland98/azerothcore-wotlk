@@ -189,10 +189,10 @@ void Totem::UnSummon(Milliseconds msTime)
                 if (Group* group = player->GetGroup())
                 {
                     Map* map = player->GetMap();
-                    std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-                    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                    // aura removal runs spell code: the member list is copied, the group lock is not held
+                    for (ObjectGuid const& memberGuid : group->LockedMembers())
                     {
-                        Player* target = itr->GetSource();
+                        Player* target = ObjectAccessor::FindConnectedPlayer(memberGuid);
                         if (!target || !target->IsInMap(player) || !group->SameSubGroup(player, target))
                             continue;
 

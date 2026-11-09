@@ -112,7 +112,7 @@ namespace
     {
         if (Group* group = reference.getTarget())
         {
-            std::lock_guard<std::recursive_mutex> guard(group->GetLock());
+            std::lock_guard<Group::LockType> guard(group->GetLock());
             reference.unlink();
         }
     }
@@ -13086,7 +13086,7 @@ bool Player::GetsRecruitAFriendBonus(bool forXP)
     {
         if (Group* group = this->GetGroup())
         {
-            std::lock_guard<std::recursive_mutex> guard(group->GetLock());
+            std::lock_guard<Group::LockType> guard(group->GetLock());
             for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 Player* player = itr->GetSource();
@@ -13138,10 +13138,10 @@ void Player::RewardPlayerAndGroupAtEvent(uint32 creature_id, WorldObject* pRewar
     // prepare data for near group iteration
     if (Group* group = GetGroup())
     {
-        std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        // kill credit runs quest code: the member list is copied, the group lock is not held
+        for (ObjectGuid const& memberGuid : group->LockedMembers())
         {
-            Player* player = itr->GetSource();
+            Player* player = ObjectAccessor::FindConnectedPlayer(memberGuid);
             if (!player)
                 continue;
 
@@ -13421,7 +13421,7 @@ Player* Player::GetNextRandomRaidMember(float radius)
         return nullptr;
 
     std::vector<Player*> nearMembers;
-    std::lock_guard<std::recursive_mutex> guard(group->GetLock());
+    std::lock_guard<Group::LockType> guard(group->GetLock());
     nearMembers.reserve(group->GetMembersCount());
 
     for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -13468,7 +13468,7 @@ PartyResult Player::CanUninviteFromGroup(ObjectGuid targetPlayerGUID) const
 
         /// @todo: Should also be sent when anyone has recently left combat, with an aprox ~5 seconds timer.
         {
-            std::lock_guard<std::recursive_mutex> guard(grp->GetLock());
+            std::lock_guard<Group::LockType> guard(grp->GetLock());
             for (GroupReference const* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
                 if (itr->GetSource() && itr->GetSource()->IsInMap(this) && itr->GetSource()->IsInCombat())
                     return ERR_PARTY_LFG_BOOT_IN_COMBAT;

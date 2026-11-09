@@ -78,11 +78,13 @@ typedef std::unordered_map<ObjectGuid, VisiblePlayer, std::hash<ObjectGuid>, std
 
 // Class that manages the visibility containers of a worldobject
 // Thread safety: with intra-map threading the maps are written from several map threads
-// (a link/unlink touches the player's map and the target's map). Every access goes through
-// _lock. A link or unlink holds both containers' locks (std::scoped_lock orders them), so a
-// pair is always listed on both sides or on neither: one-sided entries become dangling pointers
-// once the unlisted side is destroyed. No lock is held while calling into another object.
-// Callbacks of ForEach* run on a copy, outside the lock.
+// (a link/unlink touches the player's map and the target's map). On a map that updates in
+// colour passes every access goes through _lock; with one thread per map nothing else reaches
+// the container and the lock is skipped (TakesLocks). A link or unlink holds both containers'
+// locks (taken in address order), so a pair is always listed on both sides or on neither:
+// one-sided entries become dangling pointers once the unlisted side is destroyed. _lock is a
+// link-tier lock (LockTier.h): no lock is held while calling into another object, and
+// callbacks of ForEach* run on a copy, outside the lock.
 class ObjectVisibilityContainer
 {
 public:
@@ -156,6 +158,10 @@ private:
 
     void CleanReferences(bool close);
 
+    // Whether accesses to this container take _lock: only when our map updates in colour passes (or we are on no
+    // map). A lock section reads it once and keeps the answer until it unlocks.
+    [[nodiscard]] bool TakesLocks() const;
+
     // Copy the map's values under the lock. A map whose node chain was damaged by a stray write would be
     // iterated forever here, allocating until memory runs out: both abort as soon as the walk outgrows size().
     // With an opcode, players whose session does not take it are left out.
@@ -227,10 +233,10 @@ private:
     static constexpr uint32 DEAD = 0xDEADDEAD;
     std::atomic<uint32> _aliveMagic;
 
-    // Set by CloseForRemoval, cleared by Reopen; guarded by _lock
+    // Set by CloseForRemoval, cleared by Reopen; guarded by _lock where TakesLocks()
     bool _closed;
 
-    // Protects _visibleWorldObjectsMap and _visiblePlayersMap
+    // Protects _visibleWorldObjectsMap and _visiblePlayersMap where TakesLocks()
     mutable Acore::SpinLock _lock;
 
     // List of all worldobjects that are visible to us (including other players)

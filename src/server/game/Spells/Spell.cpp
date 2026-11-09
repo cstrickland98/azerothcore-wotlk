@@ -6483,9 +6483,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
                 {
                     if (Group* group = unitCaster->ToPlayer()->GetGroup())
                     {
-                        std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-                        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                            if (Player* member = itr->GetSource())
+                        // engaging runs combat code: the member list is copied, the group lock is not held
+                        for (ObjectGuid const& memberGuid : group->LockedMembers())
+                            if (Player* member = ObjectAccessor::FindConnectedPlayer(memberGuid))
                                 if (member->IsInMap(unitCaster))
                                     if (Unit* victim = member->GetVictim())
                                         if (victim->IsInCombat() && unitCaster->GetDistance(victim) < unitCaster->GetVisibilityRange())

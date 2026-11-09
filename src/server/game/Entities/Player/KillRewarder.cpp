@@ -88,7 +88,7 @@ void KillRewarder::_InitGroupData()
     if (_group)
     {
         // Members invite / leave from their own map tasks; hold the group lock across the member walk.
-        std::lock_guard<std::recursive_mutex> guard(_group->GetLock());
+        std::lock_guard<Group::LockType> guard(_group->GetLock());
         // 2. In case when player is in group, initialize variables necessary for group calculations:
         for (GroupReference* itr = _group->GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
@@ -266,10 +266,10 @@ void KillRewarder::_RewardGroup()
             }
 
             // 3.1.3. Reward each group member (even dead or corpse) within reward distance.
-            std::lock_guard<std::recursive_mutex> guard(_group->GetLock());
-            for (GroupReference* itr = _group->GetFirstMember(); itr != nullptr; itr = itr->next())
+            // rewarding runs XP, reputation and quest code: the member list is copied, the group lock is not held
+            for (ObjectGuid const& memberGuid : _group->LockedMembers())
             {
-                if (Player* member = itr->GetSource())
+                if (Player* member = ObjectAccessor::FindConnectedPlayer(memberGuid))
                 {
                     if (_killer == member || member->IsAtGroupRewardDistance(_victim))
                     {

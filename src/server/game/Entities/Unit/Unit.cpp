@@ -8448,7 +8448,7 @@ Unit* Unit::GetNextRandomRaidMemberOrPet(float radius)
     nearMembers.reserve(group->GetMembersCount() * 2);
 
     // other maps' threads and tasks change the member list
-    std::lock_guard<std::recursive_mutex> groupGuard(group->GetLock());
+    std::lock_guard<Group::LockType> groupGuard(group->GetLock());
     for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
         if (Player* Target = itr->GetSource())
         {
@@ -14099,7 +14099,7 @@ bool Unit::HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura)
                 else
                 {
                     // other maps' threads and tasks change the member list
-                    std::lock_guard<std::recursive_mutex> groupGuard(group->GetLock());
+                    std::lock_guard<Group::LockType> groupGuard(group->GetLock());
                     for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
                         if (Player* Target = itr->GetSource())
                         {
@@ -14295,7 +14295,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         else if (Group* lrg = creature->GetLootRecipientGroup())
         {
             // other maps' threads and tasks change the member list
-            std::lock_guard<std::recursive_mutex> groupGuard(lrg->GetLock());
+            std::lock_guard<Group::LockType> groupGuard(lrg->GetLock());
             for (GroupReference* itr = lrg->GetFirstMember(); itr != nullptr; itr = itr->next())
                 if (Player* member = itr->GetSource())
                     if (member->IsAtLootRewardDistance(creature))
@@ -15509,7 +15509,7 @@ void Unit::GetPartyMembers(std::list<Unit*>& TagUnitMap)
         uint8 subgroup = owner->ToPlayer()->GetSubGroup();
 
         // other maps' threads and tasks change the member list
-        std::lock_guard<std::recursive_mutex> groupGuard(group->GetLock());
+        std::lock_guard<Group::LockType> groupGuard(group->GetLock());
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
         {
             Player* Target = itr->GetSource();

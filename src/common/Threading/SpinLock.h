@@ -18,6 +18,7 @@
 #ifndef ACORE_SPINLOCK_H
 #define ACORE_SPINLOCK_H
 
+#include "Define.h"
 #include <atomic>
 #include <thread>
 
@@ -30,10 +31,13 @@
 
 namespace Acore
 {
-    // Minimal test-and-test-and-set spinlock (one byte), meant for very short
-    // critical sections on objects that exist in large numbers, where a
-    // std::mutex would be too heavy. Satisfies Lockable (std::lock_guard etc.).
-    // Not recursive.
+    // Small lock (four bytes) for very short critical sections on objects that exist in large numbers, where a
+    // std::mutex would be too heavy. Satisfies Lockable (std::lock_guard etc.). Not recursive.
+    //
+    // Three states: free, locked, and locked with waiters. An uncontended lock is one compare-exchange and an
+    // uncontended unlock one exchange. A contended locker spins briefly, then marks the lock contended and sleeps
+    // in std::atomic::wait (a futex on Linux, WaitOnAddress on Windows); unlock wakes one sleeper only when the
+    // state says one may be waiting, so a holder that is descheduled no longer burns the other cores.
     class SpinLock
     {
     public:
@@ -43,28 +47,57 @@ namespace Acore
 
         void lock() noexcept
         {
-            for (;;)
-            {
-                if (!_locked.exchange(true, std::memory_order_acquire))
-                    return;
+            uint32 expected = FREE;
+            if (_state.compare_exchange_strong(expected, LOCKED, std::memory_order_acquire, std::memory_order_relaxed))
+                return;
 
-                while (_locked.load(std::memory_order_relaxed))
-                    ACORE_SPINLOCK_PAUSE();
-            }
+            LockContended();
         }
 
         bool try_lock() noexcept
         {
-            return !_locked.load(std::memory_order_relaxed) && !_locked.exchange(true, std::memory_order_acquire);
+            uint32 expected = FREE;
+            return _state.load(std::memory_order_relaxed) == FREE &&
+                _state.compare_exchange_strong(expected, LOCKED, std::memory_order_acquire, std::memory_order_relaxed);
         }
 
         void unlock() noexcept
         {
-            _locked.store(false, std::memory_order_release);
+            if (_state.exchange(FREE, std::memory_order_release) == CONTENDED)
+                _state.notify_one();
         }
 
     private:
-        std::atomic<bool> _locked{ false };
+        static constexpr uint32 FREE = 0;
+        static constexpr uint32 LOCKED = 1;
+        static constexpr uint32 CONTENDED = 2;  // locked, and a thread may be sleeping on it
+
+        // Pause rounds before sleeping: a few microseconds, longer than the sections this lock guards
+        static constexpr uint32 SPIN_ROUNDS = 128;
+
+        void LockContended() noexcept
+        {
+            for (uint32 round = 0; round < SPIN_ROUNDS; ++round)
+            {
+                ACORE_SPINLOCK_PAUSE();
+                uint32 state = _state.load(std::memory_order_relaxed);
+                if (state == FREE)
+                {
+                    if (_state.compare_exchange_weak(state, LOCKED, std::memory_order_acquire,
+                        std::memory_order_relaxed))
+                        return;
+                }
+                else if (state == CONTENDED)
+                    break;  // others already sleep on it: queue behind them instead of racing them
+            }
+
+            // Taking the lock through this exchange leaves it marked contended even when nobody else waits;
+            // that costs at most one needless wake-up at unlock, while the plain locked state could lose one.
+            while (_state.exchange(CONTENDED, std::memory_order_acquire) != FREE)
+                _state.wait(CONTENDED, std::memory_order_relaxed);
+        }
+
+        std::atomic<uint32> _state{ FREE };
     };
 }
 

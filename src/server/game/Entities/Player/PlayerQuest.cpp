@@ -1893,10 +1893,10 @@ void Player::GroupEventHappens(uint32 questId, WorldObject const* pEventObject)
 {
     if (Group* group = GetGroup())
     {
-        std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        // quest progress runs quest code: the member list is copied, the group lock is not held
+        for (ObjectGuid const& memberGuid : group->LockedMembers())
         {
-            Player* player = itr->GetSource();
+            Player* player = ObjectAccessor::FindConnectedPlayer(memberGuid);
 
             // for any leave or dead (with not released body) group member at appropriate distance
             if (player && player->IsAtGroupRewardDistance(pEventObject) && !player->GetCorpse())

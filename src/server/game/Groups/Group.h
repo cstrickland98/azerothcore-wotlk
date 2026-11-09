@@ -21,11 +21,13 @@
 #include "DBCEnums.h"
 #include "DataMap.h"
 #include "GroupRefMgr.h"
+#include "LockTier.h"
 #include "LootMgr.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
 #include <functional>
 #include <mutex>
+#include <vector>
 
 class Battlefield;
 class Battleground;
@@ -337,11 +339,19 @@ public:
     uint32 GetDifficultyChangePreventionTime() const;
     DifficultyPreventionChangeType GetDifficultyChangePreventionReason() const { return _difficultyChangePreventionType; }
     void SetDifficultyChangePrevention(DifficultyPreventionChangeType type);
+    // Calls worker for each online member, from a copy of the member list: the group lock is not held
     void DoForAllMembers(std::function<void(Player*)> const& worker);
 
-    // Taken by every mutator and member iteration; members on several map threads share the group.
-    // Hold it while walking GetFirstMember() / GetMemberSlots() from outside.
-    std::recursive_mutex& GetLock() const { return _lock; }
+    // The group lock, top tier of the lock order (LockTier.h). Taken by every mutator and member iteration;
+    // members on several map threads share the group. Hold it while walking GetFirstMember() / GetMemberSlots()
+    // from outside, and only to read: code that calls into members (packets, spells, hooks, AI) works on
+    // LockedMembers() instead, so no game code runs under it.
+    typedef Acore::TieredLock<std::recursive_mutex, Acore::LockTier::Group> LockType;
+    LockType& GetLock() const { return _lock; }
+
+    // GUIDs of the online members (GetFirstMember() order), copied under the group lock. Resolve each with
+    // ObjectAccessor::FindConnectedPlayer, which finds the same players the member references point to.
+    [[nodiscard]] std::vector<ObjectGuid> LockedMembers() const;
 
     DataMap CustomData;
 
@@ -385,6 +395,6 @@ protected:
     uint32 _difficultyChangePreventionTime;
     DifficultyPreventionChangeType _difficultyChangePreventionType;
 
-    mutable std::recursive_mutex _lock;
+    mutable LockType _lock;
 };
 #endif

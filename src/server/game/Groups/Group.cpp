@@ -159,7 +159,7 @@ Group::~Group()
 
 bool Group::Create(Player* leader)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     ObjectGuid leaderGuid = leader->GetGUID();
     ObjectGuid::LowType lowguid = sGroupMgr->GenerateGroupId();
 
@@ -226,7 +226,7 @@ bool Group::Create(Player* leader)
 
 bool Group::LoadGroupFromDB(Field* fields)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     ObjectGuid::LowType groupLowGuid = fields[16].Get<uint32>();
     m_guid = ObjectGuid::Create<HighGuid::Group>(groupLowGuid);
 
@@ -282,7 +282,7 @@ bool Group::LoadGroupFromDB(Field* fields)
 
 void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     MemberSlot member;
     member.guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
 
@@ -314,7 +314,7 @@ void Group::LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uin
 
 void Group::ConvertToLFG(bool restricted /*= true*/)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_groupType = GroupType(m_groupType | GROUPTYPE_LFG);
     if (restricted)
     {
@@ -337,7 +337,7 @@ void Group::ConvertToLFG(bool restricted /*= true*/)
 
 bool Group::CheckLevelForRaid()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
         if (Player* player = ObjectAccessor::FindPlayer(citr->guid))
             if (player->GetLevel() < sConfigMgr->GetOption<int32>("Group.Raid.LevelRestriction", 10))
@@ -348,7 +348,7 @@ bool Group::CheckLevelForRaid()
 
 void Group::ConvertToRaid()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_groupType = GroupType(m_groupType | GROUPTYPE_RAID);
 
     _initRaidSubGroupsCounter();
@@ -377,7 +377,7 @@ void Group::ConvertToRaid()
 
 bool Group::AddInvite(Player* player)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!player || player->GetGroupInvite())
         return false;
     Group* group = player->GetGroup();
@@ -399,7 +399,7 @@ bool Group::AddInvite(Player* player)
 
 bool Group::AddLeaderInvite(Player* player)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!AddInvite(player))
         return false;
 
@@ -410,7 +410,7 @@ bool Group::AddLeaderInvite(Player* player)
 
 void Group::RemoveInvite(Player* player)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!player)
         return;
 
@@ -423,7 +423,7 @@ void Group::RemoveInvite(Player* player)
 
 void Group::RemoveAllInvites()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (Player* invitee : m_invitees)
         if (invitee && invitee->GetGroupInvite() == this)
             invitee->SetGroupInvite(nullptr);
@@ -433,7 +433,7 @@ void Group::RemoveAllInvites()
 
 Player* Group::GetInvited(ObjectGuid guid) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (InvitesList::const_iterator itr = m_invitees.begin(); itr != m_invitees.end(); ++itr)
     {
         if ((*itr) && (*itr)->GetGUID() == guid)
@@ -444,7 +444,7 @@ Player* Group::GetInvited(ObjectGuid guid) const
 
 Player* Group::GetInvited(std::string const& name) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (InvitesList::const_iterator itr = m_invitees.begin(); itr != m_invitees.end(); ++itr)
     {
         if ((*itr) && (*itr)->GetName() == name)
@@ -455,7 +455,7 @@ Player* Group::GetInvited(std::string const& name) const
 
 bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!player)
         return false;
 
@@ -662,7 +662,7 @@ void Group::AddMemberWithGuid(ObjectGuid guid)
 bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_REMOVEMETHOD_DEFAULT*/, ObjectGuid kicker /*= ObjectGuid::Empty*/, char const* reason /*= nullptr*/)
 {
     // released before Disband, which deletes the group
-    std::unique_lock<std::recursive_mutex> guard(_lock);
+    std::unique_lock<LockType> guard(_lock);
     BroadcastGroupUpdate();
 
     // LFG group vote kick handled in scripts
@@ -818,7 +818,7 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
 
 void Group::ChangeLeader(ObjectGuid newLeaderGuid)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     member_witerator slot = _getMemberWSlot(newLeaderGuid);
 
     if (slot == m_memberSlots.end())
@@ -861,7 +861,7 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
 
 void Group::ForcedDisband(bool hideDestroy /* = false */)
 {
-    std::unique_lock<std::recursive_mutex> guard(_lock);
+    std::unique_lock<LockType> guard(_lock);
     sScriptMgr->OnGroupDisband(this);
 
     // Settle open rolls: only CountTheRoll unblocks a rolled item, and the looted object's roll timer
@@ -976,7 +976,7 @@ void Group::Disband(bool hideDestroy /* = false */)
 
 void Group::SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     WorldPacket data(SMSG_LOOT_START_ROLL, (8 + 4 + 4 + 4 + 4 + 4 + 4 + 1));
     data << r.itemGUID;                                     // guid of rolled item
     data << uint32(mapid);                                  // 3.3.3 mapid
@@ -1001,7 +1001,7 @@ void Group::SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r)
 
 void Group::SendPendingRollsToPlayer(Player* player, Map* map)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (Roll* roll : RollId)
     {
         auto itr = roll->playerVote.find(player->GetGUID());
@@ -1046,7 +1046,7 @@ void Group::SendPendingRollsToPlayer(Player* player, Map* map)
 
 void Group::SendLootStartRollToPlayer(uint32 countDown, uint32 mapId, Player* p, bool canNeed, Roll const& r)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!p)
         return;
 
@@ -1069,7 +1069,7 @@ void Group::SendLootStartRollToPlayer(uint32 countDown, uint32 mapId, Player* p,
 
 void Group::SendLootRoll(ObjectGuid sourceGuid, ObjectGuid targetGuid, uint8 rollNumber, uint8 rollType, Roll const& roll, bool autoPass)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     WorldPacket data(SMSG_LOOT_ROLL, (8 + 4 + 8 + 4 + 4 + 4 + 1 + 1 + 1));
     data << sourceGuid;                                     // guid of the item rolled
     data << uint32(roll.itemSlot);                          // slot
@@ -1094,7 +1094,7 @@ void Group::SendLootRoll(ObjectGuid sourceGuid, ObjectGuid targetGuid, uint8 rol
 
 void Group::SendLootRollWon(ObjectGuid sourceGuid, ObjectGuid targetGuid, uint8 rollNumber, uint8 rollType, Roll const& roll)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     WorldPacket data(SMSG_LOOT_ROLL_WON, (8 + 4 + 4 + 4 + 4 + 8 + 1 + 1));
     data << sourceGuid;                                     // guid of the item rolled
     data << uint32(roll.itemSlot);                          // slot
@@ -1118,7 +1118,7 @@ void Group::SendLootRollWon(ObjectGuid sourceGuid, ObjectGuid targetGuid, uint8 
 
 void Group::SendLootAllPassed(Roll const& roll)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     WorldPacket data(SMSG_LOOT_ALL_PASSED, (8 + 4 + 4 + 4 + 4));
     data << roll.itemGUID;                                     // Guid of the item rolled
     data << uint32(roll.itemSlot);                             // Item loot slot
@@ -1140,7 +1140,7 @@ void Group::SendLootAllPassed(Roll const& roll)
 // notify group members which player is the allowed looter for the given creature
 void Group::SendLooter(Creature* creature, Player* groupLooter)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     ASSERT(creature);
 
     WorldPacket data(SMSG_LOOT_LIST, (8 + 8));
@@ -1178,7 +1178,7 @@ bool CanRollOnItem(LootItem const& item, Player const* player, Loot* loot)
 
 void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     std::vector<LootItem>::iterator i;
     ItemTemplate const* item;
     uint8 itemSlot = 0;
@@ -1344,7 +1344,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 
 void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     ItemTemplate const* item;
     uint8 itemSlot = 0;
     for (std::vector<LootItem>::iterator i = loot->items.begin(); i != loot->items.end(); ++i, ++itemSlot)
@@ -1500,7 +1500,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
 
 void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     LOG_DEBUG("network", "Group::MasterLoot (SMSG_LOOT_MASTER_LIST, 330)");
 
     for (std::vector<LootItem>::iterator i = loot->items.begin(); i != loot->items.end(); ++i)
@@ -1555,7 +1555,7 @@ void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
 
 bool Group::CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choice)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     Rolls::iterator rollI = GetRoll(Guid);
     if (rollI == RollId.end())
         return false;
@@ -1607,7 +1607,7 @@ bool Group::CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choice)
 //called when roll timer expires
 void Group::EndRoll(Loot* pLoot)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (Rolls::iterator itr = RollId.begin(); itr != RollId.end();)
     {
         if ((*itr)->getLoot() == pLoot)
@@ -1633,7 +1633,7 @@ void Group::EndRoll(Loot* pLoot)
 
 void Group::RemovePlayerFromRolls(ObjectGuid guid)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (Rolls::iterator it = RollId.begin(); it != RollId.end();)
     {
         Roll* roll = *it;
@@ -1665,7 +1665,7 @@ void Group::RemovePlayerFromRolls(ObjectGuid guid)
 
 void Group::CountTheRoll(Rolls::iterator rollI)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     Roll* roll = *rollI;
     if (!roll->isValid())                                   // is loot already deleted ?
     {
@@ -1887,7 +1887,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
 
 void Group::SetTargetIcon(uint8 id, ObjectGuid whoGuid, ObjectGuid targetGuid)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (id >= TARGETICONCOUNT)
         return;
 
@@ -1909,7 +1909,7 @@ void Group::SetTargetIcon(uint8 id, ObjectGuid whoGuid, ObjectGuid targetGuid)
 
 void Group::SendTargetIconList(WorldSession* session)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!session)
         return;
 
@@ -1930,7 +1930,7 @@ void Group::SendTargetIconList(WorldSession* session)
 
 void Group::SendUpdate()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (sToCloud9Sidecar->ClusterModeEnabled() && !this->isBFGroup() && !this->isBGGroup())
     {
         // Group service responsible for sending these updates.
@@ -1943,7 +1943,7 @@ void Group::SendUpdate()
 
 void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     Player* player = ObjectAccessor::FindConnectedPlayer(playerGUID);
 
     if (!player || player->GetGroup() != this)
@@ -2014,7 +2014,7 @@ void Group::SendUpdateToPlayer(ObjectGuid playerGUID, MemberSlot* slot)
 
 void Group::UpdatePlayerOutOfRange(Player* player)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!player || !player->IsInWorld())
         return;
 
@@ -2031,7 +2031,7 @@ void Group::UpdatePlayerOutOfRange(Player* player)
 
 void Group::BroadcastPacket(WorldPacket const* packet, bool ignorePlayersInBGRaid, int group, ObjectGuid ignore)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* player = itr->GetSource();
@@ -2045,7 +2045,7 @@ void Group::BroadcastPacket(WorldPacket const* packet, bool ignorePlayersInBGRai
 
 void Group::BroadcastReadyCheck(WorldPacket const* packet)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* player = itr->GetSource();
@@ -2057,7 +2057,7 @@ void Group::BroadcastReadyCheck(WorldPacket const* packet)
 
 void Group::OfflineReadyCheck()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
     {
         Player* player = ObjectAccessor::FindConnectedPlayer(citr->guid);
@@ -2073,7 +2073,7 @@ void Group::OfflineReadyCheck()
 
 bool Group::SameSubGroup(Player const* member1, Player const* member2) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (!member1 || !member2)
         return false;
 
@@ -2086,7 +2086,7 @@ bool Group::SameSubGroup(Player const* member1, Player const* member2) const
 // Allows setting sub groups both for online or offline members
 void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     // Only raid groups have sub groups
     if (!isRaidGroup())
         return;
@@ -2147,7 +2147,7 @@ void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
 //      if not, he loses his turn.
 void Group::UpdateLooterGuid(WorldObject* pLootedObject, bool ifneed)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     // round robin style looting applies for all low
     // quality items in each loot method except free for all
     if (GetLootMethod() == FREE_FOR_ALL)
@@ -2210,7 +2210,7 @@ void Group::UpdateLooterGuid(WorldObject* pLootedObject, bool ifneed)
 
 GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* bgTemplate, BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 /*MaxPlayerCount*/, bool isRated, uint32 arenaSlot)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     // check if this group is LFG group
     if (isLFGGroup())
         return ERR_LFG_CANT_USE_BATTLEGROUND;
@@ -2341,7 +2341,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
 void Group::DoMinimapPing(ObjectGuid sourceGuid, float mapX, float mapY)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     WorldPackets::Misc::MinimapPing minimapPing;
     minimapPing.SourceGuid = sourceGuid;
     minimapPing.MapX = mapX;
@@ -2362,7 +2362,7 @@ void Roll::targetObjectBuildLink()
 
 void Group::SetDungeonDifficulty(Difficulty difficulty)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_dungeonDifficulty = difficulty;
     if (!sToCloud9Sidecar->ClusterModeEnabled() && !isBGGroup() && !isBFGroup())
     {
@@ -2384,7 +2384,7 @@ void Group::SetDungeonDifficulty(Difficulty difficulty)
 
 void Group::SetRaidDifficulty(Difficulty difficulty)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_raidDifficulty = difficulty;
     if (!sToCloud9Sidecar->ClusterModeEnabled() && !isBGGroup() && !isBFGroup())
     {
@@ -2406,7 +2406,7 @@ void Group::SetRaidDifficulty(Difficulty difficulty)
 
 void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     if (isBGGroup() || isBFGroup() || isLFGGroup())
         return;
 
@@ -2491,7 +2491,7 @@ void Group::_cancelHomebindIfInstance(Player* player)
 
 void Group::BroadcastGroupUpdate(void)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     // FG: HACK: force flags update on group leave - for values update hack
     // -- not very efficient but safe
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
@@ -2508,7 +2508,7 @@ void Group::BroadcastGroupUpdate(void)
 
 void Group::ResetMaxEnchantingLevel()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_maxEnchantingLevel = 0;
     Player* pMember = nullptr;
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
@@ -2524,31 +2524,31 @@ void Group::ResetMaxEnchantingLevel()
 
 void Group::SetLootMethod(LootMethod method)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_lootMethod = method;
 }
 
 void Group::SetLooterGuid(ObjectGuid guid)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_looterGuid = guid;
 }
 
 void Group::SetMasterLooterGuid(ObjectGuid guid)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_masterLooterGuid = guid;
 }
 
 void Group::SetLootThreshold(ItemQualities threshold)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_lootThreshold = threshold;
 }
 
 void Group::SetLfgRoles(ObjectGuid guid, const uint8 roles)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     member_witerator slot = _getMemberWSlot(guid);
     if (slot == m_memberSlots.end())
         return;
@@ -2559,7 +2559,7 @@ void Group::SetLfgRoles(ObjectGuid guid, const uint8 roles)
 
 bool Group::IsFull() const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     return isRaidGroup() ? (m_memberSlots.size() >= MAXRAIDSIZE) : (m_memberSlots.size() >= MAXGROUPSIZE);
 }
 
@@ -2636,7 +2636,7 @@ ItemQualities Group::GetLootThreshold() const
 
 bool Group::IsMember(ObjectGuid guid) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     return _getMemberCSlot(guid) != m_memberSlots.end();
 }
 
@@ -2647,7 +2647,7 @@ bool Group::IsLeader(ObjectGuid guid) const
 
 ObjectGuid Group::GetMemberGUID(std::string const& name)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (member_citerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
         if (itr->name == name)
             return itr->guid;
@@ -2657,7 +2657,7 @@ ObjectGuid Group::GetMemberGUID(std::string const& name)
 
 bool Group::IsAssistant(ObjectGuid guid) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     member_citerator mslot = _getMemberCSlot(guid);
     if (mslot == m_memberSlots.end())
         return false;
@@ -2666,7 +2666,7 @@ bool Group::IsAssistant(ObjectGuid guid) const
 
 bool Group::SameSubGroup(ObjectGuid guid1, ObjectGuid guid2) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     member_citerator mslot2 = _getMemberCSlot(guid2);
     if (mslot2 == m_memberSlots.end())
         return false;
@@ -2675,7 +2675,7 @@ bool Group::SameSubGroup(ObjectGuid guid1, ObjectGuid guid2) const
 
 bool Group::SameSubGroup(ObjectGuid guid1, MemberSlot const* slot2) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     member_citerator mslot1 = _getMemberCSlot(guid1);
     if (mslot1 == m_memberSlots.end() || !slot2)
         return false;
@@ -2684,13 +2684,13 @@ bool Group::SameSubGroup(ObjectGuid guid1, MemberSlot const* slot2) const
 
 bool Group::HasFreeSlotSubGroup(uint8 subgroup) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     return (m_subGroupsCounts && m_subGroupsCounts[subgroup] < MAXGROUPSIZE);
 }
 
 uint8 Group::GetMemberGroup(ObjectGuid guid) const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     member_citerator mslot = _getMemberCSlot(guid);
     if (mslot == m_memberSlots.end())
         return (MAX_RAID_SUBGROUPS + 1);
@@ -2699,19 +2699,19 @@ uint8 Group::GetMemberGroup(ObjectGuid guid) const
 
 void Group::SetBattlegroundGroup(Battleground* bg)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_bgGroup = bg;
 }
 
 void Group::SetBattlefieldGroup(Battlefield* bg)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_bfGroup = bg;
 }
 
 void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     // Assistants, main assistants and main tanks are only available in raid groups
     if (!isRaidGroup())
         return;
@@ -2768,13 +2768,13 @@ Difficulty Group::GetRaidDifficulty() const
 
 bool Group::isRollLootActive() const
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     return !RollId.empty();
 }
 
 Group::Rolls::iterator Group::GetRoll(ObjectGuid Guid)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     Rolls::iterator iter;
     for (iter = RollId.begin(); iter != RollId.end(); ++iter)
         if ((*iter)->itemGUID == Guid && (*iter)->isValid())
@@ -2784,7 +2784,7 @@ Group::Rolls::iterator Group::GetRoll(ObjectGuid Guid)
 
 void Group::LinkMember(GroupReference* pRef)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     m_memberMgr.insertFirst(pRef);
 }
 
@@ -2830,7 +2830,7 @@ void Group::SubGroupCounterDecrease(uint8 subgroup)
 
 void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
         if (itr->flags & flag)
             itr->flags &= ~flag;
@@ -2851,20 +2851,26 @@ uint32 Group::GetDifficultyChangePreventionTime() const
 
 void Group::SetDifficultyChangePrevention(DifficultyPreventionChangeType type)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<LockType> guard(_lock);
     _difficultyChangePreventionTime = GameTime::GetGameTime().count() + MINUTE;
     _difficultyChangePreventionType = type;
 }
 
 void Group::DoForAllMembers(std::function<void(Player*)> const& worker)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
-    for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
-    {
-        Player* member = itr->GetSource();
-        if (!member)
-            continue;
+    for (ObjectGuid const& memberGuid : LockedMembers())
+        if (Player* member = ObjectAccessor::FindConnectedPlayer(memberGuid))
+            worker(member);
+}
 
-        worker(member);
-    }
+std::vector<ObjectGuid> Group::LockedMembers() const
+{
+    std::vector<ObjectGuid> members;
+    std::lock_guard<LockType> guard(_lock);
+    members.reserve(m_memberSlots.size());
+    for (GroupReference const* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
+        if (Player const* member = itr->GetSource())
+            members.push_back(member->GetGUID());
+
+    return members;
 }

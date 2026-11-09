@@ -1847,10 +1847,10 @@ void GameObject::Use(Unit* user)
 
                     if (Group* group = player->GetGroup())
                     {
-                        std::lock_guard<std::recursive_mutex> guard(group->GetLock());
-                        for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                        // credit runs quest code: the member list is copied, the group lock is not held
+                        for (ObjectGuid const& memberGuid : group->LockedMembers())
                         {
-                            if (Player* member = itr->GetSource())
+                            if (Player* member = ObjectAccessor::FindConnectedPlayer(memberGuid))
                             {
                                 if (member->IsAtGroupRewardDistance(this))
                                 {
