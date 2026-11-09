@@ -49,6 +49,9 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
+#include <numeric>
+#include <optional>
+#include <random>
 #include <type_traits>
 
 #define MAP_INVALID_ZONE        0xFFFFFFFF
@@ -464,7 +467,7 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
-    if (_threadsPerMap > 1)
+    if (_colourPasses)
     {
         UpdateParallel(t_diff, s_diff);
         return;
@@ -615,10 +618,12 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
     }
 }
 
-void Map::SetThreadsPerMap(uint32 threads)
+void Map::SetThreadsPerMap(uint32 threads, bool emulate)
 {
     ASSERT(!_workerPool);
-    _threadsPerMap = std::max<uint32>(threads, 1);
+    threads = std::max<uint32>(threads, 1);
+    _colourPasses = threads > 1 || emulate;
+    _threadsPerMap = emulate ? 1 : threads;
     _mapCollisionData.SetWorkerCount(_threadsPerMap);
 }
 
@@ -989,8 +994,10 @@ void Map::FinishPhase()
     std::vector<GridCoord> gridLoads;
     std::vector<Corpse*> corpsesToDelete;
 
-    for (MapWorkerScratch& scratch : _scratch)
+    for (uint32 workerIndex : _mergeOrder)
     {
+        MapWorkerScratch& scratch = _scratch[workerIndex];
+
         // Replayed in call order without dereferencing: a removed object may be freed already
         {
             std::lock_guard<Acore::SpinLock> guard(_updateObjectsLock);
@@ -1071,9 +1078,30 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
     if (!_workerPool)
     {
         _scratch = std::vector<MapWorkerScratch>(_threadsPerMap);
+        _mergeOrder.resize(_threadsPerMap);
+        std::iota(_mergeOrder.begin(), _mergeOrder.end(), 0);
         _gridTaskIndex.assign(MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS, -1);
         _workerPool = std::make_unique<MapWorkerPool>(_threadsPerMap - 1);
-        LOG_INFO("maps.threading", "Map {} ({}) updates on {} threads", GetId(), GetMapName(), _threadsPerMap);
+        _shuffleSeed = sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP_SHUFFLE_SEED);
+        LOG_INFO("maps.threading", "Map {} ({}) updates in colour passes on {} thread(s){}", GetId(), GetMapName(),
+            _threadsPerMap, _shuffleSeed ? Acore::StringFormat(", order shuffled with seed {}", _shuffleSeed) : "");
+    }
+
+    // A broken threading rule in Degrade mode: the rest of the run stays on this thread. The passes, queues and
+    // checks keep running, so the map's state stays consistent with how it was updated so far
+    if (!_degraded && _degradeRequested.load(std::memory_order_relaxed))
+    {
+        _degraded = true;
+        LOG_ERROR("maps.threading", "Map {} ({}) now updates on one thread: a threading rule was broken and "
+            "MapUpdate.ThreadsPerMap.OnViolation is Degrade (logged above)", GetId(), GetMapName());
+    }
+
+    // Seeded per tick, so a run with the same seed and the same load shuffles the same way
+    std::optional<std::mt19937> shuffle;
+    if (_shuffleSeed)
+    {
+        shuffle.emplace(_shuffleSeed + _shuffledTicks++);
+        std::shuffle(_mergeOrder.begin(), _mergeOrder.end(), *shuffle);
     }
 
     if (t_diff)
@@ -1114,10 +1142,13 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         if (phaseTasks.empty())
             continue;
 
-        std::sort(phaseTasks.begin(), phaseTasks.end(), [this](uint32 a, uint32 b)
-        {
-            return _gridTasks[a].weight > _gridTasks[b].weight;
-        });
+        if (shuffle)
+            std::shuffle(phaseTasks.begin(), phaseTasks.end(), *shuffle);
+        else
+            std::sort(phaseTasks.begin(), phaseTasks.end(), [this](uint32 a, uint32 b)
+            {
+                return _gridTasks[a].weight > _gridTasks[b].weight;
+            });
 
         Clock::time_point const phaseStart = Clock::now();
         std::atomic<std::size_t> nextTask{0};
@@ -1143,19 +1174,24 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
                 SlowPassThreshold.count(), running.empty() ? std::string(" no task in progress") : running);
         };
 
+        auto const runTasks = [&](uint32 workerIndex)
+        {
+            for (;;)
+            {
+                std::size_t const i = nextTask.fetch_add(1, std::memory_order_relaxed);
+                if (i >= phaseTasks.size())
+                    break;
+
+                RunGridTask(_gridTasks[phaseTasks[i]], workerIndex, t_diff, s_diff, recheck);
+            }
+        };
+
         try
         {
-            _workerPool->Run([&](uint32 workerIndex)
-            {
-                for (;;)
-                {
-                    std::size_t const i = nextTask.fetch_add(1, std::memory_order_relaxed);
-                    if (i >= phaseTasks.size())
-                        break;
-
-                    RunGridTask(_gridTasks[phaseTasks[i]], workerIndex, t_diff, s_diff, recheck);
-                }
-            }, reportStall, SlowPassThreshold);
+            if (_degraded)
+                runTasks(0);
+            else
+                _workerPool->Run(runTasks, reportStall, SlowPassThreshold);
         }
         catch (...)
         {
@@ -1486,8 +1522,8 @@ struct ResetNotifier
 
 void Map::RemovePlayerFromMap(Player* player, bool remove)
 {
-    // With several threads per map the delayed visibility set lives across ticks
-    if (_threadsPerMap > 1)
+    // With colour passes the delayed visibility set lives across ticks
+    if (_colourPasses)
         ForgetDelayedVisibility(player);
 
     UpdatePlayerZoneStats(player->GetZoneId(), MAP_INVALID_ZONE);
@@ -1517,7 +1553,7 @@ template<class T>
 void Map::RemoveFromMap(T* obj, bool remove)
 {
     if constexpr (std::is_base_of_v<Unit, T>)
-        if (_threadsPerMap > 1)
+        if (_colourPasses)
             ForgetDelayedVisibility(obj);
 
     obj->RemoveFromWorld();
@@ -1884,7 +1920,7 @@ void Map::UnloadAll()
     _creaturesToMove.clear();
     _gameObjectsToMove.clear();
 
-    if (_threadsPerMap > 1)
+    if (_colourPasses)
         i_objectsForDelayedVisibility.clear();
 
     for (GridRefMgr<MapGridType>::iterator i = GridRefMgr<MapGridType>::begin(); i != GridRefMgr<MapGridType>::end();)

@@ -301,7 +301,12 @@ public:
     // Runs fn in the serial step after the running phase when called from a worker of this map, otherwise now
     void DeferToPhaseEnd(std::function<void()> fn);
     [[nodiscard]] uint32 GetThreadsPerMap() const { return _threadsPerMap; }
-    void SetThreadsPerMap(uint32 threads);
+    // Whether the grids update in four colour passes: several threads, or one thread emulating them
+    [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
+    // emulate runs the colour passes, their queues and every check on one thread (MapUpdate.ThreadsPerMap.Emulate)
+    void SetThreadsPerMap(uint32 threads, bool emulate = false);
+    // Runs the colour passes on one thread from the next update on (MapUpdate.ThreadsPerMap.OnViolation = Degrade)
+    void RequestDegrade() { _degradeRequested.store(true, std::memory_order_relaxed); }
     // Grid of obj as the ownership rule sees it: a player's from its position, others' from their current cell
     static bool GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY);
     // Resolves a GUID on this map for a deferred op. Falls back to objects removed from the world during this
@@ -871,6 +876,12 @@ private:
     TimeTrackerSmall _lastAnnounceRedirectKickTimer;
 
     uint32 _threadsPerMap{1};
+    bool _colourPasses{false};
+    std::atomic<bool> _degradeRequested{false};
+    bool _degraded{false};                                  // read and written by the map's update thread only
+    uint32 _shuffleSeed{0};                                 // MapUpdate.ThreadsPerMap.ShuffleSeed; 0 keeps the order
+    uint32 _shuffledTicks{0};
+    std::vector<uint32> _mergeOrder;                        // order in which FinishPhase merges the workers' scratch
     std::atomic<bool> _parallelPhase{false};
     std::unique_ptr<MapWorkerPool> _workerPool;
     std::vector<MapWorkerScratch> _scratch;

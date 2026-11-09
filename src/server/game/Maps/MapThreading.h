@@ -38,12 +38,24 @@ namespace MapThreading
         int32 gridY = -1;
     };
 
+    // What a broken threading rule does (MapUpdate.ThreadsPerMap.OnViolation)
+    enum class ViolationMode : uint8
+    {
+        Report,     // logs the first hits of each rule and site with a stack, counts the rest
+        Degrade,    // logs at ERROR and runs the map with one thread from its next update
+        Stop        // stops the server through ABORT, so the crash handler writes a stack and a dump
+    };
+
+    // Rule IDs, named in every message so a hit can be looked up in doc/MapThreading.md
+    constexpr char const* RULE_WRITE_NOT_OWNED = "MT-R01";   // a task changed an object it does not own
+
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr
     bool IsWritable(WorldObject const* obj);
     // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a phase.
     bool IsPositionWritable(float x, float y);
-    void ReportViolation(char const* site, WorldObject const* obj);   // logs the first few per site, counts the rest; never aborts
+    // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it
+    void ReportViolation(char const* site, WorldObject const* obj);
     std::string TakeViolationSummary(Map const* map);                 // "site=count, ..." for this map since the last call, busiest first
 }
 

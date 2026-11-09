@@ -42,14 +42,15 @@
 
 namespace
 {
-    // Threads per map for a continent: MapUpdate.ThreadsPerMap, limited to the continents listed in
-    // MapUpdate.ThreadsPerMap.Maps when that list is set. Logs the outcome once per continent, so the startup log
-    // says which maps run with how many threads, and why.
-    uint32 GetThreadsPerMapFor(uint32 mapId, char const* mapName)
+    // Sets a continent's threads: MapUpdate.ThreadsPerMap, or one thread emulating the colour passes
+    // (MapUpdate.ThreadsPerMap.Emulate), limited to the continents listed in MapUpdate.ThreadsPerMap.Maps when that
+    // list is set. Logs the outcome once per continent, so the startup log says how each map updates, and why.
+    void SetThreadsPerMapFor(Map* map, uint32 mapId, char const* mapName)
     {
         uint32 const threads = std::max<uint32>(sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP), 1);
-        if (threads == 1)
-            return 1;
+        bool const emulate = sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_EMULATE);
+        if (threads == 1 && !emulate)
+            return;
 
         std::string_view const listed = sWorld->getStringConfig(CONFIG_MAP_THREADS_PER_MAP_MAPS);
         if (!listed.empty())
@@ -73,12 +74,17 @@ namespace
             {
                 LOG_WARN("maps.threading", "Map {} ({}): 1 thread (not listed in MapUpdate.ThreadsPerMap.Maps)", mapId,
                     mapName);
-                return 1;
+                return;
             }
         }
 
-        LOG_WARN("maps.threading", "Map {} ({}): {} threads (MapUpdate.ThreadsPerMap)", mapId, mapName, threads);
-        return threads;
+        if (emulate)
+            LOG_WARN("maps.threading", "Map {} ({}): colour passes emulated on 1 thread "
+                "(MapUpdate.ThreadsPerMap.Emulate)", mapId, mapName);
+        else
+            LOG_WARN("maps.threading", "Map {} ({}): {} threads (MapUpdate.ThreadsPerMap)", mapId, mapName, threads);
+
+        map->SetThreadsPerMap(threads, emulate);
     }
 }
 
@@ -134,7 +140,7 @@ Map* MapMgr::CreateBaseMap(uint32 id)
             {
                 map = new Map(id, 0, REGULAR_DIFFICULTY);
                 if (entry->IsWorldMap())
-                    map->SetThreadsPerMap(GetThreadsPerMapFor(id, entry->name[0]));
+                    SetThreadsPerMapFor(map, id, entry->name[0]);
             }
 
             i_maps[id] = map;

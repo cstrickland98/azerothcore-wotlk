@@ -149,9 +149,9 @@ void GridObjectUnloader::Visit(GridRefMgr<T>& m)
 
         obj->GetMap()->RemoveObjectFromMapUpdateList(obj);
 
-        // With several threads per map the delayed visibility set lives across ticks
+        // With colour passes the delayed visibility set lives across ticks
         if constexpr (std::is_base_of_v<Unit, T>)
-            if (obj->GetMap()->GetThreadsPerMap() > 1)
+            if (obj->GetMap()->UpdatesInColourPasses())
                 obj->GetMap()->ForgetDelayedVisibility(obj);
 
         ///- object will get delinked from the manager when deleted
