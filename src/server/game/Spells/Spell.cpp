@@ -842,32 +842,54 @@ void Spell::SelectExplicitTargets()
     // here go all explicit target changes made to explicit targets after spell prepare phase is finished
     if (Unit* target = m_targets.GetUnitTarget())
     {
-        // check for explicit target redirection, for Grounding Totem for example
-        if (m_spellInfo->GetExplicitTargetMask() & TARGET_FLAG_UNIT_ENEMY
-                || (m_spellInfo->GetExplicitTargetMask() & TARGET_FLAG_UNIT
-                    && (!m_spellInfo->IsPositive() || (!m_caster->IsFriendlyTo(target) && m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL)))))
+        // a target outside the area this grid task may touch: its magnet auras are read, and the magnet's charge
+        // taken, when the target is processed (ResolveHeldBackTarget)
+        if (IsOutsideTaskArea(target))
         {
-            Unit* redirect;
-            switch (m_spellInfo->DmgClass)
-            {
-                case SPELL_DAMAGE_CLASS_MAGIC:
-                    redirect = m_caster->GetMagicHitRedirectTarget(target, m_spellInfo);
-                    break;
-                case SPELL_DAMAGE_CLASS_MELEE:
-                case SPELL_DAMAGE_CLASS_RANGED:
-                    redirect = m_caster->GetMeleeHitRedirectTarget(target, m_spellInfo);
-                    break;
-                default:
-                    redirect = nullptr;
-                    break;
-            }
-            if (redirect && (redirect != target))
-            {
-                m_targets.SetUnitTarget(redirect);
-                m_spellFlags |= SPELL_FLAG_REDIRECTED;
-            }
+            m_redirectHeldBack = true;
+            return;
+        }
+
+        Unit* redirect = GetExplicitTargetRedirect(target);
+        if (redirect && (redirect != target))
+        {
+            m_targets.SetUnitTarget(redirect);
+            m_spellFlags |= SPELL_FLAG_REDIRECTED;
         }
     }
+}
+
+// Explicit target redirection, for Grounding Totem for example; nullptr when the spell cannot be redirected
+Unit* Spell::GetExplicitTargetRedirect(Unit* target)
+{
+    if (m_spellInfo->GetExplicitTargetMask() & TARGET_FLAG_UNIT_ENEMY
+            || (m_spellInfo->GetExplicitTargetMask() & TARGET_FLAG_UNIT
+                && (!m_spellInfo->IsPositive()
+                    || (!m_caster->IsFriendlyTo(target) && m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL)))))
+    {
+        switch (m_spellInfo->DmgClass)
+        {
+            case SPELL_DAMAGE_CLASS_MAGIC:
+                return m_caster->GetMagicHitRedirectTarget(target, m_spellInfo);
+            case SPELL_DAMAGE_CLASS_MELEE:
+            case SPELL_DAMAGE_CLASS_RANGED:
+                return m_caster->GetMeleeHitRedirectTarget(target, m_spellInfo);
+            default:
+                break;
+        }
+    }
+
+    return nullptr;
+}
+
+// True when obj is outside the area the running grid task may change in a colour pass of the caster's map
+bool Spell::IsOutsideTaskArea(WorldObject const* obj) const
+{
+    if (obj == m_caster)
+        return false;
+
+    Map* map = m_caster->FindMap();
+    return map && map->IsParallelPhase() && !map->CanWriteNow(obj);
 }
 
 void Spell::SelectSpellTargets()
@@ -2414,10 +2436,15 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
             return;
     }
 
+    // A target outside the area this grid task may touch in a colour pass is not read here: its immunities, its hit
+    // and crit rolls and its launch effects are worked out when it is processed (ResolveHeldBackTarget)
+    bool const holdBack = IsOutsideTaskArea(target);
+
     // Check for effect immune skip if immuned
-    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
-            effectMask &= ~(1 << effIndex);
+    if (!holdBack)
+        for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
+            if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
+                effectMask &= ~(1 << effIndex);
 
     ObjectGuid targetGUID = target->GetGUID();
 
@@ -2452,6 +2479,8 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     targetInfo.damageBeforeTakenMods = 0;
     targetInfo.crit       = false;
     targetInfo.scaleAura  = false;
+    targetInfo.rollsHeldBack = holdBack;
+    std::fill(std::begin(targetInfo.heldBackMultipliers), std::end(targetInfo.heldBackMultipliers), 1.0f);
     if (m_auraScaleMask && targetInfo.effectMask == m_auraScaleMask && m_caster != target)
     {
         SpellInfo const* auraSpell = m_spellInfo->GetFirstRankSpell();
@@ -2460,14 +2489,6 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     }
 
     sScriptMgr->OnScaleAuraUnitAdd(this, target, effectMask, checkIfValid, implicit, m_auraScaleMask, targetInfo);
-
-    // Calculate hit result
-    WorldObject* caster = m_originalCaster ? m_originalCaster : m_caster;
-    targetInfo.missCondition = caster->SpellHitResult(target, this, m_canReflect);
-    if (m_skipCheck && targetInfo.missCondition != SPELL_MISS_IMMUNE)
-    {
-        targetInfo.missCondition = SPELL_MISS_NONE;
-    }
 
     // Spell have speed - need calculate incoming time
     // Incoming time is zero for self casts. At least I think so.
@@ -2488,6 +2509,34 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     else
         targetInfo.timeDelay = 0LL;
 
+    if (holdBack)
+    {
+        // a hit until its rolls are made, so SMSG_SPELL_GO shows the spell going to it
+        targetInfo.missCondition = SPELL_MISS_NONE;
+        targetInfo.reflectResult = SPELL_MISS_NONE;
+    }
+    else
+        RollHitResult(targetInfo, target, true);
+
+    // Add target to list
+    m_UniqueTargetInfo.push_back(targetInfo);
+}
+
+// Hit result on target, reflection included. At collection (AddUnitTarget) a reflected spell comes back after half
+// its travel time again; for a target whose rolls were held back the result is made when it is hit, and comes
+// back at once.
+void Spell::RollHitResult(TargetInfo& targetInfo, Unit* target, bool atCollection)
+{
+    Unit* unitCaster = m_caster->ToUnit();
+
+    // Calculate hit result
+    WorldObject* caster = m_originalCaster ? m_originalCaster : m_caster;
+    targetInfo.missCondition = caster->SpellHitResult(target, this, m_canReflect);
+    if (m_skipCheck && targetInfo.missCondition != SPELL_MISS_IMMUNE)
+    {
+        targetInfo.missCondition = SPELL_MISS_NONE;
+    }
+
     // If target reflect spell back to caster
     if (targetInfo.missCondition == SPELL_MISS_REFLECT)
     {
@@ -2498,9 +2547,12 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
             targetInfo.reflectResult = SPELL_MISS_PARRY;
 
         // Increase time interval for reflected spells by 1.5
+        uint64 const reflectDelay = atCollection ? targetInfo.timeDelay : 0;
         if (unitCaster)
-            unitCaster->m_Events.AddEventAtOffset(new ReflectEvent(unitCaster, targetInfo.targetGUID, m_spellInfo), Milliseconds(targetInfo.timeDelay));
-        targetInfo.timeDelay += targetInfo.timeDelay >> 1;
+            unitCaster->m_Events.AddEventAtOffset(new ReflectEvent(unitCaster, targetInfo.targetGUID, m_spellInfo),
+                Milliseconds(reflectDelay));
+        if (atCollection)
+            targetInfo.timeDelay += targetInfo.timeDelay >> 1;
 
         m_spellFlags |= SPELL_FLAG_REFLECTED;
 
@@ -2523,9 +2575,6 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     }
     else
         targetInfo.reflectResult = SPELL_MISS_NONE;
-
-    // Add target to list
-    m_UniqueTargetInfo.push_back(targetInfo);
 }
 
 void Spell::AddGOTarget(GameObject* go, uint32 effectMask)
@@ -2634,6 +2683,28 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     _DoAllEffectOnTarget(target);
 }
 
+namespace
+{
+    // The initial threat of a spell on one of its targets (Spell::HandleThreatSpells)
+    void AddSpellInitialThreat(Unit* victim, Unit* threatCaster, float amount, SpellInfo const* spellInfo,
+        bool fromPreDeathAura)
+    {
+        // positive spells distribute threat among all units that are in combat with target, like healing
+        if (spellInfo->_IsPositiveSpell())
+            victim->GetThreatMgr().ForwardThreatForAssistingMe(threatCaster, amount, spellInfo);
+        // for negative spells threat gets distributed among affected targets
+        // ignoreModifiers=true because flat SpellThreatEntry threat should not have modifiers applied twice
+        else
+        {
+            if (!victim->CanHaveThreatList())
+                return;
+            if (fromPreDeathAura && !victim->IsEngagedBy(threatCaster))
+                return;
+            victim->GetThreatMgr().AddThreat(threatCaster, amount, spellInfo, true);
+        }
+    }
+}
+
 /*
  * Deferred unit targets (map updated by several threads, see Maps/MapThreading.h).
  *
@@ -2651,6 +2722,13 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
  *  - The op also does nothing when the caster left the world meanwhile.
  * TargetInfo is looked up again by GUID (m_UniqueTargetInfo is not touched after the cast, but nothing
  * depends on that). Single-threaded, or with a writable target, nothing changes.
+ *
+ * The replay gives the result the cast would have had on one thread:
+ *  - a target collected outside the task's area had nothing about it worked out in the pass (rollsHeldBack):
+ *    redirection, immunities, hit and crit rolls, launch effects and their packets come from the replay;
+ *  - formulas read the caster's combo points as they were at cast (m_comboPointsAtCast);
+ *  - both sides are checked again first (CanReplayDeferredTarget), and a target that fails counts as missed;
+ *  - pointers the spell keeps (original caster, cast item, explicit targets) are looked up again by GUID.
  */
 void Spell::DeferTargetToPhaseEnd(ObjectGuid targetGuid)
 {
@@ -2658,6 +2736,8 @@ void Spell::DeferTargetToPhaseEnd(ObjectGuid targetGuid)
         _deferredAlive = std::make_shared<bool>(true);
 
     ++m_deferredTargets;
+    Unit const* unitCaster = m_caster->ToUnit();
+    m_casterAliveWhenDeferred = !unitCaster || unitCaster->IsAlive();
     uint32 const deferredState = m_spellState;
     m_caster->GetMap()->DeferToPhaseEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
     {
@@ -2676,14 +2756,8 @@ void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
     if (!m_caster->IsInWorld())
         return;
 
-    // as UpdatePointers(): the original caster may have left the world since the phase. Done before the
-    // target lookup, as RunPostponedFinish() (finish procs) relies on it too.
-    if (m_originalCasterGUID != m_caster->GetGUID())
-    {
-        m_originalCaster = ObjectAccessor::GetUnit(*m_caster, m_originalCasterGUID);
-        if (m_originalCaster && !m_originalCaster->IsInWorld())
-            m_originalCaster = nullptr;
-    }
+    // Done before the target lookup, as RunPostponedFinish() (finish procs) relies on it too
+    RefreshPointersForReplay();
 
     TargetInfo* target = nullptr;
     for (TargetInfo& targetInfo : m_UniqueTargetInfo)
@@ -2698,6 +2772,15 @@ void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
     if (!target)
         return;
 
+    // A target that is gone is left to _DoAllEffectOnTarget, which skips it (or reaches a far player)
+    Unit* effectUnit = m_caster->GetGUID() == targetGuid ? m_caster->ToUnit()
+                                                         : ObjectAccessor::GetUnit(*m_caster, targetGuid);
+    if (effectUnit && !CanReplayDeferredTarget(*target, effectUnit, deferredState))
+    {
+        SkipDeferredTarget(*target);
+        return;
+    }
+
     // the spell may have finished meanwhile; process the target in the state it was deferred in
     uint32 const currentState = m_spellState;
     m_spellState = deferredState;
@@ -2706,15 +2789,219 @@ void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
     if (modOwner)
         modOwner->SetSpellModTakingSpell(this, true);
 
+    // the formulas read the combo points the cast had, as on one thread where the hit comes before the finish phase
+    Unit* comboHolder = m_comboPointsAtCast >= 0 ? m_caster->ToUnit() : nullptr;
+    if (comboHolder)
+        comboHolder->BeginComboPointsReplay(m_comboPointsAtCast, m_comboTargetAtCast);
+
     PrepareTargetProcessing();
     _DoAllEffectOnTarget(target);
     FinishTargetProcessing();
+
+    if (comboHolder)
+        comboHolder->EndComboPointsReplay();
 
     if (modOwner)
         modOwner->SetSpellModTakingSpell(this, false);
 
     if (m_spellState == deferredState)                  // keep a state the processing set (finish / cancel)
         m_spellState = currentState;
+}
+
+// As UpdatePointers(), for a target processed after the pass: the original caster may have left the world, the
+// cast item may have been used up or destroyed and the explicit targets may be gone since the cast
+void Spell::RefreshPointersForReplay()
+{
+    if (m_originalCasterGUID != m_caster->GetGUID())
+    {
+        m_originalCaster = ObjectAccessor::GetUnit(*m_caster, m_originalCasterGUID);
+        if (m_originalCaster && !m_originalCaster->IsInWorld())
+            m_originalCaster = nullptr;
+    }
+
+    // a missing item does not stop the hit: on one thread it landed while the item was still there
+    Player* player = m_caster->ToPlayer();
+    m_CastItem = (m_castItemGUID && player) ? player->GetItemByGuid(m_castItemGUID) : nullptr;
+
+    m_targets.Update(m_caster);
+}
+
+/*
+ * Checks both sides again before a deferred target is processed. A spell in flight lands whatever its caster does
+ * meanwhile, as on one thread; other hits happened at once on one thread, so their caster must still be alive (if
+ * it was), in range and in line of sight, with the leeway the spell's own checks give. A target the cast hit must
+ * not be evading or immune since; one whose rolls are held back has them made now, immunity and evasion included,
+ * and gets the miss packet of a cast.
+ */
+bool Spell::CanReplayDeferredTarget(TargetInfo& target, Unit* effectUnit, uint32 deferredState)
+{
+    bool const inFlight = deferredState == SPELL_STATE_DELAYED;
+    Unit* unitCaster = m_caster->ToUnit();
+    if (!inFlight && unitCaster && m_casterAliveWhenDeferred && !unitCaster->IsAlive())
+        return false;
+
+    if (effectUnit == m_caster)
+        return true;
+
+    // a target the cast missed keeps its miss (and the procs of one)
+    if (!target.rollsHeldBack && target.missCondition == SPELL_MISS_NONE)
+    {
+        if (Creature const* creature = effectUnit->ToCreature(); creature && creature->IsInEvadeMode())
+            return false;
+
+        if (effectUnit->IsImmunedToSpell(m_spellInfo, this))
+            return false;
+    }
+
+    if (inFlight)
+        return true;
+
+    if (target.targetGUID == m_targets.GetUnitTargetGUID() && CheckRange(false) != SPELL_CAST_OK)
+        return false;
+
+    // line of sight and the other per target checks of the collection (AddUnitTarget)
+    uint8 effectMask = target.effectMask;
+    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
+        if ((effectMask & (1 << effIndex)) && !CheckEffectTarget(effectUnit, effIndex))
+            effectMask &= ~(1 << effIndex);
+
+    if (!effectMask)
+        return false;
+
+    target.effectMask = effectMask;
+    return true;
+}
+
+// A deferred target that fails the checks again counts as missed by the cast, without a packet: no combo points
+// are taken for it and its crit is not counted by the finish phase
+void Spell::SkipDeferredTarget(TargetInfo& target)
+{
+    if (target.missCondition == SPELL_MISS_NONE)
+        target.missCondition = SPELL_MISS_MISS;
+
+    target.crit = false;
+    target.rollsHeldBack = false;
+
+    // as _DoAllEffectOnTarget() does for a missed explicit target
+    SpellMissInfo const missInfo = target.missCondition == SPELL_MISS_REFLECT ? target.reflectResult
+                                                                               : target.missCondition;
+    if (missInfo != SPELL_MISS_NONE && m_needComboPoints && m_targets.GetUnitTargetGUID() == target.targetGUID)
+    {
+        m_needComboPoints = false;
+        if (missInfo == SPELL_MISS_MISS || missInfo == SPELL_MISS_DODGE || missInfo == SPELL_MISS_PARRY)
+            if (Player* player = m_caster->ToPlayer())
+                player->RestoreSpellMods(this, 14177);
+    }
+}
+
+/*
+ * Works out a target whose rolls were held back at collection (TargetInfo::rollsHeldBack), in the order a cast
+ * does it on one thread: the explicit target's redirection, immunities, the hit roll, the power a missed explicit
+ * target refunds, combat, the launch effects with their crit roll, the miss packet, then the initial threat. Runs
+ * where the target may be changed: in the replay after the pass, or at the hit of a spell in flight whose target
+ * came back into the task's area. Returns false when the target is not processed here.
+ */
+bool Spell::ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit)
+{
+    Unit* unitCaster = m_caster->ToUnit();
+    target->rollsHeldBack = false;
+
+    // the explicit target's redirection (SelectExplicitTargets), against its magnet auras as they are now
+    if (m_redirectHeldBack && target->targetGUID == m_targets.GetUnitTargetGUID())
+    {
+        m_redirectHeldBack = false;
+        Unit* redirect = GetExplicitTargetRedirect(effectUnit);
+        if (redirect && redirect != effectUnit)
+        {
+            m_targets.SetUnitTarget(redirect);
+            m_spellFlags |= SPELL_FLAG_REDIRECTED;
+
+            // the magnet goes through the checks of a target collection (AddUnitTarget)
+            uint8 effectMask = target->effectMask;
+            for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
+                if ((effectMask & (1 << effIndex)) && !CheckEffectTarget(redirect, effIndex))
+                    effectMask &= ~(1 << effIndex);
+
+            if (!effectMask || m_spellInfo->CheckTarget(m_caster, redirect, false) != SPELL_CAST_OK)
+            {
+                target->effectMask = 0;
+                return false;
+            }
+
+            target->targetGUID = redirect->GetGUID();
+            target->alive = redirect->IsAlive();
+            target->effectMask = effectMask;
+            effectUnit = redirect;
+
+            // hit in flight by a task whose area holds the target but not its magnet
+            if (IsOutsideTaskArea(redirect))
+            {
+                target->rollsHeldBack = true;
+                DeferTargetToPhaseEnd(target->targetGUID);
+                return false;
+            }
+        }
+    }
+
+    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
+        if (effectUnit->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
+            target->effectMask &= ~(1 << effIndex);
+
+    RollHitResult(*target, effectUnit, false);
+
+    if (m_powerRefundHeldBack && target->targetGUID == m_targets.GetUnitTargetGUID())
+    {
+        m_powerRefundHeldBack = false;
+        SpellMissInfo const missInfo = target->missCondition;
+        if (missInfo != SPELL_MISS_NONE && missInfo != SPELL_MISS_BLOCK && missInfo != SPELL_MISS_ABSORB &&
+            missInfo != SPELL_MISS_REFLECT)
+            RefundHeldBackPower();
+    }
+
+    // as HandleLaunchPhase()
+    if (m_originalCaster && target->missCondition != SPELL_MISS_EVADE &&
+        !HasTriggeredCastFlag(TRIGGERED_DONT_ENTER_COMBAT) && !m_originalCaster->IsFriendlyTo(effectUnit) &&
+        (!m_spellInfo->IsPositive() || m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL)) &&
+        (m_spellInfo->HasInitialAggro() || effectUnit->IsEngaged()))
+        m_originalCaster->SetInCombatWith(effectUnit, true);
+
+    // with the chain damage multipliers the target had in HandleLaunchPhase(), which already moved on past it
+    float launchMultipliers[MAX_SPELL_EFFECTS];
+    std::copy(std::begin(m_damageMultipliers), std::end(m_damageMultipliers), std::begin(launchMultipliers));
+    std::copy(std::begin(target->heldBackMultipliers), std::end(target->heldBackMultipliers),
+        std::begin(m_damageMultipliers));
+    float unchanged[MAX_SPELL_EFFECTS];
+    std::fill(std::begin(unchanged), std::end(unchanged), 1.0f);
+    DoAllEffectOnLaunchTarget(*target, unchanged);
+    std::copy(std::begin(launchMultipliers), std::end(launchMultipliers), std::begin(m_damageMultipliers));
+
+    // as WriteSpellGoTargets(); the SMSG_SPELL_GO of the cast listed the target as hit
+    if (!target->effectMask)
+        target->missCondition = SPELL_MISS_IMMUNE2;
+
+    if (target->missCondition != SPELL_MISS_NONE)
+        m_caster->SendSpellMiss(effectUnit, m_spellInfo->Id, target->missCondition);
+
+    if (m_heldBackThreatPending)
+        if (Unit* threatCaster = m_originalCaster ? m_originalCaster : unitCaster)
+            AddSpellInitialThreat(effectUnit, threatCaster,
+                target->missCondition != SPELL_MISS_NONE ? 0.0f : m_heldBackThreat, m_spellInfo, IsFromPreDeathAura());
+
+    return true;
+}
+
+// TakePower() charged the full cost for an explicit target whose rolls were held back; a miss costs what it does
+void Spell::RefundHeldBackPower()
+{
+    Unit* unitCaster = m_caster->ToUnit();
+    if (!unitCaster)
+        return;
+
+    int32 const charged = m_powerCost;
+    if (Player* modOwner = unitCaster->GetSpellModOwner())
+        modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_SPELL_COST_REFUND_ON_FAIL, m_powerCost, this);
+
+    unitCaster->ModifyPower(Powers(m_spellInfo->PowerType), charged - irand(0, m_powerCost / 4));
 }
 
 /*
@@ -2803,6 +3090,15 @@ void Spell::_DoAllEffectOnTarget(TargetInfo* target)
 
     if (effectUnit->IsAlive() != target->alive)
         return;
+
+    // a target collected outside the task's area: everything about it is worked out now that it may be read
+    if (target->rollsHeldBack)
+    {
+        if (!ResolveHeldBackTarget(target, effectUnit))
+            return;
+
+        mask = target->effectMask;
+    }
 
     // Absorb delayed projectiles launched before Sanctuary (e.g. Vanish dodging a Frostbolt in flight)
     if (getState() == SPELL_STATE_DELAYED && !m_spellInfo->IsPositive() &&
@@ -4242,6 +4538,14 @@ void Spell::_cast(bool skipCheck)
 
     PrepareScriptHitHandlers();
 
+    // the combo points the launch reads, for the formulas of the targets processed after a colour pass
+    if (unitCaster)
+        if (Map* map = unitCaster->FindMap(); map && map->IsParallelPhase())
+        {
+            m_comboPointsAtCast = int8(unitCaster->GetComboPoints());
+            m_comboTargetAtCast = unitCaster->GetComboTargetGUID();
+        }
+
     HandleLaunchPhase();
 
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
@@ -5667,6 +5971,10 @@ void Spell::TakePower()
                 for (std::list<TargetInfo>::iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
                     if (ihit->targetGUID == targetGUID)
                     {
+                        // charged in full: the roll, made when the target is processed, refunds a miss
+                        if (ihit->rollsHeldBack && PowerType != POWER_RUNE)
+                            m_powerRefundHeldBack = true;
+
                         if (ihit->missCondition != SPELL_MISS_NONE && ihit->missCondition != SPELL_MISS_BLOCK && ihit->missCondition != SPELL_MISS_ABSORB && ihit->missCondition != SPELL_MISS_REFLECT)
                         {
                             hit = false;
@@ -5962,6 +6270,14 @@ void Spell::HandleThreatSpells()
 
     for (auto& ihit : m_UniqueTargetInfo)
     {
+        // a target whose rolls are held back gets its threat once they are made (ResolveHeldBackTarget)
+        if (ihit.rollsHeldBack)
+        {
+            m_heldBackThreatPending = true;
+            m_heldBackThreat = threat;
+            continue;
+        }
+
         float threatToAdd = threat;
         if (ihit.missCondition != SPELL_MISS_NONE)
             threatToAdd = 0.0f;
@@ -5970,28 +6286,12 @@ void Spell::HandleThreatSpells()
         if (!target)
             continue;
 
-        auto addThreat = [](Unit* victim, Unit* threatCaster, float amount, SpellInfo const* spellInfo, bool fromPreDeathAura)
-        {
-            // positive spells distribute threat among all units that are in combat with target, like healing
-            if (spellInfo->_IsPositiveSpell())
-                victim->GetThreatMgr().ForwardThreatForAssistingMe(threatCaster, amount, spellInfo);
-            // for negative spells threat gets distributed among affected targets
-            // ignoreModifiers=true because flat SpellThreatEntry threat should not have modifiers applied twice
-            else
-            {
-                if (!victim->CanHaveThreatList())
-                    return;
-                if (fromPreDeathAura && !victim->IsEngagedBy(threatCaster))
-                    return;
-                victim->GetThreatMgr().AddThreat(threatCaster, amount, spellInfo, true);
-            }
-        };
-
         // a target the caster's map task may not write now: add the threat in the phase's serial step
         Map* map = unitCaster->FindMap();
         if (map && !map->CanWriteNow(target))
         {
-            map->RunOnOwner(target, [addThreat, casterGuid = unitCaster->GetGUID(), threatToAdd, spellId = m_spellInfo->Id, fromPreDeathAura = IsFromPreDeathAura()](WorldObject* obj)
+            map->RunOnOwner(target, [casterGuid = unitCaster->GetGUID(), threatToAdd, spellId = m_spellInfo->Id,
+                fromPreDeathAura = IsFromPreDeathAura()](WorldObject* obj)
             {
                 Unit* victim = obj->ToUnit();
                 Unit* threatCaster = victim ? ObjectAccessor::GetUnit(*victim, casterGuid) : nullptr;
@@ -5999,12 +6299,12 @@ void Spell::HandleThreatSpells()
                 if (!threatCaster || !spellInfo)
                     return;
 
-                addThreat(victim, threatCaster, threatToAdd, spellInfo, fromPreDeathAura);
+                AddSpellInitialThreat(victim, threatCaster, threatToAdd, spellInfo, fromPreDeathAura);
             });
             continue;
         }
 
-        addThreat(target, unitCaster, threatToAdd, m_spellInfo, IsFromPreDeathAura());
+        AddSpellInitialThreat(target, unitCaster, threatToAdd, m_spellInfo, IsFromPreDeathAura());
     }
     LOG_DEBUG("spells.aura", "Spell {}, added an additional {} threat for {} {} target(s)", m_spellInfo->Id, threat, m_spellInfo->_IsPositiveSpell() ? "assisting" : "harming", uint32(m_UniqueTargetInfo.size()));
 }
@@ -8845,6 +9145,20 @@ void Spell::HandleLaunchPhase()
                 if (ammoTaken)
                     break;
             }
+        }
+
+        // launched once its rolls are made (ResolveHeldBackTarget), with the chain multipliers it has here; the
+        // next targets get theirs as if it was hit
+        if (target.rollsHeldBack)
+        {
+            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            {
+                target.heldBackMultipliers[i] = m_damageMultipliers[i];
+                if ((mask & (1 << i)) && (m_applyMultiplierMask & (1 << i)))
+                    m_damageMultipliers[i] *= multiplier[i];
+            }
+
+            continue;
         }
 
         if (m_originalCaster && target.missCondition != SPELL_MISS_EVADE &&

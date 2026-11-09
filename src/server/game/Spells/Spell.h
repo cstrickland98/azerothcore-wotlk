@@ -275,8 +275,13 @@ struct TargetInfo
     bool   alive:1;
     bool   crit:1;
     bool   scaleAura:1;
+    // Collected outside the area the caster's grid task may touch in a colour pass: its immunities, hit, crit and
+    // launch effects are worked out when it is processed (Spell::ResolveHeldBackTarget). Until then it counts as
+    // a hit (missCondition SPELL_MISS_NONE), and heldBackMultipliers keeps the chain damage multipliers it had.
+    bool   rollsHeldBack:1;
     int32  damage;
     int32  damageBeforeTakenMods;
+    float  heldBackMultipliers[MAX_SPELL_EFFECTS];
 };
 
 static const uint32 SPELL_INTERRUPT_NONPLAYER = 32747;
@@ -685,6 +690,19 @@ public:
     // need the combo points and the mods; RunPostponedFinish() runs them after the last one
     bool m_finishPhasePending = false;
     bool m_removeModsPending = false;
+    // Whether the caster was alive when it last deferred a target: one that dies before the replay does not hit
+    bool m_casterAliveWhenDeferred = true;
+    // The caster's combo points and their target when the spell was cast in a colour pass, read by the formulas
+    // while a deferred target is processed (-1: not taken, the replay reads the live ones)
+    int8 m_comboPointsAtCast = -1;
+    ObjectGuid m_comboTargetAtCast;
+    // Work held back with a target's rolls (TargetInfo::rollsHeldBack) and done once they are made: the explicit
+    // target's redirection (spell magnet, Intervene), the initial threat of HandleThreatSpells and the power a
+    // missed explicit target refunds (TakePower)
+    bool m_redirectHeldBack = false;
+    bool m_heldBackThreatPending = false;
+    float m_heldBackThreat = 0.0f;
+    bool m_powerRefundHeldBack = false;
     bool m_needComboPoints;
     uint8 m_applyMultiplierMask;
     float m_damageMultipliers[3];
@@ -755,7 +773,15 @@ public:
     void _DoAllEffectOnTarget(TargetInfo* target);      // DoAllEffectOnTarget once target->processed is set
     void DeferTargetToPhaseEnd(ObjectGuid targetGuid);
     void ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState);
+    void RefreshPointersForReplay();
+    bool CanReplayDeferredTarget(TargetInfo& target, Unit* effectUnit, uint32 deferredState);
+    void SkipDeferredTarget(TargetInfo& target);
     void RunPostponedFinish();
+    [[nodiscard]] bool IsOutsideTaskArea(WorldObject const* obj) const;
+    [[nodiscard]] Unit* GetExplicitTargetRedirect(Unit* target);
+    void RollHitResult(TargetInfo& targetInfo, Unit* target, bool atCollection);
+    bool ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit);
+    void RefundHeldBackPower();
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);

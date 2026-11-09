@@ -1045,14 +1045,43 @@ public:
     void AddExtraAttacks(uint32 count);
 
     // Combot points system
-    [[nodiscard]] uint8 GetComboPoints(Unit const* who = nullptr) const { return (who && GetComboTarget() != who) ? 0 : m_comboPoints; }
-    [[nodiscard]] uint8 GetComboPoints(ObjectGuid const& guid) const { return (!m_comboTargetGuid.IsEmpty() && m_comboTargetGuid == guid) ? m_comboPoints : 0; }
+    [[nodiscard]] uint8 GetComboPoints(Unit const* who = nullptr) const
+    {
+        if (m_replayComboPoints >= 0) [[unlikely]]
+            return (who && who->GetGUID() != m_replayComboTargetGuid) ? 0 : uint8(m_replayComboPoints);
+
+        return (who && GetComboTarget() != who) ? 0 : m_comboPoints;
+    }
+    [[nodiscard]] uint8 GetComboPoints(ObjectGuid const& guid) const
+    {
+        if (m_replayComboPoints >= 0) [[unlikely]]
+        {
+            bool const onTarget = !m_replayComboTargetGuid.IsEmpty() && m_replayComboTargetGuid == guid;
+            return onTarget ? uint8(m_replayComboPoints) : 0;
+        }
+
+        return (!m_comboTargetGuid.IsEmpty() && m_comboTargetGuid == guid) ? m_comboPoints : 0;
+    }
     [[nodiscard]] Unit* GetComboTarget() const { return m_comboTarget.load(std::memory_order_relaxed); }
     [[nodiscard]] ObjectGuid const GetComboTargetGUID() const { return m_comboTargetGuid; }
 
     void AddComboPoints(Unit* target, int8 count);
     void AddComboPoints(int8 count) { AddComboPoints(nullptr, count); }
     void ClearComboPoints();
+
+    // While a spell processes a target deferred to the end of a colour pass, GetComboPoints() returns the combo
+    // points (and their target) the spell had at cast, the ones its formulas read on one thread; changes to the
+    // real combo points meanwhile are kept. Only the serial step after the pass begins and ends it, never nested.
+    void BeginComboPointsReplay(int8 points, ObjectGuid target)
+    {
+        m_replayComboPoints = points;
+        m_replayComboTargetGuid = target;
+    }
+    void EndComboPointsReplay()
+    {
+        m_replayComboPoints = -1;
+        m_replayComboTargetGuid.Clear();
+    }
 
     // A holder's task adds and removes itself, which with intra-map threading may not be ours: the set is locked
     void AddComboPointHolder(Unit* unit) { std::lock_guard<Acore::SpinLock> guard(_comboPointHoldersLock); m_ComboPointHolders.insert(unit); }
@@ -2329,6 +2358,9 @@ private:
     int8 m_comboPoints;
     std::unordered_set<Unit*> m_ComboPointHolders;          // guarded by _comboPointHoldersLock
     mutable Acore::SpinLock _comboPointHoldersLock;
+    // BeginComboPointsReplay: the combo points formulas read while a deferred target is processed, -1 otherwise
+    int8 m_replayComboPoints = -1;
+    ObjectGuid m_replayComboTargetGuid;
 
     // Clears our combo points if they are still on the unit with this GUID (deferred ClearComboPointHolders)
     void ClearComboPointsOf(ObjectGuid targetGuid);
