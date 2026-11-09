@@ -69,6 +69,7 @@ namespace
 
     std::mutex ViolationLock;
     std::unordered_map<std::string, ViolationSite> ViolationSites;   // keyed by "<rule> <site>"
+    MapThreading::ViolationSink CurrentViolationSink;               // guarded by ViolationLock; empty outside tests
 
     thread_local MapThreading::Context CurrentContext;
 
@@ -94,6 +95,26 @@ namespace
         float const dx = std::max({ float(context.gridX) - gridUnitsX, 0.0f, gridUnitsX - float(context.gridX + 1) });
         float const dy = std::max({ float(context.gridY) - gridUnitsY, 0.0f, gridUnitsY - float(context.gridY + 1) });
         return dx * dx + dy * dy;
+    }
+
+    MapThreading::ViolationInfo MakeViolationInfo(MapThreading::Context const& context, char const* rule,
+        char const* site, uint32 mapId, MapThreading::ViolationMode mode, WorldObject const* obj)
+    {
+        MapThreading::ViolationInfo info;
+        info.rule = rule;
+        info.site = site;
+        info.mapId = mapId;
+        info.taskGridX = context.gridX;
+        info.taskGridY = context.gridY;
+        info.mode = mode;
+        if (obj)
+        {
+            Map::GetObjectGridCoord(obj, info.objectGridX, info.objectGridY);
+            info.distance = std::sqrt(SquaredGridUnitsFromTaskGrid(context, obj->GetPositionX(),
+                obj->GetPositionY())) * SIZE_OF_GRIDS;
+        }
+
+        return info;
     }
 
     // Colour pass of a grid, A to D, as Map::BuildGridTasks assigns them
@@ -165,57 +186,87 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
     if (!site)
         site = "?";
 
+    ViolationSink sink;
     bool log = mode == ViolationMode::Stop;
     {
         std::lock_guard<std::mutex> guard(ViolationLock);
         ViolationSite& entry = ViolationSites[Acore::StringFormat("{} {}", rule, site)];
         ++entry.sinceLastSummary[mapId];
-        if (entry.logged < VIOLATIONS_LOGGED_PER_SITE)
+        if (CurrentViolationSink)
+            sink = CurrentViolationSink;
+        else if (entry.logged < VIOLATIONS_LOGGED_PER_SITE)
         {
             ++entry.logged;
             log = true;
         }
     }
 
-    // A map in Degrade mode drops to one thread whether or not this hit is logged
-    if (mode == ViolationMode::Degrade && context.map)
-        context.map->RequestDegrade();
-
-    if (!log)
-        return;
-
-    int32 gridX = -1;
-    int32 gridY = -1;
-    float distance = 0.0f;
-    std::string object = "<null>";
-    if (obj)
+    if (!sink)
     {
-        Map::GetObjectGridCoord(obj, gridX, gridY);
-        distance = std::sqrt(SquaredGridUnitsFromTaskGrid(context, obj->GetPositionX(), obj->GetPositionY()))
-            * SIZE_OF_GRIDS;
-        object = Acore::StringFormat("'{}' ({})", obj->GetName(), obj->GetGUID().ToString());
+        // A map in Degrade mode drops to one thread whether or not this hit is logged
+        if (mode == ViolationMode::Degrade && context.map)
+            context.map->RequestDegrade();
+
+        if (!log)
+            return;
     }
+
+    ViolationInfo const info = MakeViolationInfo(context, rule, site, mapId, mode, obj);
+    if (sink)
+    {
+        sink(info);
+        return;
+    }
+
+    std::string const object = obj ? Acore::StringFormat("'{}' ({})", obj->GetName(), obj->GetGUID().ToString())
+        : std::string("<null>");
 
     std::string const message = Acore::StringFormat("{}: map {}, colour pass {}, grid task [{},{}], rev {}: {} "
         "changed {} in grid [{},{}], {:.1f} yd from the task's grid (reach {:.1f} yd).\n"
         "  This is a missing map-threading rule (a fork feature), not a script bug. See doc/MapThreading.md.\n"
         "  To keep the server up: MapUpdate.ThreadsPerMap.OnViolation = Degrade, or MapUpdate.ThreadsPerMap = 1.",
-        rule, mapId, ColourOf(context.gridX, context.gridY), context.gridX, context.gridY, GitRevision::GetHash(),
-        site, object, gridX, gridY, distance, SIZE_OF_GRIDS / 2.0f);
+        info.rule, info.mapId, ColourOf(info.taskGridX, info.taskGridY), info.taskGridX, info.taskGridY,
+        GitRevision::GetHash(), info.site, object, info.objectGridX, info.objectGridY, info.distance,
+        SIZE_OF_GRIDS / 2.0f);
 
-    switch (mode)
+    switch (info.mode)
     {
         case ViolationMode::Stop:
             ABORT("{}\n  Writer stack follows.", message);
             break;
         case ViolationMode::Degrade:
             LOG_ERROR("maps.threading", "{}\n  Map {} runs on one thread from its next update. Stack{}", message,
-                mapId, CaptureStackOffsets());
+                info.mapId, CaptureStackOffsets());
             break;
         default:
             LOG_WARN("maps.threading", "{}\n  Stack{}", message, CaptureStackOffsets());
             break;
     }
+}
+
+void MapThreading::SetViolationSink(ViolationSink sink)
+{
+    std::lock_guard<std::mutex> guard(ViolationLock);
+    CurrentViolationSink = std::move(sink);
+}
+
+MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint8 colour, int32 gridX, int32 gridY)
+    : _previous(CurrentContext)
+{
+    ASSERT(map);
+    ASSERT(gridX >= 0 && gridX < MAX_NUMBER_OF_GRIDS && gridY >= 0 && gridY < MAX_NUMBER_OF_GRIDS);
+    ASSERT(colour == ((gridX & 1) | ((gridY & 1) << 1)), "a grid task runs in its own grid's colour pass");
+
+    Context& context = CurrentContext;
+    context.map = map;
+    context.workerIndex = 0;
+    context.gridX = gridX;
+    context.gridY = gridY;
+}
+
+MapThreading::ScopedColourPass::~ScopedColourPass()
+{
+    CurrentContext = _previous;
 }
 
 std::string MapThreading::TakeViolationSummary(Map const* map)

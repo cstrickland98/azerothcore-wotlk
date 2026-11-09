@@ -19,6 +19,7 @@
 #define ACORE_MAP_THREADING_H
 
 #include "Define.h"
+#include <functional>
 #include <string>
 
 class Map;
@@ -49,6 +50,22 @@ namespace MapThreading
     // Rule IDs, named in every message so a hit can be looked up in doc/MapThreading.md
     constexpr char const* RULE_WRITE_NOT_OWNED = "MT-R01";   // a task changed an object it does not own
 
+    // One broken rule, as ReportViolation logs it or hands it to the sink
+    struct ViolationInfo
+    {
+        char const* rule = nullptr;             // RULE_* id
+        char const* site = nullptr;             // function that broke the rule, as given to ReportViolation
+        uint32 mapId = 0;                       // 0 also outside a parallel phase
+        int32 taskGridX = -1;                   // grid of the running task; -1 outside a task
+        int32 taskGridY = -1;
+        int32 objectGridX = -1;                 // grid of the object (Map::GetObjectGridCoord); -1 when unknown
+        int32 objectGridY = -1;
+        float distance = 0.0f;                  // yards from the edge of the task's grid to the object
+        ViolationMode mode = ViolationMode::Report;     // MapUpdate.ThreadsPerMap.OnViolation when it was reported
+    };
+
+    using ViolationSink = std::function<void(ViolationInfo const&)>;
+
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr
     bool IsWritable(WorldObject const* obj);
@@ -57,6 +74,28 @@ namespace MapThreading
     // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it
     void ReportViolation(char const* site, WorldObject const* obj);
     std::string TakeViolationSummary(Map const* map);                 // "site=count, ..." for this map since the last call, busiest first
+
+    // Test seam: while a sink is set, ReportViolation counts each hit for the summary and hands it to the sink
+    // instead of logging, degrading the map or stopping the server, whatever the mode. An empty function restores
+    // normal handling. The sink runs on the reporting thread; set it while no map runs colour passes.
+    void SetViolationSink(ViolationSink sink);
+
+    // Test seam: makes the current thread look like the grid task of (gridX, gridY) in a colour pass of map, for the
+    // checks above, and restores the previous context when it goes out of scope. It sets the thread's context only:
+    // map->IsParallelPhase() stays false, so Map::CanWriteNow, RunOnOwner and DeferToPhaseEnd behave as outside a
+    // phase. colour must be the grid's own, (gridX & 1) | ((gridY & 1) << 1); it is asserted, not stored.
+    class ScopedColourPass
+    {
+    public:
+        ScopedColourPass(Map* map, uint8 colour, int32 gridX, int32 gridY);
+        ~ScopedColourPass();
+
+        ScopedColourPass(ScopedColourPass const&) = delete;
+        ScopedColourPass& operator=(ScopedColourPass const&) = delete;
+
+    private:
+        Context _previous;
+    };
 }
 
 #ifdef ACORE_MAP_THREAD_CHECKS
