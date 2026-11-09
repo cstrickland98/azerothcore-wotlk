@@ -32,6 +32,7 @@
 #include "GroupMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "MapMgr.h"
 #include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -758,9 +759,25 @@ void Creature::Update(uint32 diff)
             {
                 if (m_groupLootTimer <= diff)
                 {
-                    Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                    if (group)
+                    // Ending the roll stores the item on the winner, who can be anywhere: in a colour pass of a
+                    // map updated by several threads that is another task's object, so the roll ends on the world
+                    // thread once every map has updated, a few milliseconds later
+                    if (GetMap()->IsParallelPhase())
+                    {
+                        sMapMgr->AtTickEnd([groupLowGuid = lootingGroupLowGUID, creatureGuid = GetGUID(),
+                            mapId = GetMapId(), instanceId = GetInstanceId()]()
+                        {
+                            Map* map = sMapMgr->FindMap(mapId, instanceId);
+                            Creature* creature = map ? map->GetCreature(creatureGuid) : nullptr;
+                            Group* group = sGroupMgr->GetGroupByGUID(groupLowGuid);
+                            // A corpse removed in the meantime took its loot, and with it the roll's items
+                            if (creature && group)
+                                group->EndRoll(&creature->loot);
+                        });
+                    }
+                    else if (Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID))
                         group->EndRoll(&loot);
+
                     m_groupLootTimer = 0;
                     lootingGroupLowGUID = 0;
                 }
