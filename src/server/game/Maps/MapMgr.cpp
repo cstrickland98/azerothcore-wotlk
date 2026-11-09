@@ -393,6 +393,21 @@ void MapMgr::AtTickEnd(std::function<void()> fn)
     _tickEndWork.push_back(std::move(fn));
 }
 
+void MapMgr::LogRunningGridTasks() const
+{
+    // Maps are added only under Lock by a running tick and never removed; the tick is stuck, so the container
+    // is not changing under this read
+    for (auto const& [mapId, map] : i_maps)
+    {
+        if (!map || !map->UpdatesInColourPasses())
+            continue;
+
+        std::string const running = map->DescribeRunningGridTasks();
+        if (!running.empty())
+            LOG_ERROR("maps.threading", "Map {} ({}) grid tasks still running:{}", mapId, map->GetMapName(), running);
+    }
+}
+
 void MapMgr::SetWorldThreadForTest()
 {
     _worldThreadId.store(std::this_thread::get_id(), std::memory_order_release);

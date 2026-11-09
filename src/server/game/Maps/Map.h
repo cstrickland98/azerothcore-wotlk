@@ -305,6 +305,9 @@ public:
     [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
     // emulate runs the colour passes, their queues and every check on one thread (MapUpdate.ThreadsPerMap.Emulate)
     void SetThreadsPerMap(uint32 threads, bool emulate = false);
+    // " worker N grid (x, y);" for each worker still inside a grid task, empty when none. Reads only atomics, so a
+    // freeze report may call it from another thread while the map is stuck.
+    [[nodiscard]] std::string DescribeRunningGridTasks() const;
     // Runs the colour passes on one thread from the next update on (MapUpdate.ThreadsPerMap.OnViolation = Degrade)
     void RequestDegrade() { _degradeRequested.store(true, std::memory_order_relaxed); }
     // Grid of obj as the ownership rule sees it: a player's from its position, others' from their current cell

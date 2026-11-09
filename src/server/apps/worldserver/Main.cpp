@@ -662,6 +662,9 @@ void FreezeDetector::Handler(std::weak_ptr<FreezeDetector> freezeDetectorRef, bo
                 if (msTimeDiff > freezeDetector->_maxCoreStuckTimeInMs)
                 {
                     LOG_ERROR("server.worldserver", "World Thread hangs for {} ms, forcing a crash!", msTimeDiff);
+                    // A grid task stuck on a map's own update thread is never reported by the pass's stall check,
+                    // which runs only once that thread's tasks are done
+                    sMapMgr->LogRunningGridTasks();
                     ABORT("World Thread hangs for {} ms, forcing a crash!", msTimeDiff);
                 }
             }

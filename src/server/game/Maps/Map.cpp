@@ -627,6 +627,22 @@ void Map::SetThreadsPerMap(uint32 threads, bool emulate)
     _mapCollisionData.SetWorkerCount(_threadsPerMap);
 }
 
+std::string Map::DescribeRunningGridTasks() const
+{
+    std::string running;
+    for (std::size_t worker = 0; worker < _scratch.size(); ++worker)
+    {
+        int32 const current = _scratch[worker].currentTask.load(std::memory_order_relaxed);
+        if (current < 0)
+            continue;
+
+        running += Acore::StringFormat(" worker {} grid ({}, {});", worker, current % MAX_NUMBER_OF_GRIDS,
+            current / MAX_NUMBER_OF_GRIDS);
+    }
+
+    return running;
+}
+
 bool Map::GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY)
 {
     if (!obj)
@@ -1159,17 +1175,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         // Names the grids still running when helpers outlast the threshold, before a freeze detector kills the process
         auto const reportStall = [this, colour]()
         {
-            std::string running;
-            for (std::size_t worker = 0; worker < _scratch.size(); ++worker)
-            {
-                int32 const current = _scratch[worker].currentTask.load(std::memory_order_relaxed);
-                if (current < 0)
-                    continue;
-
-                running += Acore::StringFormat(" worker {} grid ({}, {});", worker, current % MAX_NUMBER_OF_GRIDS,
-                    current / MAX_NUMBER_OF_GRIDS);
-            }
-
+            std::string const running = DescribeRunningGridTasks();
             LOG_ERROR("maps.threading", "Map {} colour {} pass still running after {} ms:{}", GetId(), colour,
                 SlowPassThreshold.count(), running.empty() ? std::string(" no task in progress") : running);
         };

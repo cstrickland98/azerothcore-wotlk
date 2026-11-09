@@ -164,6 +164,10 @@ public:
     // the queue runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
     void AtTickEnd(std::function<void()> fn);
 
+    // Logs the grid tasks still running on each continent. For the freeze detector, from its own thread while the
+    // world thread is stuck: takes no lock, reads only atomics of maps that live for the whole run.
+    void LogRunningGridTasks() const;
+
     // Test seams. SetWorldThreadForTest makes the calling thread the world thread. SetMapsUpdatingForTest(true)
     // marks a tick as running, so AtTickEnd queues; false ends it the way Update does: drains the queue on the
     // calling thread, then clears the mark.
