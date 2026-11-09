@@ -200,6 +200,7 @@ struct MapWorkerScratch
     std::vector<GridCoord> gridLoads;
     std::vector<DeferredOp> deferred;
     std::vector<Corpse*> corpsesToDelete;                   // DeleteCorpse during the phase
+    MapThreading::RetireList retired;                       // DeferDelete in this worker's grid tasks
 
     double heaviestTaskMs{0.0};
     uint32 heaviestTaskX{0};
@@ -313,11 +314,19 @@ public:
     // Grid of obj as the ownership rule sees it: a player's from its position, others' from their current cell
     static bool GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY);
     // Resolves a GUID on this map for a deferred op. Falls back to objects removed from the world during this
-    // tick's phases (still allocated until DelayedUpdate): those are out of world, check IsInWorld() before any
-    // write that assumes world membership.
+    // tick's phases, which stay findable until the end-of-tick world drain: those are out of world, check
+    // IsInWorld() before any write that assumes world membership.
     WorldObject* FindObjectForDeferredOp(ObjectGuid guid);
     // Called by the RemoveFromWorld overrides next to the objects store removal; no-op outside a parallel phase
     void NoteRemovedFromWorldDuringPhase(WorldObject* obj);
+    // Ends FindObjectForDeferredOp's view of the objects removed this tick. MapMgr::Update calls it in the world
+    // drain, after every deferred body of the tick has run and before the drain frees anything.
+    void ClearRemovedThisTick() { _removedThisTick.clear(); }
+    // Queues an object on this map's retire list (MapThreading::DeferDelete); any thread
+    void RetireObject(MapThreading::RetiredObject const& retired);
+    // Unlinks, then frees, the objects queued on this map's retire list. Map::Update runs it first, so objects
+    // queued during a tick are freed in the next one, after every thread of the previous tick has moved on.
+    void FreeRetiredObjects();
     // Drops unit from the delayed visibility set carried across ticks (MapUpdate.ThreadsPerMap > 1)
     void ForgetDelayedVisibility(Unit* unit);
 
@@ -884,7 +893,8 @@ private:
     bool _degraded{false};                                  // read and written by the map's update thread only
     uint32 _shuffleSeed{0};                                 // MapUpdate.ThreadsPerMap.ShuffleSeed; 0 keeps the order
     uint32 _shuffledTicks{0};
-    std::vector<uint32> _mergeOrder;                        // order in which FinishPhase merges the workers' scratch
+    // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel and FinishPhase
+    std::vector<uint32> _mergeOrder;                       // order in which FinishPhase merges the workers' scratch
     std::atomic<bool> _parallelPhase{false};
     std::unique_ptr<MapWorkerPool> _workerPool;
     std::vector<MapWorkerScratch> _scratch;
@@ -897,6 +907,8 @@ private:
     std::vector<Unit*> _serialDelayedVisibility;
     std::vector<WorldObject*> _updatableRemovals;
     std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick;   // see FindObjectForDeferredOp
+    std::mutex _retiredLock;
+    MapThreading::RetireList _retired;                      // guarded by _retiredLock; see FreeRetiredObjects
     MapThreadingStats _threadingStats;
     uint32 _threadingStatsTimer{0};
 

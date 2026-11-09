@@ -164,13 +164,22 @@ public:
     // the queue runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
     void AtTickEnd(std::function<void()> fn);
 
+    // Queues objects for the world drain (MapThreading::DeferDelete), which Update frees on the world thread at the
+    // end of the tick, after the maps' remove lists; any thread
+    void RetireToWorldDrain(MapThreading::RetiredObject const& retired);
+    void RetireToWorldDrain(MapThreading::RetireList& retired);
+
+    // Frees every map's retire list, then the world drain, on the calling thread. For shutdown, where no map update
+    // runs any more: after KickAll and after UnloadAll.
+    void DrainDeferredFrees();
+
     // Logs the grid tasks still running on each continent. For the freeze detector, from its own thread while the
     // world thread is stuck: takes no lock, reads only atomics of maps that live for the whole run.
     void LogRunningGridTasks() const;
 
     // Test seams. SetWorldThreadForTest makes the calling thread the world thread. SetMapsUpdatingForTest(true)
-    // marks a tick as running, so AtTickEnd queues; false ends it the way Update does: drains the queue on the
-    // calling thread, then clears the mark.
+    // marks a tick as running, so AtTickEnd queues and DeferDelete defers; false ends it the way Update does: drains
+    // the tick-end queue and then the world drain on the calling thread, then clears the mark.
     void SetWorldThreadForTest();
     void SetMapsUpdatingForTest(bool updating);
 
@@ -200,6 +209,8 @@ private:
     MapUpdater m_updater;
 
     void RunTickEndWork();
+    // Unlinks the world drain's objects, ends the maps' removed-this-tick indexes, then frees the objects
+    void RunWorldDrain();
 
     // Thread that runs Update: recorded by Initialize, which runs on it, and checked again by every Update
     std::atomic<std::thread::id> _worldThreadId;
@@ -207,7 +218,15 @@ private:
     // thread only
     std::atomic<bool> _mapsUpdating;
     std::mutex _tickEndLock;
+    // mt-check: allow MT010 every access holds _tickEndLock
     std::vector<std::function<void()>> _tickEndWork;
+
+    // Set once a continent updates in colour passes. From then on Update holds a running map update for the whole
+    // tick (MapThreading::BeginMapUpdate), so DeferDelete defers; until then every free stays inline.
+    std::atomic<bool> _colourPassMaps;
+    bool _testMapUpdate;                        // SetMapsUpdatingForTest holds a running map update
+    std::mutex _worldDrainLock;
+    MapThreading::RetireList _worldDrain;       // guarded by _worldDrainLock
 };
 
 template<typename Worker>

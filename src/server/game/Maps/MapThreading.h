@@ -19,11 +19,24 @@
 #define ACORE_MAP_THREADING_H
 
 #include "Define.h"
+#include <cstddef>
 #include <functional>
 #include <string>
+#include <type_traits>
+#include <vector>
 
+class Group;
+class Guild;
+class InstanceSave;
 class Map;
+class Player;
 class WorldObject;
+class WorldSession;
+
+// The DrainReleased backstop (see ~WorldObject): compiled into debug and map-thread-check builds only
+#if defined(ACORE_DEBUG) || defined(ACORE_MAP_THREAD_CHECKS)
+#define ACORE_DRAIN_BACKSTOP
+#endif
 
 // Thread ownership for maps updated by several threads (MapUpdate.ThreadsPerMap > 1).
 // A continent tick runs four parallel phases; in each, every task owns one grid of one
@@ -96,6 +109,113 @@ namespace MapThreading
     private:
         Context _previous;
     };
+
+    // Freeing objects that another thread may still reach.
+    //
+    // While a map update runs, DeferDelete does not free at once: it queues the object and frees it after every
+    // thread that could hold its pointer has moved on. Cross-map objects (RetiresToWorldDrain) go to the world drain,
+    // which MapMgr::Update frees on the world thread at the end of the tick, after the maps' remove lists. Every other
+    // object goes to a map's retire list: the map of the running grid task, or outside a task the object's own map,
+    // freed at the start of that map's next update. An object with neither goes to the world drain.
+    //
+    // Both lists free in two steps: first every queued object's Unlink() (for types that have one) while all queued
+    // memory is alive, then every destructor. A destructor runs in the second step and must not call DeferDelete.
+
+    // One object queued by DeferDelete: its address, and how to unlink and free it as its real type
+    struct RetiredObject
+    {
+        void* object = nullptr;
+        void (*unlinkObject)(void*) = nullptr;   // nullptr when the type has no Unlink()
+        void (*freeObject)(void*) = nullptr;
+    };
+
+    // Objects queued by DeferDelete and freed together. Not thread-safe: whoever owns a list guards it.
+    class RetireList
+    {
+    public:
+        void Add(RetiredObject const& retired) { _objects.push_back(retired); }
+        // Moves every object of other to the end of this list
+        void Append(RetireList& other);
+        void Swap(RetireList& other) { _objects.swap(other._objects); }
+        [[nodiscard]] bool IsEmpty() const { return _objects.empty(); }
+        [[nodiscard]] std::size_t Size() const { return _objects.size(); }
+
+        // Step 1: runs every queued object's Unlink(), in queue order
+        void UnlinkAll();
+        // Step 2: runs every queued object's destructor, in queue order, and empties the list
+        void FreeAll();
+        // Both steps
+        void Drain()
+        {
+            UnlinkAll();
+            FreeAll();
+        }
+
+    private:
+        std::vector<RetiredObject> _objects;
+    };
+
+    // Whether a map update is running on any thread. MapMgr::Update holds one for its whole tick, up to and including
+    // the world drain, while any map updates in colour passes; with one thread per map it holds none and DeferDelete
+    // frees inline. Readable from any thread.
+    void BeginMapUpdate();
+    void EndMapUpdate();
+    bool IsMapUpdateRunning();
+
+    // Whether the calling thread is running the free step of a retire list or of the world drain
+    bool InDrainFreeStep();
+
+    // Frees list now when no map update runs (or when called from a free step), otherwise hands it to the world drain.
+    // For a map destroyed with objects still on its retire list.
+    void ReleaseRetired(RetireList& list);
+
+    // Cross-map types: reachable from several maps, freed by the world drain. Specialize for a type that must be.
+    template<class T>
+    struct RetiresToWorldDrain : std::bool_constant<std::is_base_of_v<Player, T> || std::is_base_of_v<WorldSession, T>
+        || std::is_base_of_v<Group, T> || std::is_base_of_v<Guild, T> || std::is_base_of_v<InstanceSave, T>
+        || std::is_base_of_v<Map, T>> { };
+
+    namespace Detail
+    {
+        template<class T>
+        concept HasUnlink = requires(T& object) { object.Unlink(); };
+
+        // DeferDelete's untyped part: frees inline or queues retired on the right list
+        void Retire(RetiredObject const& retired, Map* ownMap, bool toWorldDrain);
+    }
+
+    // Replaces delete for objects another thread can reach. Frees inline when no map update is running, exactly where
+    // delete ran. ownMap is the retire list to use outside a grid task; it defaults to the map a WorldObject is still
+    // on, so pass it after Map::RemoveFromMap has reset the object's map.
+    template<class T>
+    void DeferDelete(T* obj, Map* ownMap = nullptr)
+    {
+        if (!obj)
+            return;
+
+        RetiredObject retired;
+        retired.object = obj;
+
+        if constexpr (Detail::HasUnlink<T>)
+            retired.unlinkObject = [](void* object) { static_cast<T*>(object)->Unlink(); };
+
+        retired.freeObject = [](void* object)
+        {
+            T* const typed = static_cast<T*>(object);
+            if constexpr (std::is_base_of_v<WorldObject, T>)
+                typed->MarkDrainReleased();
+
+            delete typed;
+        };
+
+        if constexpr (std::is_base_of_v<WorldObject, T>)
+        {
+            if (!ownMap)
+                ownMap = obj->FindMap();
+        }
+
+        Detail::Retire(retired, ownMap, RetiresToWorldDrain<T>::value);
+    }
 }
 
 #ifdef ACORE_MAP_THREAD_CHECKS

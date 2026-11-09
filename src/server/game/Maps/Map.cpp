@@ -63,6 +63,10 @@ Map::~Map()
 {
     // UnloadAll must be called before deleting the map
 
+    // Objects still waiting for this map's next update: freed now when no map update runs, otherwise by the world
+    // drain at the end of this tick. No thread queues on a map that is being destroyed.
+    MapThreading::ReleaseRetired(_retired);
+
     _workerPool.reset();
 
     // Kill all scheduled events without executing them, since the map and its objects are being destroyed.
@@ -194,6 +198,8 @@ void Map::DeleteFromWorld(T* obj)
 template<>
 void Map::DeleteFromWorld(Player* player)
 {
+    // A player removed from the world in a colour pass stays findable until the end of the tick; not once freed
+    ForgetRemovedThisTick(player);
     ObjectAccessor::RemoveObject(player);
 
     RemoveUpdateObject(player); //TODO: I do not know why we need this, it should be removed in ~Object anyway
@@ -467,6 +473,9 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
+    // Before anything else touches objects: the previous tick ended on every thread, so none still holds them
+    FreeRetiredObjects();
+
     if (_colourPasses)
     {
         UpdateParallel(t_diff, s_diff);
@@ -769,6 +778,33 @@ void Map::NoteRemovedFromWorldDuringPhase(WorldObject* obj)
         scratch->removedThisTick.emplace_back(obj->GetGUID(), obj);
 }
 
+void Map::RetireObject(MapThreading::RetiredObject const& retired)
+{
+    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    {
+        scratch->retired.Add(retired);
+        return;
+    }
+
+    std::lock_guard<std::mutex> guard(_retiredLock);
+    _retired.Add(retired);
+}
+
+void Map::FreeRetiredObjects()
+{
+    MapThreading::RetireList retired;
+    {
+        std::lock_guard<std::mutex> guard(_retiredLock);
+        if (_retired.IsEmpty())
+            return;
+
+        retired.Swap(_retired);
+    }
+
+    // Objects queued while these are unlinked or freed wait for this map's next update
+    retired.Drain();
+}
+
 void Map::ForgetRemovedThisTick(WorldObject* obj)
 {
     if (MapWorkerScratch* scratch = GetPhaseScratch())
@@ -1037,6 +1073,13 @@ void Map::FinishPhase()
         AppendTo(gridLoads, scratch.gridLoads);
         std::move(scratch.deferred.begin(), scratch.deferred.end(), std::back_inserter(deferred));
         AppendTo(corpsesToDelete, scratch.corpsesToDelete);
+
+        if (!scratch.retired.IsEmpty())
+        {
+            // Another map's thread may queue on this map's list at the same time
+            std::lock_guard<std::mutex> guard(_retiredLock);
+            _retired.Append(scratch.retired);
+        }
 
         if (scratch.heaviestTaskMs > _threadingStats.heaviestTaskMs)
         {
@@ -1317,8 +1360,8 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
             METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
     }
 
-    // Objects removed from the world during the phases are freed from DelayedUpdate on
-    _removedThisTick.clear();
+    // _removedThisTick stays filled until MapMgr::Update's world drain, so the tick-end work and the remove lists
+    // still find the objects removed during the phases
 
     _threadingStats.serialMs += std::chrono::duration<double, std::milli>(Clock::now() - serialStart).count();
     ++_threadingStats.ticks;

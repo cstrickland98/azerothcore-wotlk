@@ -325,6 +325,7 @@ int main(int argc, char** argv)
 
         sOutdoorPvPMgr->Die();                     // unload it before MapMgr
         sMapMgr->UnloadAll();                      // unload all grids (including locked in memory)
+        sMapMgr->DrainDeferredFrees();             // objects the unload deferred; no map update runs any more
 
         sScriptMgr->OnAfterUnloadAllMaps();
     });
@@ -372,6 +373,7 @@ int main(int argc, char** argv)
     {
         sWorldSessionMgr->KickAll();         // save and kick all players
         sWorldSessionMgr->UpdateSessions(1); // real players unload required UpdateSessions call
+        sMapMgr->DrainDeferredFrees();       // objects the last tick deferred, before the maps unload
 
         sWorldSocketMgr.StopNetwork();
 

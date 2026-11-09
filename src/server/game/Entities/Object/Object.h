@@ -492,6 +492,14 @@ public:
     void AddToWorld() override;
     void RemoveFromWorld() override;
 
+    // Called by MapThreading::DeferDelete right before it deletes the object; see ~WorldObject
+    void MarkDrainReleased()
+    {
+#ifdef ACORE_DRAIN_BACKSTOP
+        _drainReleased = true;
+#endif
+    }
+
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint(WorldObject const* searcher, float& x, float& y, float& z, float searcher_size, float distance2d, float absAngle, float controlZ = 0, Position const* startPos = nullptr) const;
@@ -845,6 +853,11 @@ private:
     GuidUnorderedSet _allowedLooters;
 
     ObjectVisibilityContainer _objectVisibilityContainer;
+
+#ifdef ACORE_DRAIN_BACKSTOP
+    bool _enteredWorld = false;                         // ever added to the world, so other threads may hold it
+    bool _drainReleased = false;                        // freed through MapThreading::DeferDelete
+#endif
 };
 
 namespace Acore

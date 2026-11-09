@@ -21,10 +21,12 @@
 #include "GitRevision.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapMgr.h"
 #include "Object.h"
 #include "StringFormat.h"
 #include "World.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
@@ -68,10 +70,15 @@ namespace
     }
 
     std::mutex ViolationLock;
+    // mt-check: allow MT020 every access holds ViolationLock
     std::unordered_map<std::string, ViolationSite> ViolationSites;   // keyed by "<rule> <site>"
-    MapThreading::ViolationSink CurrentViolationSink;               // guarded by ViolationLock; empty outside tests
+    // mt-check: allow MT020 every access holds ViolationLock
+    MapThreading::ViolationSink CurrentViolationSink;               // empty outside tests
 
     thread_local MapThreading::Context CurrentContext;
+
+    std::atomic<uint32> MapUpdatesRunning{0};       // see MapThreading::IsMapUpdateRunning
+    thread_local bool InFreeStep = false;           // see MapThreading::InDrainFreeStep
 
     MapThreading::ViolationMode GetViolationMode()
     {
@@ -302,4 +309,106 @@ std::string MapThreading::TakeViolationSummary(Map const* map)
     }
 
     return summary;
+}
+
+void MapThreading::RetireList::Append(RetireList& other)
+{
+    if (_objects.empty())
+    {
+        _objects.swap(other._objects);
+        return;
+    }
+
+    _objects.insert(_objects.end(), other._objects.begin(), other._objects.end());
+    other._objects.clear();
+}
+
+void MapThreading::RetireList::UnlinkAll()
+{
+    // By index: the entries are copied out, so the list itself is never read across an Unlink() call
+    for (std::size_t i = 0; i < _objects.size(); ++i)
+    {
+        RetiredObject const retired = _objects[i];
+        if (retired.unlinkObject)
+            retired.unlinkObject(retired.object);
+    }
+}
+
+void MapThreading::RetireList::FreeAll()
+{
+    bool const wasInFreeStep = InFreeStep;
+    InFreeStep = true;
+
+    for (std::size_t i = 0; i < _objects.size(); ++i)
+    {
+        RetiredObject const retired = _objects[i];
+        retired.freeObject(retired.object);
+    }
+
+    _objects.clear();
+    InFreeStep = wasInFreeStep;
+}
+
+void MapThreading::BeginMapUpdate()
+{
+    MapUpdatesRunning.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void MapThreading::EndMapUpdate()
+{
+    [[maybe_unused]] uint32 const previous = MapUpdatesRunning.fetch_sub(1, std::memory_order_acq_rel);
+    ASSERT(previous > 0, "EndMapUpdate without a matching BeginMapUpdate");
+}
+
+bool MapThreading::IsMapUpdateRunning()
+{
+    return MapUpdatesRunning.load(std::memory_order_acquire) != 0;
+}
+
+bool MapThreading::InDrainFreeStep()
+{
+    return InFreeStep;
+}
+
+void MapThreading::ReleaseRetired(RetireList& list)
+{
+    if (list.IsEmpty())
+        return;
+
+    if (!IsMapUpdateRunning() || InFreeStep)
+    {
+        list.Drain();
+        return;
+    }
+
+    sMapMgr->RetireToWorldDrain(list);
+}
+
+void MapThreading::Detail::Retire(RetiredObject const& retired, Map* ownMap, bool toWorldDrain)
+{
+    ASSERT(!InFreeStep, "DeferDelete called by a destructor that a drain's free step runs. A destructor frees only "
+        "its own memory and private sub-objects; free other objects in the type's Unlink(), which runs first. "
+        "See doc/MapThreading.md.");
+
+    if (!IsMapUpdateRunning())
+    {
+        if (retired.unlinkObject)
+            retired.unlinkObject(retired.object);
+
+        retired.freeObject(retired.object);
+        return;
+    }
+
+    if (!toWorldDrain)
+    {
+        // Inside a grid task the task's map frees it: no other task of the pass reaches the task's objects
+        Map* const map = CurrentContext.map ? CurrentContext.map : ownMap;
+        if (map)
+        {
+            map->RetireObject(retired);
+            return;
+        }
+    }
+
+    sMapMgr->RetireToWorldDrain(retired);
 }

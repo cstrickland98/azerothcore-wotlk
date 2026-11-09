@@ -89,7 +89,8 @@ namespace
     }
 }
 
-MapMgr::MapMgr() : _worldThreadId(std::thread::id()), _mapsUpdating(false)
+MapMgr::MapMgr() : _worldThreadId(std::thread::id()), _mapsUpdating(false), _colourPassMaps(false),
+    _testMapUpdate(false)
 {
     i_timer[3].SetInterval(sWorld->getIntConfig(CONFIG_INTERVAL_MAPUPDATE));
     mapUpdateStep = 0;
@@ -143,7 +144,11 @@ Map* MapMgr::CreateBaseMap(uint32 id)
             {
                 map = new Map(id, 0, REGULAR_DIFFICULTY);
                 if (entry->IsWorldMap())
+                {
                     SetThreadsPerMapFor(map, id, entry->name[0]);
+                    if (map->UpdatesInColourPasses())
+                        _colourPassMaps.store(true, std::memory_order_relaxed);
+                }
             }
 
             i_maps[id] = map;
@@ -317,6 +322,13 @@ void MapMgr::Update(uint32 diff)
     for (uint8 i = 0; i < 4; ++i)
         i_timer[i].Update(diff);
 
+    // From before the LFG and map updates are scheduled until after the world drain, so every free of the tick is
+    // deferred to a point no thread of the tick can reach. Read once: a continent created during the tick changes
+    // nothing until the next one.
+    bool const deferFrees = _colourPassMaps.load(std::memory_order_relaxed);
+    if (deferFrees)
+        MapThreading::BeginMapUpdate();
+
     // From before the LFG update is scheduled, so LFG work that calls AtTickEnd queues instead of running on its
     // worker thread
     _mapsUpdating.store(true, std::memory_order_release);
@@ -363,6 +375,12 @@ void MapMgr::Update(uint32 diff)
         i_timer[mapUpdateStep].SetCurrent(0);
         ++mapUpdateStep;
     }
+
+    // After the remove lists: cross-map objects freed this tick
+    RunWorldDrain();
+
+    if (deferFrees)
+        MapThreading::EndMapUpdate();
 
     if (mapUpdateStep == 3 && i_timer[3].Passed())
     {
@@ -417,12 +435,70 @@ void MapMgr::SetMapsUpdatingForTest(bool updating)
 {
     if (updating)
     {
+        if (!_testMapUpdate)
+        {
+            MapThreading::BeginMapUpdate();
+            _testMapUpdate = true;
+        }
+
         _mapsUpdating.store(true, std::memory_order_release);
         return;
     }
 
     RunTickEndWork();
     _mapsUpdating.store(false, std::memory_order_release);
+    RunWorldDrain();
+
+    if (_testMapUpdate)
+    {
+        MapThreading::EndMapUpdate();
+        _testMapUpdate = false;
+    }
+}
+
+void MapMgr::RetireToWorldDrain(MapThreading::RetiredObject const& retired)
+{
+    std::lock_guard<std::mutex> guard(_worldDrainLock);
+    _worldDrain.Add(retired);
+}
+
+void MapMgr::RetireToWorldDrain(MapThreading::RetireList& retired)
+{
+    std::lock_guard<std::mutex> guard(_worldDrainLock);
+    _worldDrain.Append(retired);
+}
+
+void MapMgr::RunWorldDrain()
+{
+    MapThreading::RetireList drain;
+    {
+        std::lock_guard<std::mutex> guard(_worldDrainLock);
+        drain.Swap(_worldDrain);
+    }
+
+    drain.UnlinkAll();
+
+    // Every deferred body of the tick has run: objects removed from the world during it are no longer looked up.
+    // Only continents fill the index, and they are base maps.
+    for (auto const& [mapId, map] : i_maps)
+        map->ClearRemovedThisTick();
+
+    // Objects queued while these are unlinked or freed wait for the next tick's drain
+    drain.FreeAll();
+}
+
+void MapMgr::DrainDeferredFrees()
+{
+    for (auto const& [mapId, map] : i_maps)
+    {
+        if (MapInstanced* mapInstanced = map->ToMapInstanced())
+            for (auto const& [instanceId, instance] : mapInstanced->GetInstancedMaps())
+                instance->FreeRetiredObjects();
+
+        map->FreeRetiredObjects();
+    }
+
+    RunWorldDrain();
 }
 
 void MapMgr::RunTickEndWork()

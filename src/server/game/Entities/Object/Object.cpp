@@ -104,6 +104,20 @@ Object::Object() : m_PackGUID(sizeof(uint64) + 1)
 
 WorldObject::~WorldObject()
 {
+#ifdef ACORE_DRAIN_BACKSTOP
+    // An object that was in the world may still be held by another thread of a running map update: it must be freed
+    // through MapThreading::DeferDelete. Never in a run with one thread per map, where no map update counts as
+    // running. Logged rather than asserted while delete sites are being moved to DeferDelete.
+    if (_enteredWorld && !_drainReleased && MapThreading::IsMapUpdateRunning())
+    {
+        static std::atomic<uint32> logged{0};
+        if (logged.fetch_add(1, std::memory_order_relaxed) < 100)
+            LOG_ERROR("maps.threading", "{} ({}) freed with delete during a map update: another thread may still "
+                "hold it. Free it with MapThreading::DeferDelete. See doc/MapThreading.md.", GetGUID().ToString(),
+                m_name);
+    }
+#endif
+
     sScriptMgr->OnWorldObjectDestroy(this);
 }
 
@@ -1255,6 +1269,9 @@ void WorldObject::ProcessPositionDataChanged(PositionFullTerrainStatus const& da
 void WorldObject::AddToWorld()
 {
     Object::AddToWorld();
+#ifdef ACORE_DRAIN_BACKSTOP
+    _enteredWorld = true;
+#endif
     GetObjectVisibilityContainer().Reopen();
     GetMap()->GetZoneAndAreaId(GetPhaseMask(), _zoneId, _areaId, GetPositionX(), GetPositionY(), GetPositionZ());
     GetMap()->AddObjectToPendingUpdateList(this);
