@@ -12,11 +12,11 @@ come from the map threading v2 design (section 8.1). Two tiers:
 
 Rules (Q = quick tier, F = full tier):
 
-  MT001 Q F  'delete' of a game-object type (origin 4.1: WorldObject family, Item, Aura,
+  MT001 Q F  'delete' of a game-object type (WorldObject family, Item, Aura,
              Spell, Group, ...) outside DeferDelete.
   MT002 Q    A destructor of a game-object type reaches another game object (a call or a
              write through a pointer to another game object, an accessor such as GetOwner(),
-             or an ObjectAccessor lookup). That work belongs in the unlink step (origin 4.4).
+             or an ObjectAccessor lookup). That work belongs in the unlink step.
   MT010 Q    A container or raw game-object pointer member in a game-object class, Map,
              Group, Guild, CreatureGroup, a singleton or a module manager, unless it is
              Synchronized<T> or owner-only (ACORE_ASSERT_OWNED in a function using it).
@@ -108,7 +108,7 @@ MAP_CLASSES = MAP_TYPES | {'MapMgr'}
 MT002_REACH_TYPES = WORLD_OBJECT_TYPES | MAP_TYPES | {
     'Group', 'Guild', 'Battleground', 'InstanceSave', 'Vehicle', 'WorldSession',
 }
-# Items in a player's slots and bags are the owner's private sub-objects (plan, open question on U19).
+# Items in a player's slots and bags are the owner's private sub-objects, freed with their owner.
 ITEM_OWNERS = {'Player', 'Bag'}
 # Accessors (called on 'this') that return another game object.
 MT002_ACCESSORS = {
@@ -160,7 +160,7 @@ OWN_BOT_ARGS = {'bot', 'this', 'GetBot()', 'botAI->GetBot()', 'ai->GetBot()', 't
 
 HINTS = {
     'MT001': 'free game objects through deferred deletion (DeferDelete) instead of delete',
-    'MT002': 'move work on other objects into the unlink step (origin 4.4); destructors touch only '
+    'MT002': 'move work on other objects into the unlink step; destructors touch only '
              'their own memory and private sub-objects',
     'MT010': 'make the member Acore::Synchronized<T>, or owner-only with ACORE_ASSERT_OWNED(this) in '
              'its mutators',
@@ -1716,7 +1716,7 @@ class FullChecker:
         if not operands:
             return
         operand = operands[0]
-        # members freed by their owner's destructor are private sub-objects (origin 4.1)
+        # members freed by their owner's destructor are private sub-objects
         if func is not None and func.kind == self.K.DESTRUCTOR and self.is_member_ref(operand):
             return
         cls = self.pointee_class(operand.type, DELETE_TYPES)

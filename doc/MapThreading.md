@@ -413,7 +413,7 @@ What to do:
 | `MT_CHECK_SERIAL_CROSS_MAP_WRITE`, `MT_PAIR_LOCKED_WRITE_SCOPE` | `ACORE_CHECK_SERIAL_CROSS_MAP_WRITE`, `ACORE_PAIR_LOCKED_WRITE_SCOPE` |
 | `Map::DeferToPhaseEnd(fn)` | `Map::AtPassEnd(fn)` (`DeferToPhaseEnd` is removed) |
 | `if (CanWriteNow(obj)) { ... } else RunOnOwner(obj, ...)` | one `RunOnOwner(obj, fn)` call |
-| `RunOnCaster` (aura effects) | `RunOnOwner` |
+| `RunOnCaster` (aura effects) | kept: a file-local adapter over `Map::RunOnOwner` (null caster, `Unit` cast) |
 | namespace `MapThreading` | namespace `Acore::MapThreading` |
 | serial step after a phase | end of pass |
 | conf.dist "four phases" | four colour passes |

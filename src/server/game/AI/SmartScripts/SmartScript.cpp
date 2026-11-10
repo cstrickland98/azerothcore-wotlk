@@ -121,6 +121,15 @@ namespace
         }
     }
 
+    // SetTargetScript9 run where target is owned (RunOnTarget), with a copy of e
+    void RunScript9OnTarget(WorldObject* target, SmartScriptHolder const& e, uint32 id, WorldObject* invoker)
+    {
+        RunOnTarget(target, invoker, [holder = e, id](WorldObject* obj, WorldObject* ownedInvoker) mutable
+        {
+            SetTargetScript9(obj, holder, id, ownedInvoker);
+        });
+    }
+
     // Stores a copy of targets as list id of a target running SmartAI or SmartGameObjectAI
     void StoreTargetListOn(WorldObject* target, ObjectVector const& targets, uint32 id)
     {
@@ -2345,11 +2354,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!target->ToCreature() && !target->ToGameObject())
                     continue;
 
-                RunOnTarget(target, GetLastInvoker(), [holder = e, id = e.action.timedActionList.id](
-                    WorldObject* obj, WorldObject* invoker) mutable
-                {
-                    SetTargetScript9(obj, holder, id, invoker);
-                });
+                RunScript9OnTarget(target, e, e.action.timedActionList.id, GetLastInvoker());
             }
             break;
         }
@@ -2441,10 +2446,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!target->ToCreature() && !target->ToGameObject())
                     continue;
 
-                RunOnTarget(target, GetLastInvoker(), [holder = e, id](WorldObject* obj, WorldObject* invoker) mutable
-                {
-                    SetTargetScript9(obj, holder, id, invoker);
-                });
+                RunScript9OnTarget(target, e, id, GetLastInvoker());
             }
             break;
         }
@@ -2462,10 +2464,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!target->ToCreature() && !target->ToGameObject())
                     continue;
 
-                RunOnTarget(target, GetLastInvoker(), [holder = e, id](WorldObject* obj, WorldObject* invoker) mutable
-                {
-                    SetTargetScript9(obj, holder, id, invoker);
-                });
+                RunScript9OnTarget(target, e, id, GetLastInvoker());
             }
             break;
         }

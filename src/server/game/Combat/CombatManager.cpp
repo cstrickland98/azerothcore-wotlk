@@ -182,10 +182,9 @@ void CombatManager::Update(uint32 tdiff)
             if (parallelPhase && !Acore::MapThreading::CanChange(ref->second))
             {
                 // queued unconditionally: RunOnOwner on the (writable) owner would run it inline
-                map->AtPassEnd([map, ownerGuid = _owner->GetGUID(), otherGuid = it->first]()
+                map->RunOnOwnerAtPassEnd(_owner, [otherGuid = it->first](WorldObject* target)
                 {
-                    WorldObject* target = map->FindObjectForDeferredOp(ownerGuid);
-                    Unit* unit = target ? target->ToUnit() : nullptr;
+                    Unit* unit = target->ToUnit();
                     if (!unit)
                         return;
 
@@ -232,11 +231,10 @@ bool CombatManager::DeferCombatEnd(std::function<void(Unit*)> fn) const
 
     // Always queued, never run inline: running fn now would only call back into here. The serial step runs outside
     // the pass, so fn goes straight through there; EndCombat does not need the owner to be in the world.
-    map->AtPassEnd([map, ownerGuid = _owner->GetGUID(), fn = std::move(fn)]()
+    map->RunOnOwnerAtPassEnd(_owner, [fn = std::move(fn)](WorldObject* target)
     {
-        if (WorldObject* target = map->FindObjectForDeferredOp(ownerGuid))
-            if (Unit* unit = target->ToUnit())
-                fn(unit);
+        if (Unit* unit = target->ToUnit())
+            fn(unit);
     });
     return true;
 }

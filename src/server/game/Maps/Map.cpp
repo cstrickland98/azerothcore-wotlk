@@ -778,12 +778,13 @@ void Map::CountQueued(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind
     if (kind != Acore::MapThreading::QueuedKind::OwnerOp || !target)
         return;
 
-    // Colours run in order 0 to 3, a grid's colour is (x & 1) | ((y & 1) << 1)
+    // Colours run in order 0 to 3
     Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
     int32 gridX = 0;
     int32 gridY = 0;
     if (context.gridX >= 0 && GetObjectGridCoord(target, gridX, gridY)
-        && ((gridX & 1) | ((gridY & 1) << 1)) > ((context.gridX & 1) | ((context.gridY & 1) << 1)))
+        && Acore::MapThreading::GridColourIndex(gridX, gridY)
+            > Acore::MapThreading::GridColourIndex(context.gridX, context.gridY))
         ++scratch.classifier.ownerOpsBeforeOwnerRan;
 }
 
@@ -984,7 +985,7 @@ Map::MapGridTask* Map::GetOrCreateGridTask(int32 gridX, int32 gridY)
         task.weight = 0;
 
         index = int32(_gridTaskCount);
-        _colourTasks[(gridX & 1) | ((gridY & 1) << 1)].push_back(_gridTaskCount);
+        _colourTasks[Acore::MapThreading::GridColourIndex(gridX, gridY)].push_back(_gridTaskCount);
         ++_gridTaskCount;
     }
 

@@ -927,6 +927,27 @@ bool Spell::IsOutsideTaskArea(WorldObject const* obj) const
         (!Acore::MapThreading::CanChange(obj) || Acore::MapThreading::IsSerialInteraction(m_caster, obj));
 }
 
+uint8 Spell::GetImmuneEffectMask(Unit const* target) const
+{
+    Unit const* unitCaster = m_caster->ToUnit();
+    uint8 immuneMask = 0;
+    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
+        if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
+            immuneMask |= 1 << effIndex;
+
+    return immuneMask;
+}
+
+uint8 Spell::GetFailedEffectTargetMask(Unit const* target, uint8 effectMask) const
+{
+    uint8 failedMask = 0;
+    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
+        if ((effectMask & (1 << effIndex)) && !CheckEffectTarget(target, effIndex))
+            failedMask |= 1 << effIndex;
+
+    return failedMask;
+}
+
 void Spell::SelectSpellTargets()
 {
     // select targets for cast phase
@@ -2459,7 +2480,6 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     if (target != m_caster && target->IsPlayer() && target->ToPlayer()->HasPendingMapExit())
         return;
 
-    Unit* unitCaster = m_caster->ToUnit();
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
         if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex))
             effectMask &= ~(1 << effIndex);
@@ -2481,9 +2501,7 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
 
     // Check for effect immune skip if immuned
     if (!holdBack)
-        for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-            if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
-                effectMask &= ~(1 << effIndex);
+        effectMask &= ~uint32(GetImmuneEffectMask(target));
 
     ObjectGuid targetGUID = target->GetGUID();
 
@@ -2900,9 +2918,7 @@ bool Spell::CanReplayDeferredTarget(TargetInfo& target, Unit* effectUnit, uint32
 
     // line of sight and the other per target checks of the collection (AddUnitTarget)
     uint8 effectMask = target.effectMask;
-    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if ((effectMask & (1 << effIndex)) && !CheckEffectTarget(effectUnit, effIndex))
-            effectMask &= ~(1 << effIndex);
+    effectMask &= ~GetFailedEffectTargetMask(effectUnit, effectMask);
 
     if (!effectMask)
         return false;
@@ -2957,9 +2973,7 @@ bool Spell::ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit)
 
             // the magnet goes through the checks of a target collection (AddUnitTarget)
             uint8 effectMask = target->effectMask;
-            for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-                if ((effectMask & (1 << effIndex)) && !CheckEffectTarget(redirect, effIndex))
-                    effectMask &= ~(1 << effIndex);
+            effectMask &= ~GetFailedEffectTargetMask(redirect, effectMask);
 
             if (!effectMask || m_spellInfo->CheckTarget(m_caster, redirect, false) != SPELL_CAST_OK)
             {
@@ -2982,9 +2996,7 @@ bool Spell::ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit)
         }
     }
 
-    for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (effectUnit->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
-            target->effectMask &= ~(1 << effIndex);
+    target->effectMask &= ~GetImmuneEffectMask(effectUnit);
 
     RollHitResult(*target, effectUnit, false);
 

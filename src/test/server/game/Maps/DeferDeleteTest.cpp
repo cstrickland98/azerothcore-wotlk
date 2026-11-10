@@ -97,7 +97,7 @@ namespace
 // Colour pass of a grid, as Map::BuildGridTasks assigns them
 uint8 ColourOf(int32 gridX, int32 gridY)
 {
-    return uint8((gridX & 1) | ((gridY & 1) << 1));
+    return Acore::MapThreading::GridColourIndex(gridX, gridY);
 }
 
 constexpr int32 TASK_X = 33;

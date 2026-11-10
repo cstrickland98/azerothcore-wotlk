@@ -127,6 +127,22 @@ namespace
         found.push_back({ script, kind, hookName });
     }
 
+    // The refusal of a hook classified as never firing in a colour pass: a dispatch there shows the classification
+    // is wrong
+    std::string NeverFiresRefusal(Acore::MapThreading::ScriptHookKind kind, char const* hookName)
+    {
+        return Acore::StringFormat("ran {} hook {}, which the hook table says never fires in a colour pass",
+            Acore::MapThreading::GetScriptHookKindName(kind), hookName);
+    }
+
+    // The refusal of a hook that the named scripts enable without a certified allowlist entry
+    std::string UncertifiedRefusal(Acore::MapThreading::ScriptHookKind kind, char const* hookName,
+        std::string const& names)
+    {
+        return Acore::StringFormat("ran {} hook {} of {}, without a certified allowlist entry",
+            Acore::MapThreading::GetScriptHookKindName(kind), hookName, names);
+    }
+
     // Scripts of a type with a hook enum: each colour-pass hook against the scripts that enabled it
     template <class TScript, class IsCertified>
     void CollectUncertifiedHooks(Acore::MapThreading::ScriptHookKind kind, IsCertified const& isCertified,
@@ -142,9 +158,7 @@ namespace
             char const* const hookName = entry ? entry->name : "an unclassified hook";
             if (!Acore::MapThreading::CanFireInColourPass(kind, hook))
             {
-                // Classified as never firing in a colour pass: a dispatch there shows the classification is wrong
-                refusals[index] = Acore::StringFormat("ran {} hook {}, which the hook table says never fires in a "
-                    "colour pass", Acore::MapThreading::GetScriptHookKindName(kind), hookName);
+                refusals[index] = NeverFiresRefusal(kind, hookName);
                 continue;
             }
 
@@ -159,8 +173,7 @@ namespace
             }
 
             if (!names.empty())
-                refusals[index] = Acore::StringFormat("ran {} hook {} of {}, without a certified allowlist entry",
-                    Acore::MapThreading::GetScriptHookKindName(kind), hookName, names);
+                refusals[index] = UncertifiedRefusal(kind, hookName, names);
         }
     }
 
@@ -179,8 +192,7 @@ namespace
         char const* const hookName = entry ? entry->name : "an unclassified hook";
         if (!Acore::MapThreading::CanFireInColourPass(kind, Acore::MapThreading::ALL_SCRIPT_HOOKS))
         {
-            refusals[0] = Acore::StringFormat("ran {} hook {}, which the hook table says never fires in a colour pass",
-                Acore::MapThreading::GetScriptHookKindName(kind), hookName);
+            refusals[0] = NeverFiresRefusal(kind, hookName);
             return;
         }
 
@@ -195,8 +207,7 @@ namespace
         }
 
         if (!names.empty())
-            refusals[0] = Acore::StringFormat("ran {} hook {} of {}, without a certified allowlist entry",
-                Acore::MapThreading::GetScriptHookKindName(kind), hookName, names);
+            refusals[0] = UncertifiedRefusal(kind, hookName, names);
     }
 
     template <class TScript>
@@ -348,6 +359,10 @@ void ScriptMgr::AddMapThreadingScriptAllowTable(Acore::MapThreading::ScriptAllow
 
 void ScriptMgr::CheckMapThreadingScripts()
 {
+    // Only a server where some continent runs colour passes reads what this finds
+    if (!Acore::MapThreading::ColourPassesConfigured())
+        return;
+
     std::vector<Acore::MapThreading::ScriptAllowTable> tables = { Acore::MapThreading::GetScriptAllowTable() };
     for (auto const& [entries, count] : _moduleScriptAllowTables)
         tables.push_back({ entries, count });
@@ -398,11 +413,6 @@ void ScriptMgr::CheckMapThreadingScripts()
         if (std::find(_uncertifiedColourPassScripts.begin(), _uncertifiedColourPassScripts.end(),
             entry.script->GetName()) == _uncertifiedColourPassScripts.end())
             _uncertifiedColourPassScripts.push_back(entry.script->GetName());
-
-    // The report only matters when some continent runs colour passes
-    if (sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP) <= 1 &&
-        !sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_EMULATE))
-        return;
 
     for (Acore::MapThreading::ScriptAllowTable const& table : tables)
         for (std::size_t i = 0; i < table.count; ++i)

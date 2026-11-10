@@ -50,7 +50,7 @@ class WorldSession;
 // Thread ownership for maps updated by several threads (MapUpdate.ThreadsPerMap > 1).
 // A continent tick runs four colour passes; in each, every task owns one grid of one
 // colour and may write objects in that grid and its eight neighbours (always a different
-// colour, hence idle). See modules/mod-playerbots/.agents/plans/bot-perf/bot-perf.INTRAMAP.DESIGN.md
+// colour, hence idle). See doc/MapThreading.md.
 namespace Acore::MapThreading
 {
     struct Context
@@ -62,6 +62,12 @@ namespace Acore::MapThreading
         uint16 task = 0;            // token of the task being run (NewTaskToken); 0 outside a task
         Map* updatingMap = nullptr; // map whose Update this thread runs, serial steps included; nullptr outside one
     };
+
+    // Colour pass (0 to 3) of a grid: neighbouring grids always get different colours. Coordinates are not negative.
+    constexpr uint8 GridColourIndex(int32 gridX, int32 gridY)
+    {
+        return uint8((gridX & 1) | ((gridY & 1) << 1));
+    }
 
     // What a broken threading rule does (MapUpdate.ThreadsPerMap.OnViolation)
     enum class ViolationMode : uint8
@@ -196,6 +202,7 @@ namespace Acore::MapThreading
     TaskUpdate ClaimUpdate(WorldObject* obj, uint32 tick);
     // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it. The rule
     // is RULE_CROSS_MAP_WRITE when obj is on another map than the running task's, otherwise RULE_WRITE_NOT_OWNED.
+    // rule and site must be static strings (literals, __FUNCTION__): their addresses key a cache of the hit counters.
     void ReportViolation(char const* site, WorldObject const* obj);
     // The same for any rule: what says what site did, to obj when there is one ("took the AI of" 'name' (guid) ...)
     void ReportViolation(char const* rule, char const* site, WorldObject const* obj, std::string_view what);
@@ -279,7 +286,7 @@ namespace Acore::MapThreading
     // checks above, and restores the previous context when it goes out of scope. The task gets a new token, so an
     // object constructed in the scope belongs to it. It sets the thread's context only:
     // map->InColourPass() stays false, so RunOnOwner and AtPassEnd run their work at once, as outside a colour pass.
-    // colour must be the grid's own, (gridX & 1) | ((gridY & 1) << 1); it is asserted, not stored.
+    // colour must be the grid's own, GridColourIndex(gridX, gridY); it is asserted, not stored.
     class ScopedColourPass
     {
     public:

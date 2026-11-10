@@ -44,7 +44,7 @@ float WorldCoord(float gridUnits)
 // Colour pass of a grid, as Map::BuildGridTasks assigns them
 uint8 ColourOf(int32 gridX, int32 gridY)
 {
-    return uint8((gridX & 1) | ((gridY & 1) << 1));
+    return Acore::MapThreading::GridColourIndex(gridX, gridY);
 }
 
 constexpr float HALF_GRID_YARDS = SIZE_OF_GRIDS / 2.0f;

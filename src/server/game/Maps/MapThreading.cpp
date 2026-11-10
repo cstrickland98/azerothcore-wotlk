@@ -33,9 +33,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #if AC_PLATFORM == AC_PLATFORM_WINDOWS
@@ -56,8 +58,8 @@ namespace
         std::unordered_map<uint32 /*mapId*/, uint64> sinceLastSummary;
     };
 
-    // Return addresses of the calling stack as offsets into worldserver.exe, symbolized offline against the PDB
-    // (bot-perf.symbolize_offsets.py). Empty where stack capture is not implemented.
+    // Return addresses of the calling stack as offsets into worldserver.exe, symbolized offline against the PDB.
+    // Empty where stack capture is not implemented.
     std::string CaptureStackOffsets()
     {
         std::string out;
@@ -77,6 +79,29 @@ namespace
     std::mutex ViolationLock;
     // mt-check: allow MT020 every access holds ViolationLock
     std::unordered_map<std::string, ViolationSite> ViolationSites;   // keyed by "<rule> <site>"
+
+    // The (rule, site) string addresses a report was made with, mapped to their ViolationSites entry, so a repeated
+    // hit does not format and hash the key again. Several addresses can share one entry (one literal in several
+    // translation units). Entries are never erased, so the pointers stay valid.
+    struct SiteKeyHash
+    {
+        std::size_t operator()(std::pair<char const*, char const*> const& key) const
+        {
+            return std::hash<char const*>()(key.first) ^ (std::hash<char const*>()(key.second) << 1);
+        }
+    };
+    // mt-check: allow MT020 every access holds ViolationLock
+    std::unordered_map<std::pair<char const*, char const*>, ViolationSite*, SiteKeyHash> ViolationSitesByAddress;
+
+    // The counters of rule at site; ViolationLock must be held
+    ViolationSite& FindViolationSite(char const* rule, char const* site)
+    {
+        ViolationSite*& entry = ViolationSitesByAddress[{ rule, site }];
+        if (!entry)
+            entry = &ViolationSites[Acore::StringFormat("{} {}", rule, site)];
+
+        return *entry;
+    }
     // mt-check: allow MT020 every access holds ViolationLock
     Acore::MapThreading::ViolationSink CurrentViolationSink;               // empty outside tests
 
@@ -182,7 +207,7 @@ namespace
         if (gridX < 0 || gridY < 0)
             return '?';
 
-        return char('A' + ((gridX & 1) | ((gridY & 1) << 1)));
+        return char('A' + Acore::MapThreading::GridColourIndex(gridX, gridY));
     }
 }
 
@@ -386,7 +411,7 @@ void Acore::MapThreading::ReportViolation(char const* rule, char const* site, Wo
     bool log = mode == ViolationMode::Stop;
     {
         std::lock_guard<std::mutex> guard(ViolationLock);
-        ViolationSite& entry = ViolationSites[Acore::StringFormat("{} {}", rule, site)];
+        ViolationSite& entry = FindViolationSite(rule, site);
         ++entry.sinceLastSummary[mapId];
         if (CurrentViolationSink)
             sink = CurrentViolationSink;
@@ -494,7 +519,7 @@ void Acore::MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObjec
     bool log = false;
     {
         std::lock_guard<std::mutex> guard(ViolationLock);
-        ViolationSite& entry = ViolationSites[Acore::StringFormat("{} {}", rule, site)];
+        ViolationSite& entry = FindViolationSite(rule, site);
         ++entry.sinceLastSummary[mapId];
         if (CurrentViolationSink)
             sink = CurrentViolationSink;
@@ -543,7 +568,7 @@ Acore::MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused
 {
     ASSERT(map);
     ASSERT(gridX >= 0 && gridX < MAX_NUMBER_OF_GRIDS && gridY >= 0 && gridY < MAX_NUMBER_OF_GRIDS);
-    ASSERT(colour == ((gridX & 1) | ((gridY & 1) << 1)), "a grid task runs in its own grid's colour pass");
+    ASSERT(colour == GridColourIndex(gridX, gridY), "a grid task runs in its own grid's colour pass");
 
     ArmChecks();
     Context& context = CurrentContext;

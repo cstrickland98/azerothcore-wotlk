@@ -110,7 +110,7 @@ WorldObject::~WorldObject()
 #ifdef ACORE_DRAIN_BACKSTOP
     // An object that was in the world may still be held by another thread of a running map update: it must be freed
     // through Acore::MapThreading::DeferDelete. Never in a run with one thread per map, where no map update counts as
-    // running. Logged rather than asserted while delete sites are being moved to DeferDelete.
+    // running.
     if (_enteredWorld && !_drainReleased && Acore::MapThreading::IsMapUpdateRunning())
     {
         static std::atomic<uint32> logged{0};
@@ -2452,10 +2452,9 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     // the summon enters its grid at the end of the pass. Notify them there, right after.
     if (summon->GetParkedByTask())
     {
-        AtPassEnd([this, summonGuid = summon->GetGUID()]()
+        RunOnOwnerAtPassEnd(summon, [this](WorldObject* obj)
         {
-            WorldObject* obj = FindObjectForDeferredOp(summonGuid);
-            if (Creature* parked = obj ? obj->ToCreature() : nullptr; parked && parked->IsInWorld())
+            if (Creature* parked = obj->ToCreature(); parked && parked->IsInWorld())
             {
                 Acore::AIRelocationNotifier notifier(*parked, true);
                 Cell::VisitObjects(parked, notifier, GetVisibilityRange());

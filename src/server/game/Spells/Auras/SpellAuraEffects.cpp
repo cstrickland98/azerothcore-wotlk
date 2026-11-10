@@ -1163,13 +1163,6 @@ namespace
         bool const _wasInTick;
     };
 
-    // True when this thread may write the caster of an aura effect ticking on target: always outside a colour
-    // pass of the map, and inside one when the caster lies in the region of the running grid task.
-    bool CanWriteCaster(Unit const* target, Unit const* caster)
-    {
-        return !caster || Acore::MapThreading::CanChange(caster);
-    }
-
     // Runs fn(caster, target) on the caster's owner (Map::RunOnOwner): now when the caster is nullptr or may be
     // changed from this thread, otherwise at the end of the pass with both found again by GUID, dropped if either is
     // gone. fn captures values and GUIDs only.
@@ -1196,7 +1189,7 @@ namespace
     template <class Fn>
     void RunTickOnCaster(AuraEffect const* aurEff, Unit* auraTarget, Unit* caster, Fn&& fn)
     {
-        if (CanWriteCaster(auraTarget, caster))
+        if (!caster || Acore::MapThreading::CanChange(caster))
         {
             fn(caster, auraTarget, aurEff);
             return;
@@ -1238,7 +1231,8 @@ void AuraEffect::PeriodicTick(AuraApplication* aurApp, Unit* caster) const
     // see Unit::DealDamage and Spell::prepare
     // a caster this thread may not write gets the flag where the deferred part of the tick runs, see RunTickOnCaster
     Unit* target = aurApp->GetTarget();
-    bool const preDeath = CanWriteCaster(target, caster) && GetBase()->HasCasterDiedSinceApply(caster);
+    bool const preDeath = (!caster || Acore::MapThreading::CanChange(caster))
+        && GetBase()->HasCasterDiedSinceApply(caster);
     PreDeathAuraTickScope preDeathTick(caster, preDeath);
 
     bool prevented = GetBase()->CallScriptEffectPeriodicHandlers(this, aurApp);

@@ -809,6 +809,10 @@ public:
     void SkipDeferredTarget(TargetInfo& target);
     void RunPostponedFinish();
     [[nodiscard]] bool IsOutsideTaskArea(WorldObject const* obj) const;
+    // The effects target is immune to, checked for every effect in order
+    [[nodiscard]] uint8 GetImmuneEffectMask(Unit const* target) const;
+    // The effects of effectMask whose CheckEffectTarget fails for target
+    [[nodiscard]] uint8 GetFailedEffectTargetMask(Unit const* target, uint8 effectMask) const;
     [[nodiscard]] Unit* GetExplicitTargetRedirect(Unit* target);
     void RollHitResult(TargetInfo& targetInfo, Unit* target, bool atCollection);
     bool ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit);

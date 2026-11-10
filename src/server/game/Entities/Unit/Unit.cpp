@@ -803,10 +803,9 @@ void Unit::UpdateSplinePosition()
     else if (Map* map = MapOfMoveLeavingOwnedArea(this, loc.x, loc.y))
     {
         // A charge, jump or knockback, or a long step after an update gap: the spline goes on from its own state
-        map->AtPassEnd([map, guid = GetGUID(), loc]()
+        map->RunOnOwnerAtPassEnd(this, [loc](WorldObject* obj)
         {
-            WorldObject* obj = map->FindObjectForDeferredOp(guid);
-            if (Creature* creature = obj ? obj->ToCreature() : nullptr; creature && creature->IsInWorld())
+            if (Creature* creature = obj->ToCreature(); creature && creature->IsInWorld())
                 creature->SetPosition(loc.x, loc.y, loc.z, loc.orientation);
         });
     }
@@ -16571,11 +16570,10 @@ void Unit::NearTeleportTo(float x, float y, float z, float orientation, bool cas
     else if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
     {
         // The whole teleport waits for the end of the pass, so the movement restarts from the new position there
-        map->AtPassEnd([map, guid = GetGUID(), x, y, z, orientation, casting, vehicleTeleport, withPet,
-            removeTransport]()
+        map->RunOnOwnerAtPassEnd(this, [x, y, z, orientation, casting, vehicleTeleport, withPet,
+            removeTransport](WorldObject* obj)
         {
-            WorldObject* obj = map->FindObjectForDeferredOp(guid);
-            if (Unit* unit = obj ? obj->ToUnit() : nullptr; unit && unit->IsInWorld())
+            if (Unit* unit = obj->ToUnit(); unit && unit->IsInWorld())
                 unit->NearTeleportTo(x, y, z, orientation, casting, vehicleTeleport, withPet, removeTransport);
         });
     }
@@ -16632,10 +16630,9 @@ bool Unit::UpdatePosition(float x, float y, float z, float orientation, bool tel
     {
         if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
         {
-            map->AtPassEnd([map, guid = GetGUID(), x, y, z, orientation, teleport]()
+            map->RunOnOwnerAtPassEnd(this, [x, y, z, orientation, teleport](WorldObject* obj)
             {
-                WorldObject* obj = map->FindObjectForDeferredOp(guid);
-                if (Unit* unit = obj ? obj->ToUnit() : nullptr; unit && unit->IsInWorld())
+                if (Unit* unit = obj->ToUnit(); unit && unit->IsInWorld())
                     unit->UpdatePosition(x, y, z, orientation, teleport);
             });
 
