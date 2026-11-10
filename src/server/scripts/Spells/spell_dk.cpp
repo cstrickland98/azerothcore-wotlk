@@ -1350,7 +1350,7 @@ class spell_dk_corpse_explosion : public SpellScript
         {
             if (unitTarget->IsAlive())  // Living ghoul as a target
             {
-                unitTarget->ToCreature()->m_CreatureSpellCooldowns.clear();
+                unitTarget->ToCreature()->ClearSpellCooldowns();
                 if (CharmInfo* charmInfo = unitTarget->GetCharmInfo())
                     charmInfo->GetGlobalCooldownMgr().CancelGlobalCooldown(sSpellMgr->GetSpellInfo(SPELL_DK_GHOUL_EXPLODE));
 

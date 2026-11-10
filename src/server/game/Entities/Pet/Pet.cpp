@@ -1543,7 +1543,7 @@ uint32 Pet::GetCurrentFoodBenefitLevel(uint32 itemlevel) const
 
 void Pet::_LoadSpellCooldowns(PreparedQueryResult result)
 {
-    m_CreatureSpellCooldowns.clear();
+    ClearSpellCooldowns();
 
     if (result)
     {
@@ -1595,28 +1595,32 @@ void Pet::_SaveSpellCooldowns(CharacterDatabaseTransaction trans)
     uint32 curMSTime = GameTime::GetGameTimeMS().count();
     uint32 infTime   = curMSTime + infinityCooldownDelayCheck;
 
-    // remove oudated and save active
-    CreatureSpellCooldowns::iterator itr, itr2;
-    for (itr = m_CreatureSpellCooldowns.begin(); itr != m_CreatureSpellCooldowns.end();)
+    // remove oudated and save active; the statements are only built and queued under the cooldowns' lock
+    uint32 const petNumber = m_charmInfo->GetPetNumber();
+    WithSpellCooldowns([&](CreatureSpellCooldowns& cooldowns)
     {
-        itr2 = itr;
-        ++itr;
+        CreatureSpellCooldowns::iterator itr, itr2;
+        for (itr = cooldowns.begin(); itr != cooldowns.end();)
+        {
+            itr2 = itr;
+            ++itr;
 
-        if (itr2->second.end <= curMSTime + 1000)
-        {
-            m_CreatureSpellCooldowns.erase(itr2);
+            if (itr2->second.end <= curMSTime + 1000)
+            {
+                cooldowns.erase(itr2);
+            }
+            else if (itr2->second.end <= infTime)
+            {
+                uint32 cooldown = ((itr2->second.end - curMSTime) / IN_MILLISECONDS) + curTime;
+                stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_PET_SPELL_COOLDOWN);
+                stmt->SetData(0, petNumber);
+                stmt->SetData(1, itr2->first);
+                stmt->SetData(2, itr2->second.category);
+                stmt->SetData(3, cooldown);
+                trans->Append(stmt);
+            }
         }
-        else if (itr2->second.end <= infTime)
-        {
-            uint32 cooldown = ((itr2->second.end - curMSTime) / IN_MILLISECONDS) + curTime;
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_PET_SPELL_COOLDOWN);
-            stmt->SetData(0, m_charmInfo->GetPetNumber());
-            stmt->SetData(1, itr2->first);
-            stmt->SetData(2, itr2->second.category);
-            stmt->SetData(3, cooldown);
-            trans->Append(stmt);
-        }
-    }
+    });
 }
 
 void Pet::_LoadSpells(PreparedQueryResult result)

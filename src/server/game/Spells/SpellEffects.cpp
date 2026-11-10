@@ -3497,12 +3497,21 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
 
             OldSummon->SetHealth(OldSummon->GetMaxHealth());
             OldSummon->SetPower(OldSummon->getPowerType(), OldSummon->GetMaxPower(OldSummon->getPowerType()));
-            // notify player
-            for (CreatureSpellCooldowns::const_iterator itr = OldSummon->m_CreatureSpellCooldowns.begin(); itr != OldSummon->m_CreatureSpellCooldowns.end(); ++itr)
-                owner->SendClearCooldown(itr->first, OldSummon);
+            // actually clear cooldowns, under their lock
+            std::vector<uint32> const cleared = OldSummon->WithSpellCooldowns([](CreatureSpellCooldowns& cooldowns)
+            {
+                std::vector<uint32> spellIds;
+                spellIds.reserve(cooldowns.size());
+                for (auto const& cooldown : cooldowns)
+                    spellIds.push_back(cooldown.first);
 
-            // actually clear cooldowns
-            OldSummon->m_CreatureSpellCooldowns.clear();
+                cooldowns.clear();
+                return spellIds;
+            });
+
+            // notify player
+            for (uint32 spellId : cleared)
+                owner->SendClearCooldown(spellId, OldSummon);
             Unit::AuraApplicationMap& myAuras = OldSummon->GetAppliedAuras();
             for (Unit::AuraApplicationMap::iterator i = myAuras.begin(); i != myAuras.end();)
             {
@@ -3540,7 +3549,7 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // Reset cooldowns
     if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
     {
-        pet->m_CreatureSpellCooldowns.clear();
+        pet->ClearSpellCooldowns();
         owner->PetSpellInitialize();
     }
 

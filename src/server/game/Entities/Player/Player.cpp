@@ -3825,12 +3825,21 @@ void Player::RemoveArenaSpellCooldowns(bool removeActivePetCooldowns)
     if (removeActivePetCooldowns)
         if (Pet* pet = GetPet())
         {
-            // notify player
-            for (CreatureSpellCooldowns::const_iterator itr2 = pet->m_CreatureSpellCooldowns.begin(); itr2 != pet->m_CreatureSpellCooldowns.end(); ++itr2)
-                SendClearCooldown(itr2->first, pet);
+            // actually clear cooldowns, under their lock
+            std::vector<uint32> const cleared = pet->WithSpellCooldowns([](CreatureSpellCooldowns& cooldowns)
+            {
+                std::vector<uint32> spellIds;
+                spellIds.reserve(cooldowns.size());
+                for (auto const& cooldown : cooldowns)
+                    spellIds.push_back(cooldown.first);
 
-            // actually clear cooldowns
-            pet->m_CreatureSpellCooldowns.clear();
+                cooldowns.clear();
+                return spellIds;
+            });
+
+            // notify player
+            for (uint32 spellId : cleared)
+                SendClearCooldown(spellId, pet);
         }
 }
 
@@ -9953,31 +9962,35 @@ void Player::PetSpellInitialize()
 
     data.put<uint8>(spellsCountPos, addlist);
 
-    uint8 cooldownsCount = pet->m_CreatureSpellCooldowns.size();
-    data << uint8(cooldownsCount);
-
     uint32 curTime = GameTime::GetGameTimeMS().count();
     uint32 infTime = GameTime::GetGameTimeMS().count() + infinityCooldownDelayCheck;
 
-    for (CreatureSpellCooldowns::const_iterator itr = pet->m_CreatureSpellCooldowns.begin(); itr != pet->m_CreatureSpellCooldowns.end(); ++itr)
+    // written into the local packet under the cooldowns' lock, sent after it
+    pet->WithSpellCooldowns([&data, curTime, infTime](CreatureSpellCooldowns const& cooldowns)
     {
-        uint16 category = itr->second.category;
-        uint32 cooldown = (itr->second.end > curTime) ? itr->second.end - curTime : 0;
+        uint8 cooldownsCount = cooldowns.size();
+        data << uint8(cooldownsCount);
 
-        data << uint32(itr->first);                         // spellid
-        data << uint16(itr->second.category);               // spell category
-
-        // send infinity cooldown in special format
-        if (itr->second.end >= infTime)
+        for (CreatureSpellCooldowns::const_iterator itr = cooldowns.begin(); itr != cooldowns.end(); ++itr)
         {
-            data << uint32(1);                              // cooldown
-            data << uint32(0x80000000);                     // category cooldown
-            continue;
-        }
+            uint16 category = itr->second.category;
+            uint32 cooldown = (itr->second.end > curTime) ? itr->second.end - curTime : 0;
 
-        data << uint32(category ? 0 : cooldown);            // cooldown
-        data << uint32(category ? cooldown : 0);            // category cooldown
-    }
+            data << uint32(itr->first);                         // spellid
+            data << uint16(itr->second.category);               // spell category
+
+            // send infinity cooldown in special format
+            if (itr->second.end >= infTime)
+            {
+                data << uint32(1);                              // cooldown
+                data << uint32(0x80000000);                     // category cooldown
+                continue;
+            }
+
+            data << uint32(category ? 0 : cooldown);            // cooldown
+            data << uint32(category ? cooldown : 0);            // category cooldown
+        }
+    });
 
     SendDirectMessage(&data);
 }
@@ -10016,7 +10029,10 @@ void Player::VehicleSpellInitialize()
     if (!vehicle)
         return;
 
-    uint8 cooldownCount = vehicle->m_CreatureSpellCooldowns.size();
+    uint8 cooldownCount = vehicle->WithSpellCooldowns([](CreatureSpellCooldowns const& cooldowns)
+    {
+        return cooldowns.size();
+    });
 
     WorldPacket data(SMSG_PET_SPELLS, 8 + 2 + 4 + 4 + 4 * 10 + 1 + 1 + cooldownCount * (4 + 2 + 4 + 4));
     data << vehicle->GetGUID();                             // Guid
@@ -10062,25 +10078,29 @@ void Player::VehicleSpellInitialize()
     uint32 curTime = GameTime::GetGameTimeMS().count();
     uint32 infTime = GameTime::GetGameTimeMS().count() + infinityCooldownDelayCheck;
 
-    for (CreatureSpellCooldowns::const_iterator itr = vehicle->m_CreatureSpellCooldowns.begin(); itr != vehicle->m_CreatureSpellCooldowns.end(); ++itr)
+    // written into the local packet under the cooldowns' lock, sent after it
+    vehicle->WithSpellCooldowns([&data, curTime, infTime](CreatureSpellCooldowns const& cooldowns)
     {
-        uint16 category = itr->second.category;
-        uint32 cooldown = (itr->second.end > curTime) ? itr->second.end - curTime : 0;
-
-        data << uint32(itr->first);              // spellid
-        data << uint16(itr->second.category);    // spell category
-
-        // send infinity cooldown in special format
-        if (itr->second.end >= infTime)
+        for (CreatureSpellCooldowns::const_iterator itr = cooldowns.begin(); itr != cooldowns.end(); ++itr)
         {
-            data << uint32(1);                  // cooldown
-            data << uint32(0x80000000);         // category cooldown
-            continue;
-        }
+            uint16 category = itr->second.category;
+            uint32 cooldown = (itr->second.end > curTime) ? itr->second.end - curTime : 0;
 
-        data << uint32(category ? 0 : cooldown); // cooldown
-        data << uint32(category ? cooldown : 0); // category cooldown
-    }
+            data << uint32(itr->first);              // spellid
+            data << uint16(itr->second.category);    // spell category
+
+            // send infinity cooldown in special format
+            if (itr->second.end >= infTime)
+            {
+                data << uint32(1);                  // cooldown
+                data << uint32(0x80000000);         // category cooldown
+                continue;
+            }
+
+            data << uint32(category ? 0 : cooldown); // cooldown
+            data << uint32(category ? cooldown : 0); // category cooldown
+        }
+    });
 
     SendDirectMessage(&data);
 }

@@ -282,7 +282,7 @@ Creature::Creature(): Unit(), MovableMapObject(), m_groupLootTimer(0), lootingGr
     for (uint8 i = SPELL_SCHOOL_NORMAL; i < MAX_SPELL_SCHOOL; ++i)
         m_ProhibitSchoolTime[i] = 0;
 
-    m_CreatureSpellCooldowns.clear();
+    ClearSpellCooldowns();
 
     DisableReputationReward = false;
     DisableLootReward = false;
@@ -3054,7 +3054,10 @@ void Creature::_AddCreatureSpellCooldown(uint32 spell_id, uint16 categoryId, uin
     CreatureSpellCooldown spellCooldown;
     spellCooldown.category = categoryId;
     spellCooldown.end = GameTime::GetGameTimeMS().count() + end_time;
-    m_CreatureSpellCooldowns[spell_id] = std::move(spellCooldown);
+    WithSpellCooldowns([spell_id, &spellCooldown](CreatureSpellCooldowns& cooldowns)
+    {
+        cooldowns[spell_id] = std::move(spellCooldown);
+    });
 }
 
 void Creature::AddSpellCooldown(uint32 spell_id, uint32 /*itemid*/, uint32 end_time, bool /*needSendToClient*/, bool /*forceSendToSpectator*/)
@@ -3125,22 +3128,34 @@ void Creature::AddSpellCooldown(uint32 spell_id, uint32 /*itemid*/, uint32 end_t
 
 uint32 Creature::GetSpellCooldown(uint32 spell_id) const
 {
-    CreatureSpellCooldowns::const_iterator itr = m_CreatureSpellCooldowns.find(spell_id);
-    if (itr == m_CreatureSpellCooldowns.end())
-        return 0;
+    return WithSpellCooldowns([spell_id](CreatureSpellCooldowns const& cooldowns) -> uint32
+    {
+        CreatureSpellCooldowns::const_iterator itr = cooldowns.find(spell_id);
+        if (itr == cooldowns.end())
+            return 0;
 
-    return itr->second.end > GameTime::GetGameTimeMS().count() ? itr->second.end - GameTime::GetGameTimeMS().count() : 0;
+        return itr->second.end > GameTime::GetGameTimeMS().count()
+            ? itr->second.end - GameTime::GetGameTimeMS().count() : 0;
+    });
 }
 
 bool Creature::HasSpellCooldown(uint32 spell_id) const
 {
-    CreatureSpellCooldowns::const_iterator itr = m_CreatureSpellCooldowns.find(spell_id);
-    return (itr != m_CreatureSpellCooldowns.end() && itr->second.end > GameTime::GetGameTimeMS().count());
+    return WithSpellCooldowns([spell_id](CreatureSpellCooldowns const& cooldowns)
+    {
+        CreatureSpellCooldowns::const_iterator itr = cooldowns.find(spell_id);
+        return (itr != cooldowns.end() && itr->second.end > GameTime::GetGameTimeMS().count());
+    });
+}
+
+void Creature::ClearSpellCooldowns()
+{
+    WithSpellCooldowns([](CreatureSpellCooldowns& cooldowns) { cooldowns.clear(); });
 }
 
 void Creature::RemoveSpellCooldown(uint32 spell_id, bool update /* = false */)
 {
-    m_CreatureSpellCooldowns.erase(spell_id);
+    WithSpellCooldowns([spell_id](CreatureSpellCooldowns& cooldowns) { cooldowns.erase(spell_id); });
 
     if (update)
     {

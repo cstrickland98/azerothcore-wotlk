@@ -167,6 +167,28 @@ public:
     [[nodiscard]] bool HasSpellCooldown(uint32 spell_id) const override;
     [[nodiscard]] uint32 GetSpellCooldown(uint32 spell_id) const;
     void RemoveSpellCooldown(uint32 spell_id, bool update /* = false */);
+    void ClearSpellCooldowns();
+    // Runs fn(CreatureSpellCooldowns&) on this creature's cooldowns and returns its result: under their lock while
+    // this creature's map runs a parallel phase (a task updating another area, such as the owner's, may reach them),
+    // directly otherwise. fn may only read or change the cooldowns: no calls into other objects, no packets sent.
+    template<typename Fn>
+    auto WithSpellCooldowns(Fn&& fn)
+    {
+        if (!IsLinkLockNeeded())
+            return fn(m_CreatureSpellCooldowns.Unguarded());
+
+        auto cooldowns = m_CreatureSpellCooldowns.Lock();
+        return fn(*cooldowns);
+    }
+    template<typename Fn>
+    auto WithSpellCooldowns(Fn&& fn) const
+    {
+        if (!IsLinkLockNeeded())
+            return fn(m_CreatureSpellCooldowns.Unguarded());
+
+        auto cooldowns = m_CreatureSpellCooldowns.Lock();
+        return fn(*cooldowns);
+    }
     void ProhibitSpellSchool(SpellSchoolMask idSchoolMask, uint32 unTimeMs) override;
     [[nodiscard]] bool IsSpellProhibited(SpellSchoolMask idSchoolMask) const;
     void ClearProhibitedSpellTimers();
@@ -253,7 +275,7 @@ public:
     SpellInfo const* reachWithSpellCure(Unit* victim);
 
     uint32 m_spells[MAX_CREATURE_SPELLS];
-    CreatureSpellCooldowns m_CreatureSpellCooldowns;
+    Acore::Synchronized<CreatureSpellCooldowns> m_CreatureSpellCooldowns;   // through WithSpellCooldowns
     uint32 m_ProhibitSchoolTime[7];
 
     bool CanStartAttack(Unit const* u, bool force = false) const;

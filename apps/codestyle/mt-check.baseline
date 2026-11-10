@@ -80,7 +80,6 @@ MT010	src/server/game/DungeonFinding/LFGMgr.h	RBSearchersMap RBSearchersStore[2]
 MT010	src/server/game/DungeonFinding/LFGMgr.h	RBStoreMap RaidBrowserStore[2]; // for 2 factions
 MT010	src/server/game/DungeonFinding/LFGMgr.h	RBUsedDungeonsSet RBUsedDungeonsStore[2]; // for 2 factions
 MT010	src/server/game/Entities/Corpse/Corpse.h	Player* lootRecipient;
-MT010	src/server/game/Entities/Creature/Creature.h	CreatureSpellCooldowns m_CreatureSpellCooldowns;
 MT010	src/server/game/Entities/Creature/Creature.h	CreatureTextRepeatGroup m_textRepeat;
 MT010	src/server/game/Entities/Creature/Creature.h	Spell const* _focusSpell; ///> Locks the target during spell cast for proper facing
 MT010	src/server/game/Entities/Creature/Creature.h	VendorItemCounts m_vendorItemCounts;
