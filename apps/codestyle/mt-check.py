@@ -33,7 +33,7 @@ Rules (Q = quick tier, F = full tier):
              review:<reason>) or certified commit.
   MT070 Q    Reaching another bot's PlayerbotAI (GET_PLAYERBOT_AI(x) / GetPlayerbotAI(x) with
              x other than the bot itself) outside the bot view or PostToBot (module).
-  MT080 Q    Map-threading API (RunOnOwner, CanWriteNow, AtPassEnd, MapThreading::, ...)
+  MT080 Q    Map-threading API (RunOnOwner, CanChange, AtPassEnd, MapThreading::, ...)
              used under src/server/scripts.
   MT090 Q    A walk of a group's member list (GetFirstMember / GetMemberSlots) without the
              group lock (GetLock() or LockedMembers() in the same function).
@@ -137,15 +137,14 @@ sync_type_regex = re.compile(
     r'atomic\w*|once_flag|condition_variable\w*|SpinLock|LockedQueue|ProducerConsumerQueue)\b'
     r'|\bSynchronized\s*<|\bthread_local\b')
 
-DEFERRED_CALLS = ('RunOnOwner', 'DeferToPhaseEnd', 'AtPassEnd', 'AtTickEnd')
-PHASE_END_CALLS = ('DeferToPhaseEnd', 'AtPassEnd', 'AtTickEnd')
+DEFERRED_CALLS = ('RunOnOwner', 'AtPassEnd', 'AtTickEnd')
+PASS_END_CALLS = ('AtPassEnd', 'AtTickEnd')
 ASYNC_CALLS = DEFERRED_CALLS + ('AddEvent', 'AddCallback', 'WithCallback', 'WithPreparedCallback',
                                  'WithChainingCallback', 'WithChainingPreparedCallback')
 
 # MT080: the map-threading API, which scripts must not use.
-THREADING_API = ('RunOnOwner', 'CanWriteNow', 'DeferToPhaseEnd', 'AtPassEnd', 'AtTickEnd', 'IsParallelPhase',
-                 'InColourPass', 'IsPositionWritable', 'CanReadNow', 'CanReadContainers', 'RunInSerialLane',
-                 'MT_ASSERT_WRITABLE', 'ACORE_ASSERT_OWNED')
+THREADING_API = ('RunOnOwner', 'CanChange', 'AtPassEnd', 'AtTickEnd', 'InColourPass', 'IsPositionWritable',
+                 'CanReadContainers', 'RunInSerialLane', 'ACORE_ASSERT_OWNED')
 threading_api_regex = re.compile(r'\b(' + '|'.join(THREADING_API) + r')\b|\b(MapThreading)\s*::')
 threading_include_regex = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<](MapThreading\w*\.h)[">]', re.MULTILINE)
 
@@ -940,11 +939,11 @@ class Checker:
         has_delete = 'delete' in text
         has_async = any(c in text for c in ASYNC_CALLS)
 
-        phase_end_bodies = []
+        pass_end_bodies = []
         if has_async:
-            self.check_lambdas(sf, phase_end_bodies)
+            self.check_lambdas(sf, pass_end_bodies)
         if has_delete and not relpath.startswith(MT001_EXEMPT_PREFIXES):
-            self.check_deletes(sf, phase_end_bodies)
+            self.check_deletes(sf, pass_end_bodies)
         if '~' in text:
             self.check_destructors(sf)
         self.check_declarations(sf)
@@ -961,7 +960,7 @@ class Checker:
 
     # MT030 / MT031 -------------------------------------------------------------------------
 
-    def check_lambdas(self, sf, phase_end_bodies):
+    def check_lambdas(self, sf, pass_end_bodies):
         text = sf.masked
         seen = set()
         for m in async_call_regex.finditer(text):
@@ -971,8 +970,8 @@ class Checker:
                 continue
             cap_start, cap_end = found
             body = lambda_body(sf, cap_end)
-            if call in PHASE_END_CALLS and body:
-                phase_end_bodies.append(body)
+            if call in PASS_END_CALLS and body:
+                pass_end_bodies.append(body)
             if cap_start not in seen:
                 seen.add(cap_start)
                 self.check_captures(sf, call, receiver, cap_start, cap_end)
@@ -1030,12 +1029,12 @@ class Checker:
 
     # MT001 ---------------------------------------------------------------------------------
 
-    def check_deletes(self, sf, phase_end_bodies):
+    def check_deletes(self, sf, pass_end_bodies):
         text = sf.masked
         is_cpp = sf.relpath.endswith('.cpp')
         for m in delete_regex.finditer(text):
-            if any(b[0] <= m.start() <= b[1] for b in phase_end_bodies):
-                continue  # already deferred to the end of the phase
+            if any(b[0] <= m.start() <= b[1] for b in pass_end_bodies):
+                continue  # already deferred to the end of the pass
             expr = ' '.join(m.group(1).split())
             line = sf.line_of(m.start())
             t = None
@@ -1711,8 +1710,8 @@ class FullChecker:
             return
         if func is not None and func.spelling in ('DeferDelete',):
             return
-        if any(call in PHASE_END_CALLS for _, call in lambdas):
-            return  # already deferred to the end of the phase
+        if any(call in PASS_END_CALLS for _, call in lambdas):
+            return  # already deferred to the end of the pass
         operands = list(cursor.get_children())
         if not operands:
             return

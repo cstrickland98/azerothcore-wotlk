@@ -68,8 +68,8 @@ inline void Cell::Visit(CellCoord const& standing_cell, TypeContainerVisitor<T, 
         return;
 
     // In a colour pass the whole box must lie in the task's owned area (radius as asked, before the cap below)
-    if (MapThreading::InCheckedPass())
-        MapThreading::CheckSearchBox(map, x_off, y_off, radius);
+    if (Acore::MapThreading::InCheckedPass())
+        Acore::MapThreading::CheckSearchBox(map, x_off, y_off, radius);
 
     // no jokes here... Actually placing ASSERT() here was good idea, but
     // we had some problems with DynamicObjects, which pass radius = 0.0f (DB issue?)

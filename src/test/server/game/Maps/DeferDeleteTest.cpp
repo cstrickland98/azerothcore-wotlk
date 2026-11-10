@@ -34,7 +34,7 @@ namespace
 struct FreeRecord
 {
     std::vector<std::string> events;           // "unlink <id>" and "free <id>", in the order they ran
-    bool freedInFreeStep = false;               // MapThreading::InDrainFreeStep() inside the last destructor
+    bool freedInFreeStep = false;               // Acore::MapThreading::InDrainFreeStep() inside the last destructor
 };
 
 // A test-only type: its destructor records that it ran
@@ -45,7 +45,7 @@ public:
     virtual ~Tracked()
     {
         _record->events.push_back("free " + std::to_string(_id));
-        _record->freedInFreeStep = MapThreading::InDrainFreeStep();
+        _record->freedInFreeStep = Acore::MapThreading::InDrainFreeStep();
     }
 
     Tracked(Tracked const&) = delete;
@@ -85,7 +85,7 @@ private:
 
 } // namespace
 
-namespace MapThreading
+namespace Acore::MapThreading
 {
     template<>
     struct RetiresToWorldDrain<CrossMapTracked> : std::true_type { };
@@ -146,9 +146,9 @@ protected:
 // cppcheck-suppress syntaxError
 TEST_F(DeferDeleteTest, NoMapUpdateRunning_FreesInline)
 {
-    ASSERT_FALSE(MapThreading::IsMapUpdateRunning());
+    ASSERT_FALSE(Acore::MapThreading::IsMapUpdateRunning());
 
-    MapThreading::DeferDelete(new Tracked(_record, 1));
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 1));
 
     EXPECT_THAT(_record->events, ElementsAre("free 1"));
     EXPECT_FALSE(_record->freedInFreeStep);
@@ -156,7 +156,7 @@ TEST_F(DeferDeleteTest, NoMapUpdateRunning_FreesInline)
 
 TEST_F(DeferDeleteTest, NoMapUpdateRunning_UnlinksThenFreesInline)
 {
-    MapThreading::DeferDelete(new TrackedWithUnlink(_record, 1));
+    Acore::MapThreading::DeferDelete(new TrackedWithUnlink(_record, 1));
 
     EXPECT_THAT(_record->events, ElementsAre("unlink 1", "free 1"));
 }
@@ -164,10 +164,10 @@ TEST_F(DeferDeleteTest, NoMapUpdateRunning_UnlinksThenFreesInline)
 TEST_F(DeferDeleteTest, Null_DoesNothing)
 {
     Tracked* const nothing = nullptr;
-    MapThreading::DeferDelete(nothing);
+    Acore::MapThreading::DeferDelete(nothing);
 
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(nothing);
+    Acore::MapThreading::DeferDelete(nothing);
     sMapMgr->SetMapsUpdatingForTest(false);
 
     EXPECT_TRUE(_record->events.empty());
@@ -176,10 +176,10 @@ TEST_F(DeferDeleteTest, Null_DoesNothing)
 TEST_F(DeferDeleteTest, TestTickMarksMapUpdateRunning)
 {
     sMapMgr->SetMapsUpdatingForTest(true);
-    EXPECT_TRUE(MapThreading::IsMapUpdateRunning());
+    EXPECT_TRUE(Acore::MapThreading::IsMapUpdateRunning());
 
     sMapMgr->SetMapsUpdatingForTest(false);
-    EXPECT_FALSE(MapThreading::IsMapUpdateRunning());
+    EXPECT_FALSE(Acore::MapThreading::IsMapUpdateRunning());
 }
 
 // In a grid task the object goes to the task's map, freed at the start of that map's next update, not by the world
@@ -188,8 +188,8 @@ TEST_F(DeferDeleteTest, ColourPass_QueuedOnTaskMap_FreedAtMapsNextUpdate)
 {
     sMapMgr->SetMapsUpdatingForTest(true);
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-        MapThreading::DeferDelete(new Tracked(_record, 1));
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::DeferDelete(new Tracked(_record, 1));
     }
 
     EXPECT_TRUE(_record->events.empty());
@@ -209,8 +209,8 @@ TEST_F(DeferDeleteTest, ColourPass_CrossMapType_FreedByWorldDrain)
 {
     sMapMgr->SetMapsUpdatingForTest(true);
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-        MapThreading::DeferDelete(new CrossMapTracked(_record, 1));
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::DeferDelete(new CrossMapTracked(_record, 1));
     }
 
     _map->FreeRetiredObjects();
@@ -225,7 +225,7 @@ TEST_F(DeferDeleteTest, ColourPass_CrossMapType_FreedByWorldDrain)
 TEST_F(DeferDeleteTest, OutsideTask_NoMap_FreedByWorldDrain)
 {
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(new Tracked(_record, 1));
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 1));
     EXPECT_TRUE(_record->events.empty());
 
     sMapMgr->SetMapsUpdatingForTest(false);
@@ -236,7 +236,7 @@ TEST_F(DeferDeleteTest, OutsideTask_NoMap_FreedByWorldDrain)
 TEST_F(DeferDeleteTest, OutsideTask_GivenMap_FreedAtThatMapsNextUpdate)
 {
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(new Tracked(_record, 1), _map);
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 1), _map);
 
     sMapMgr->SetMapsUpdatingForTest(false);
     EXPECT_TRUE(_record->events.empty());
@@ -252,7 +252,7 @@ TEST_F(DeferDeleteTest, OutsideTask_WorldObject_FreedAtOwnMapsNextUpdate)
     creature->SetupForCombatTest(_map, 1, 50001);
 
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(creature);
+    Acore::MapThreading::DeferDelete(creature);
 
     sMapMgr->SetMapsUpdatingForTest(false);
     EXPECT_TRUE(_record->events.empty());
@@ -265,9 +265,9 @@ TEST_F(DeferDeleteTest, OutsideTask_WorldObject_FreedAtOwnMapsNextUpdate)
 TEST_F(DeferDeleteTest, Drain_UnlinksAllBeforeFreeingAny)
 {
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(new TrackedWithUnlink(_record, 1));
-    MapThreading::DeferDelete(new Tracked(_record, 2));
-    MapThreading::DeferDelete(new TrackedWithUnlink(_record, 3));
+    Acore::MapThreading::DeferDelete(new TrackedWithUnlink(_record, 1));
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 2));
+    Acore::MapThreading::DeferDelete(new TrackedWithUnlink(_record, 3));
     sMapMgr->SetMapsUpdatingForTest(false);
 
     EXPECT_THAT(_record->events, ElementsAre("unlink 1", "unlink 3", "free 1", "free 2", "free 3"));
@@ -276,18 +276,18 @@ TEST_F(DeferDeleteTest, Drain_UnlinksAllBeforeFreeingAny)
 // DeferDelete asserts while InDrainFreeStep() is true: set around the destructors only, cleared afterwards
 TEST_F(DeferDeleteTest, FreeStepGuard_SetOnlyWhileDestructorsRun)
 {
-    EXPECT_FALSE(MapThreading::InDrainFreeStep());
+    EXPECT_FALSE(Acore::MapThreading::InDrainFreeStep());
 
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(new Tracked(_record, 1));
-    EXPECT_FALSE(MapThreading::InDrainFreeStep());
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 1));
+    EXPECT_FALSE(Acore::MapThreading::InDrainFreeStep());
     sMapMgr->SetMapsUpdatingForTest(false);
 
     EXPECT_TRUE(_record->freedInFreeStep);
-    EXPECT_FALSE(MapThreading::InDrainFreeStep());
+    EXPECT_FALSE(Acore::MapThreading::InDrainFreeStep());
 
     // An inline free is not a drain's free step
-    MapThreading::DeferDelete(new Tracked(_record, 2));
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 2));
     EXPECT_FALSE(_record->freedInFreeStep);
 }
 
@@ -298,8 +298,8 @@ TEST_F(DeferDeleteTest, MapDestroyedDuringTick_QueuedObjectsMoveToWorldDrain)
 
     sMapMgr->SetMapsUpdatingForTest(true);
     {
-        MapThreading::ScopedColourPass pass(instance, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-        MapThreading::DeferDelete(new Tracked(_record, 1));
+        Acore::MapThreading::ScopedColourPass pass(instance, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::DeferDelete(new Tracked(_record, 1));
     }
 
     delete instance;
@@ -315,7 +315,7 @@ TEST_F(DeferDeleteTest, MapDestroyedBetweenTicks_FreesQueuedObjects)
     TestMap* instance = new TestMap();
 
     sMapMgr->SetMapsUpdatingForTest(true);
-    MapThreading::DeferDelete(new Tracked(_record, 1), instance);
+    Acore::MapThreading::DeferDelete(new Tracked(_record, 1), instance);
     sMapMgr->SetMapsUpdatingForTest(false);
     EXPECT_TRUE(_record->events.empty());
 

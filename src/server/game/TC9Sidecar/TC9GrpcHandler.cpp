@@ -133,7 +133,7 @@ RemoveItemsWithGuidsFromPlayerResponse ToCloud9GrpcHandler::RemoveItemsWithGuids
         item->SetState(ITEM_CHANGED);
         item->SaveToDB(trans);
 
-        MapThreading::DeferDelete(item);
+        Acore::MapThreading::DeferDelete(item);
     }
 
     if (itemsFound > 0)

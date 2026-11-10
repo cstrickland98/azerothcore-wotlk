@@ -61,7 +61,7 @@ void Corpse::RemoveFromWorld()
     {
         auto storeGuard = GetMap()->LockObjectsStoreForWrite();
         GetMap()->GetObjectsStore().Remove<Corpse>(GetGUID());
-        GetMap()->NoteRemovedFromWorldDuringPhase(this);
+        GetMap()->NoteRemovedFromWorldDuringPass(this);
     }
 
     WorldObject::RemoveFromWorld();

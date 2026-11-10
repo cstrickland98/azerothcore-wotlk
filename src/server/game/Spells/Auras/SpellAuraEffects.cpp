@@ -955,8 +955,9 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
                 // then, so the tick lands as it would have here even when the aura expires or is removed meanwhile.
                 Unit* target = aurApp->GetTarget();
                 Map* map = target->FindMap();
-                if (map && (!map->CanWriteNow(target) || (caster && caster != target && map->CanWriteNow(caster)
-                    && MapThreading::IsSerialInteraction(caster, target))))
+                if (map && (!Acore::MapThreading::CanChange(target) || (caster && caster != target
+                    && Acore::MapThreading::CanChange(caster)
+                    && Acore::MapThreading::IsSerialInteraction(caster, target))))
                 {
                     // The held aura keeps this effect alive, and a removed application is freed on the next map
                     // update at the earliest (DeferDelete)
@@ -1162,11 +1163,11 @@ namespace
         bool const _wasInTick;
     };
 
-    // True when this thread may write the caster of an aura effect ticking on target: always outside a parallel
-    // phase of the map, and inside one when the caster lies in the region of the running grid task.
+    // True when this thread may write the caster of an aura effect ticking on target: always outside a colour
+    // pass of the map, and inside one when the caster lies in the region of the running grid task.
     bool CanWriteCaster(Unit const* target, Unit const* caster)
     {
-        return !caster || target->GetMap()->CanWriteNow(caster);
+        return !caster || Acore::MapThreading::CanChange(caster);
     }
 
     // Runs fn(caster, target) on the caster's owner (Map::RunOnOwner): now when the caster is nullptr or may be
@@ -5814,7 +5815,7 @@ void AuraEffect::HandleBindSight(AuraApplication const* aurApp, uint8 mode, bool
         return;
 
     // the caster can be far from the unit it sees through; by GUID, the removal still resets a target that is gone
-    if (target->GetMap()->CanWriteNow(caster))
+    if (Acore::MapThreading::CanChange(caster))
     {
         caster->ToPlayer()->SetViewpoint(target, apply);
         return;

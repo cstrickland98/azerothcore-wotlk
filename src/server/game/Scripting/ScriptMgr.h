@@ -97,7 +97,7 @@ namespace Acore::ChatCommands
     struct ChatCommandBuilder;
 }
 
-namespace MapThreading
+namespace Acore::MapThreading
 {
     struct ScriptAllowEntry;
 }
@@ -156,7 +156,7 @@ public: /* Unloading */
 public: /* Map threading */
     // Adds a module's table of scripts certified for colour passes (see MapThreadingAllowlist.h). Call it from the
     // module's script loader; the table must outlive the server, and is checked once all scripts are loaded.
-    void AddMapThreadingScriptAllowTable(MapThreading::ScriptAllowEntry const* entries, std::size_t count);
+    void AddMapThreadingScriptAllowTable(Acore::MapThreading::ScriptAllowEntry const* entries, std::size_t count);
 
     // Whether a loaded script enables a hook that can fire inside a colour pass without a certified allowlist entry
     // for it, and the names of those scripts; known once all scripts are loaded
@@ -789,7 +789,7 @@ private:
     void CheckMapThreadingScripts();
 
     // mt-check: allow MT010 filled by module script loaders at startup, read-only once maps update
-    std::vector<std::pair<MapThreading::ScriptAllowEntry const*, std::size_t>> _moduleScriptAllowTables;
+    std::vector<std::pair<Acore::MapThreading::ScriptAllowEntry const*, std::size_t>> _moduleScriptAllowTables;
     // mt-check: allow MT010 set once at startup, read-only once maps update
     std::vector<std::string> _uncertifiedColourPassScripts;
 };
@@ -820,8 +820,8 @@ public:
 
     // Map threading, filled once at startup by ScriptMgr::CheckMapThreadingScripts and read-only after. Indexed by
     // hook: empty when every script that enables the hook may run it in a colour pass, otherwise what the report of
-    // MapThreading::RULE_SCRIPT_HOOK says. A script type the allowlist does not classify has no entries, so any of
-    // its hooks is reported. A type without a hook enum (ColourPassWholeType) has one entry for all its hooks.
+    // Acore::MapThreading::RULE_SCRIPT_HOOK says. A script type the allowlist does not classify has no entries, so any
+    // of its hooks is reported. A type without a hook enum (ColourPassWholeType) has one entry for all its hooks.
     // mt-check: allow MT020 written once at startup before any map updates, read-only after
     static std::vector<std::string> ColourPassRefusals;
     // mt-check: allow MT020 written once at startup before any map updates, read-only after
@@ -831,14 +831,15 @@ public:
     // map has run a colour pass, one relaxed load.
     static void CheckColourPassHook(std::size_t hook, char const* site)
     {
-        if (!MapThreading::InCheckedPass())
+        if (!Acore::MapThreading::InCheckedPass())
             return;
 
         if (hook >= ColourPassRefusals.size())
-            MapThreading::ReportViolation(MapThreading::RULE_SCRIPT_HOOK, site, nullptr,
+            Acore::MapThreading::ReportViolation(Acore::MapThreading::RULE_SCRIPT_HOOK, site, nullptr,
                 "ran a hook of a script type the map threading allowlist does not classify");
         else if (!ColourPassRefusals[hook].empty())
-            MapThreading::ReportViolation(MapThreading::RULE_SCRIPT_HOOK, site, nullptr, ColourPassRefusals[hook]);
+            Acore::MapThreading::ReportViolation(Acore::MapThreading::RULE_SCRIPT_HOOK, site, nullptr,
+                ColourPassRefusals[hook]);
     }
 
     // The same for the dispatch of a type without a hook enum (ExecuteScript and friends); other types check their

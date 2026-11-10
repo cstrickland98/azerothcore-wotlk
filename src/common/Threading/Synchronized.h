@@ -73,7 +73,7 @@ namespace Acore
         [[nodiscard]] Guard<T const> Lock() const { return Guard<T const>(_value, _lock); }
 
         // The value without the lock, for a caller that knows no other thread can reach it now (its map runs no
-        // parallel phase) and must iterate in place while the loop body changes the value through other calls.
+        // colour pass) and must iterate in place while the loop body changes the value through other calls.
         [[nodiscard]] T& Unguarded() { return _value; }
         [[nodiscard]] T const& Unguarded() const { return _value; }
 

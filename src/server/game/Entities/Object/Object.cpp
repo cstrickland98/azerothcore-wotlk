@@ -67,17 +67,17 @@
 // Items are Objects but not WorldObjects and have no grid; only world objects are checked. Checked in colour passes,
 // and, in builds with map-thread checks, in the serial steps of a map update for changes to another map's objects.
 #ifdef ACORE_MAP_THREAD_CHECKS
-#define MT_FIELDS_CHECKED() (MapThreading::InCheckedPass() || MapThreading::Current().updatingMap)
+#define ACORE_FIELDS_CHECKED() (Acore::MapThreading::InCheckedPass() || Acore::MapThreading::Current().updatingMap)
 #else
-#define MT_FIELDS_CHECKED() MapThreading::InCheckedPass()
+#define ACORE_FIELDS_CHECKED() Acore::MapThreading::InCheckedPass()
 #endif
 
-#define MT_ASSERT_FIELDS_WRITABLE() \
+#define ACORE_ASSERT_FIELDS_OWNED() \
     do \
     { \
-        if (MT_FIELDS_CHECKED() && \
+        if (ACORE_FIELDS_CHECKED() && \
             isType(TYPEMASK_UNIT | TYPEMASK_PLAYER | TYPEMASK_GAMEOBJECT | TYPEMASK_DYNAMICOBJECT | TYPEMASK_CORPSE)) \
-            MT_ASSERT_WRITABLE(static_cast<WorldObject const*>(this)); \
+            ACORE_ASSERT_OWNED(static_cast<WorldObject const*>(this)); \
     } while (0)
 
 constexpr float VisibilityDistances[AsUnderlyingType(VisibilityDistanceType::Max)] =
@@ -109,15 +109,15 @@ WorldObject::~WorldObject()
 {
 #ifdef ACORE_DRAIN_BACKSTOP
     // An object that was in the world may still be held by another thread of a running map update: it must be freed
-    // through MapThreading::DeferDelete. Never in a run with one thread per map, where no map update counts as
+    // through Acore::MapThreading::DeferDelete. Never in a run with one thread per map, where no map update counts as
     // running. Logged rather than asserted while delete sites are being moved to DeferDelete.
-    if (_enteredWorld && !_drainReleased && MapThreading::IsMapUpdateRunning())
+    if (_enteredWorld && !_drainReleased && Acore::MapThreading::IsMapUpdateRunning())
     {
         static std::atomic<uint32> logged{0};
         if (logged.fetch_add(1, std::memory_order_relaxed) < 100)
             LOG_ERROR("maps.threading", "{} ({}) freed with delete during a map update: another thread may still "
-                "hold it. Free it with MapThreading::DeferDelete. See doc/MapThreading.md.", GetGUID().ToString(),
-                m_name);
+                "hold it. Free it with Acore::MapThreading::DeferDelete. See doc/MapThreading.md.",
+                GetGUID().ToString(), m_name);
     }
 #endif
 
@@ -683,7 +683,7 @@ bool Object::_LoadIntoDataField(std::string const& data, uint32 startOffset, uin
 
 void Object::SetInt32Value(uint16 index, int32 value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (m_int32Values[index] != value)
@@ -697,7 +697,7 @@ void Object::SetInt32Value(uint16 index, int32 value)
 
 void Object::SetUInt32Value(uint16 index, uint32 value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (m_uint32Values[index] != value)
@@ -711,7 +711,7 @@ void Object::SetUInt32Value(uint16 index, uint32 value)
 
 void Object::UpdateUInt32Value(uint16 index, uint32 value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     Acore::RelaxedStore(m_uint32Values[index], value);
@@ -720,7 +720,7 @@ void Object::UpdateUInt32Value(uint16 index, uint32 value)
 
 void Object::SetUInt64Value(uint16 index, uint64 value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, true));
 
     if (*((uint64*) & (m_uint32Values[index])) != value)
@@ -736,7 +736,7 @@ void Object::SetUInt64Value(uint16 index, uint64 value)
 
 bool Object::AddGuidValue(uint16 index, ObjectGuid value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, true));
 
     if (value && !*((ObjectGuid*)&(m_uint32Values[index])))
@@ -756,7 +756,7 @@ bool Object::AddGuidValue(uint16 index, ObjectGuid value)
 
 bool Object::RemoveGuidValue(uint16 index, ObjectGuid value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, true));
 
     if (value && *((ObjectGuid*)&(m_uint32Values[index])) == value)
@@ -776,7 +776,7 @@ bool Object::RemoveGuidValue(uint16 index, ObjectGuid value)
 
 void Object::SetGuidValue(uint16 index, ObjectGuid value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, true));
 
     if (*((ObjectGuid*)&(m_uint32Values[index])) != value)
@@ -792,7 +792,7 @@ void Object::SetGuidValue(uint16 index, ObjectGuid value)
 
 void Object::SetFloatValue(uint16 index, float value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (m_floatValues[index] != value)
@@ -806,7 +806,7 @@ void Object::SetFloatValue(uint16 index, float value)
 
 void Object::SetByteValue(uint16 index, uint8 offset, uint8 value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (offset > 3)
@@ -827,7 +827,7 @@ void Object::SetByteValue(uint16 index, uint8 offset, uint8 value)
 
 void Object::SetUInt16Value(uint16 index, uint8 offset, uint16 value)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (offset > 1)
@@ -896,7 +896,7 @@ void Object::ApplyModPositiveFloatValue(uint16 index, float  val, bool apply)
 
 void Object::SetFlag(uint16 index, uint32 newFlag)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
     uint32 oldval = m_uint32Values[index];
     uint32 newval = oldval | newFlag;
@@ -912,7 +912,7 @@ void Object::SetFlag(uint16 index, uint32 newFlag)
 
 void Object::RemoveFlag(uint16 index, uint32 oldFlag)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
     ASSERT(m_uint32Values);
 
@@ -964,7 +964,7 @@ void Object::ApplyModFlag(uint16 index, uint32 flag, bool apply)
 
 void Object::SetByteFlag(uint16 index, uint8 offset, uint8 newFlag)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (offset > 3)
@@ -984,7 +984,7 @@ void Object::SetByteFlag(uint16 index, uint8 offset, uint8 newFlag)
 
 void Object::RemoveByteFlag(uint16 index, uint8 offset, uint8 oldFlag)
 {
-    MT_ASSERT_FIELDS_WRITABLE();
+    ACORE_ASSERT_FIELDS_OWNED();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
     if (offset > 3)
@@ -1131,7 +1131,7 @@ WorldObject::WorldObject() : WorldLocation(),
     LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), m_zoneScript(nullptr),
     _zoneId(0), _areaId(0), _floorZ(INVALID_HEIGHT), _outdoors(false), _liquidData(), _updatePositionData(false), m_transport(nullptr),
     m_currMap(nullptr), _heartbeatTimer(HEARTBEAT_INTERVAL), m_InstanceId(0), m_phaseMask(PHASEMASK_NORMAL), m_useCombinedPhases(true),
-    m_notifyflags(0), m_executed_notifies(0), _outOfWorldOwnerTask(MapThreading::Current().task),
+    m_notifyflags(0), m_executed_notifies(0), _outOfWorldOwnerTask(Acore::MapThreading::Current().task),
     _objectVisibilityContainer(this)
 {
     m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE | GHOST_VISIBILITY_GHOST);
@@ -1290,7 +1290,7 @@ void WorldObject::ProcessPositionDataChanged(PositionFullTerrainStatus const& da
 
 void WorldObject::SetLaneReasons(uint8 mask, uint8 reasons)
 {
-    mask &= uint8(~MapThreading::LANE_FOLDED);
+    mask &= uint8(~Acore::MapThreading::LANE_FOLDED);
     if (!mask)
         return;
 
@@ -1298,7 +1298,7 @@ void WorldObject::SetLaneReasons(uint8 mask, uint8 reasons)
     // applies at the end of the pass, after any change queued before it. Anywhere else nothing checks lanes until the
     // next pass.
     Map* map = FindMap();
-    if (map && map == MapThreading::Current().map && IsInWorld())
+    if (map && map == Acore::MapThreading::Current().map && IsInWorld())
         map->LatchLaneReasons(this, mask, reasons);
     else
         ApplyLaneReasons(mask, reasons);
@@ -1328,7 +1328,7 @@ void WorldObject::RemoveFromWorld()
 
     // Out of the world the object belongs to the task removing it (none in a serial step). Set while it is still in
     // the world, so there is no moment out of the world with a stale owner
-    _outOfWorldOwnerTask = MapThreading::Current().task;
+    _outOfWorldOwnerTask = Acore::MapThreading::Current().task;
 
     RemoveFromMapVisibilityOverrideContainers();
 
@@ -2452,7 +2452,7 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     // the summon enters its grid at the end of the pass. Notify them there, right after.
     if (summon->GetParkedByTask())
     {
-        DeferToPhaseEnd([this, summonGuid = summon->GetGUID()]()
+        AtPassEnd([this, summonGuid = summon->GetGUID()]()
         {
             WorldObject* obj = FindObjectForDeferredOp(summonGuid);
             if (Creature* parked = obj ? obj->ToCreature() : nullptr; parked && parked->IsInWorld())

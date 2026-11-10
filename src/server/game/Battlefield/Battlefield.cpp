@@ -763,7 +763,7 @@ void BfGraveyard::SetSpirit(Creature* spirit, TeamId team)
 
     SpiritGuide[team] = spirit->GetGUID();
     spirit->SetReactState(REACT_PASSIVE);
-    spirit->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+    spirit->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT, Acore::MapThreading::LANE_ZONE_SCRIPT);
 }
 
 float BfGraveyard::GetDistance(Player* player)
@@ -811,7 +811,7 @@ Creature* Battlefield::SpawnCreature(uint32 entry, float x, float y, float z, fl
         creature->SetFaction(BattlefieldFactions[teamId]);
 
     creature->SetHomePosition(x, y, z, o);
-    creature->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+    creature->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT, Acore::MapThreading::LANE_ZONE_SCRIPT);
 
     // force using DB speeds -- do we really need this?
     creature->SetSpeed(MOVE_WALK, cinfo->speed_walk);
@@ -839,7 +839,7 @@ GameObject* Battlefield::SpawnGameObject(uint32 entry, float x, float y, float z
         return nullptr;
     }
 
-    go->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+    go->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT, Acore::MapThreading::LANE_ZONE_SCRIPT);
     map->AddToMap(go);
     go->setActive(true);
 
@@ -928,7 +928,7 @@ bool BfCapturePoint::SetCapturePointData(GameObject* capturePoint, TeamId team)
     LOG_DEBUG("bg.battlefield", "Creating capture point {}", capturePoint->GetEntry());
 
     CapturePoint = capturePoint->GetGUID();
-    capturePoint->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+    capturePoint->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT, Acore::MapThreading::LANE_ZONE_SCRIPT);
 
     // check info existence
     GameObjectTemplate const* goinfo = capturePoint->GetGOInfo();

@@ -62,7 +62,7 @@ class MMapData
 
 public:
     dtNavMesh const* GetNavMesh() const { return _navMesh.get(); }
-    // Query of the calling thread: one per map worker (see MapUpdate.ThreadsPerMap), slot 0 outside a parallel phase
+    // Query of the calling thread: one per map worker (see MapUpdate.ThreadsPerMap), slot 0 outside a colour pass
     dtNavMeshQuery const* GetNavMeshQuery();
 
 protected:
@@ -80,7 +80,7 @@ public:
     MapCollisionData(Map const& map, Map const* parentMap);
     ~MapCollisionData() = default;
 
-    // While a parallel phase of the map runs, tile loads are queued and run by LoadPendingTiles at the phase boundary
+    // While a colour pass of the map runs, tile loads are queued and run by LoadPendingTiles at the pass boundary
     int LoadVMapTile(uint32 tileX, uint32 tileY);
     int LoadMMapTile(uint32 tileX, uint32 tileY);
     void LoadPendingTiles();

@@ -48,14 +48,14 @@ class WorldSession;
 #endif
 
 // Thread ownership for maps updated by several threads (MapUpdate.ThreadsPerMap > 1).
-// A continent tick runs four parallel phases; in each, every task owns one grid of one
+// A continent tick runs four colour passes; in each, every task owns one grid of one
 // colour and may write objects in that grid and its eight neighbours (always a different
 // colour, hence idle). See modules/mod-playerbots/.agents/plans/bot-perf/bot-perf.INTRAMAP.DESIGN.md
-namespace MapThreading
+namespace Acore::MapThreading
 {
     struct Context
     {
-        Map* map = nullptr;         // map whose parallel phase this thread is running; nullptr outside a phase
+        Map* map = nullptr;         // map whose colour pass this thread is running; nullptr outside a colour pass
         uint32 workerIndex = 0;     // slot into the map's per-worker scratch; 0 is the map's own update thread
         int32 gridX = -1;           // grid of the task being run; -1 outside a task
         int32 gridY = -1;
@@ -85,7 +85,7 @@ namespace MapThreading
     {
         char const* rule = nullptr;             // RULE_* id
         char const* site = nullptr;             // function that broke the rule, as given to ReportViolation
-        uint32 mapId = 0;                       // 0 also outside a parallel phase
+        uint32 mapId = 0;                       // 0 also outside a colour pass
         int32 taskGridX = -1;                   // grid of the running task; -1 outside a task
         int32 taskGridY = -1;
         int32 objectGridX = -1;                 // grid of the object (Map::GetObjectGridCoord); -1 when unknown
@@ -122,7 +122,7 @@ namespace MapThreading
     constexpr uint8 LANE_FOLDED = LANE_VEHICLE | LANE_CONTROLLER_GROUP | LANE_FORMATION;
 
     Context& Current();             // thread_local
-    bool InParallelPhase();         // Current().map != nullptr
+    bool InColourPassTask();         // Current().map != nullptr
 
     // Set when the first colour pass of any map starts (ArmChecks), never cleared. Read through InCheckedPass.
     extern std::atomic<bool> ChecksArmed;
@@ -132,11 +132,11 @@ namespace MapThreading
     // run a colour pass (MapUpdate.ThreadsPerMap = 1), one relaxed load and nothing else.
     inline bool InCheckedPass()
     {
-        return ChecksArmed.load(std::memory_order_relaxed) && InParallelPhase();
+        return ChecksArmed.load(std::memory_order_relaxed) && InColourPassTask();
     }
 
-    // Whether the running task may change obj. True outside a phase, and under a visibility pair lock
-    // (ScopedPairLockedWrite). In a phase:
+    // Whether the running task may change obj. True outside a colour pass, and under a visibility pair lock
+    // (ScopedPairLockedWrite). In a colour pass:
     // - an object on another map never is: that map updates on its own thread (change it through MapMgr::AtTickEnd);
     // - a parked object (ParkedAdds) is the parking task's only;
     // - an object not in the world is the task's only if the task created it or took it out of the world
@@ -144,25 +144,32 @@ namespace MapThreading
     // - an object in the world is the task's when it is in the task's grid or the half of a neighbour grid facing it.
     bool IsWritable(WorldObject const* obj);
     // Whether the running task may read obj's containers, strings and sub-objects (current spell, motion master,
-    // vehicle kit, charm info), not only its published fields (GetPublished*). True outside a phase, and in a phase
-    // for an object the task may change (IsWritable) or an object of this map in the world, in no other task's
-    // parking, standing in the task's owned area: whatever its lane, nothing changes such an object while the pass
-    // runs. Any other object (another map, beyond the owned area, out of the world) may be changed by another thread
-    // at this moment. A read test only: it never allows a change.
+    // vehicle kit, charm info), not only its published fields (GetPublished*). True outside a colour pass, and in a
+    // colour pass for an object the task may change (IsWritable) or an object of this map in the world, in no other
+    // task's parking, standing in the task's owned area: whatever its lane, nothing changes such an object while the
+    // pass runs. Any other object (another map, beyond the owned area, out of the world) may be changed by another
+    // thread at this moment. A read test only: it never allows a change.
     bool CanReadContainers(WorldObject const* obj);
+    // CanChange without its fast path: call CanChange
+    bool CanChangeInColourPass(WorldObject const* obj);
     // Whether the running task may change obj and run its code: IsWritable, and obj is not in the serial lane
     // (WorldObject::IsSerialLane). A serial-lane object in the owned area is safe to write, but its scripts must not
     // run in a colour pass, so interactions with it are queued (RunOnOwner) for a serial step. Its creator still sets
-    // it up directly while it is not in the world yet or parked by this task. True outside a phase.
-    bool CanChange(WorldObject const* obj);
+    // it up directly while it is not in the world yet or parked by this task. True outside a colour pass, where it
+    // costs one relaxed load until a map has run a colour pass (InCheckedPass).
+    inline bool CanChange(WorldObject const* obj)
+    {
+        return !InCheckedPass() || CanChangeInColourPass(obj);
+    }
     // Whether a hit, tick or proc between a and b must leave the colour pass: either side is a unit that carries an
     // aura whose scripts run code during interactions without an allowlist entry (Unit::HasSerialInteractionAuras).
-    // The unit's own update stays in the colour pass. False outside a phase.
+    // The unit's own update stays in the colour pass. False outside a colour pass.
     bool IsSerialInteraction(WorldObject const* a, WorldObject const* b);
     // Whether MapUpdate.ThreadsPerMap or its emulation lets continents update in colour passes. Lane reasons are worked
     // out only then, so maps on one thread never pay for them.
     bool ColourPassesConfigured();
-    // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a phase.
+    // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a colour
+    // pass.
     bool IsPositionWritable(float x, float y);
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
     // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; true when obj has no
@@ -271,8 +278,8 @@ namespace MapThreading
     // Test seam: makes the current thread look like the grid task of (gridX, gridY) in a colour pass of map, for the
     // checks above, and restores the previous context when it goes out of scope. The task gets a new token, so an
     // object constructed in the scope belongs to it. It sets the thread's context only:
-    // map->IsParallelPhase() stays false, so Map::CanWriteNow, RunOnOwner and DeferToPhaseEnd behave as outside a
-    // phase. colour must be the grid's own, (gridX & 1) | ((gridY & 1) << 1); it is asserted, not stored.
+    // map->InColourPass() stays false, so RunOnOwner and AtPassEnd run their work at once, as outside a colour pass.
+    // colour must be the grid's own, (gridX & 1) | ((gridY & 1) << 1); it is asserted, not stored.
     class ScopedColourPass
     {
     public:
@@ -532,9 +539,9 @@ namespace MapThreading
         double capacityMs = 0.0;        // each pass's wall time times the threads that ran its tasks, summed
         double busiestWorkerMs = 0.0;   // each pass's busiest worker's task time, summed
         double meanWorkerMs = 0.0;      // each pass's task time per thread, summed
-        double passEndMs = 0.0;         // merging and replaying at the end of each pass (Map::FinishPhase)
+        double passEndMs = 0.0;         // merging and replaying at the end of each pass (Map::FinishPass)
         uint64 ownerOps = 0;            // changes queued for the owning grid task (Map::RunOnOwner)
-        uint64 passEndOps = 0;          // work queued for the end of the pass (Map::DeferToPhaseEnd), which holds
+        uint64 passEndOps = 0;          // work queued for the end of the pass (Map::AtPassEnd), which holds
                                         // the spell hits deferred on targets outside the casting task's area
         double retireMs = 0.0;          // freeing the map's retire list at the start of its updates
     };
@@ -563,43 +570,43 @@ namespace MapThreading
 // A serial-step change of an object on another map (RULE_CROSS_MAP_WRITE) is logged in builds with map-thread checks
 // (CMake MAP_THREAD_CHECKS) only: it is not a colour-pass rule, and maps on one thread run serial steps too.
 #ifdef ACORE_MAP_THREAD_CHECKS
-#define MT_CHECK_SERIAL_CROSS_MAP_WRITE(obj) \
+#define ACORE_CHECK_SERIAL_CROSS_MAP_WRITE(obj) \
     do \
     { \
-        if (MapThreading::IsCrossMapWrite(obj)) \
-            MapThreading::ReportSerialCrossMapWrite(__FUNCTION__, obj); \
+        if (Acore::MapThreading::IsCrossMapWrite(obj)) \
+            Acore::MapThreading::ReportSerialCrossMapWrite(__FUNCTION__, obj); \
     } while (0)
 #else
-#define MT_CHECK_SERIAL_CROSS_MAP_WRITE(obj) ((void)0)
+#define ACORE_CHECK_SERIAL_CROSS_MAP_WRITE(obj) ((void)0)
 #endif
 
 // In a colour pass: reports a change the running task may not make. Runs in every build; until a map has run a colour
-// pass it costs one relaxed load (InCheckedPass). In a serial step, see MT_CHECK_SERIAL_CROSS_MAP_WRITE.
-#define MT_ASSERT_WRITABLE(obj) \
+// pass it costs one relaxed load (InCheckedPass). In a serial step, see ACORE_CHECK_SERIAL_CROSS_MAP_WRITE.
+#define ACORE_ASSERT_OWNED(obj) \
     do \
     { \
-        if (MapThreading::InCheckedPass()) \
+        if (Acore::MapThreading::InCheckedPass()) \
         { \
-            if (!MapThreading::IsWritable(obj)) \
-                MapThreading::ReportViolation(__FUNCTION__, obj); \
+            if (!Acore::MapThreading::IsWritable(obj)) \
+                Acore::MapThreading::ReportViolation(__FUNCTION__, obj); \
         } \
         else \
-            MT_CHECK_SERIAL_CROSS_MAP_WRITE(obj); \
+            ACORE_CHECK_SERIAL_CROSS_MAP_WRITE(obj); \
     } while (0)
 
 // In a colour pass: reports a read of a container or sub-object (current spell, motion master, vehicle kit, charm
-// info) of an object another thread may be changing at this moment (MapThreading::CanReadContainers). Such a read goes
-// through a published field instead (GetPublished*, GetCurrentSpellIdRelaxed, GetMovementTypeRelaxed). Runs in every
-// build, as MT_ASSERT_WRITABLE.
-#define MT_ASSERT_READABLE(obj) \
+// info) of an object another thread may be changing at this moment (Acore::MapThreading::CanReadContainers). Such a
+// read goes through a published field instead (GetPublished*, GetCurrentSpellIdRelaxed, GetMovementTypeRelaxed). Runs
+// in every build, as ACORE_ASSERT_OWNED.
+#define ACORE_ASSERT_READABLE(obj) \
     do \
     { \
-        if (MapThreading::InCheckedPass() && !MapThreading::CanReadContainers(obj)) \
-            MapThreading::ReportViolation(__FUNCTION__, obj); \
+        if (Acore::MapThreading::InCheckedPass() && !Acore::MapThreading::CanReadContainers(obj)) \
+            Acore::MapThreading::ReportViolation(__FUNCTION__, obj); \
     } while (0)
 
-// Opens a MapThreading::ScopedPairLockedWrite for the rest of the enclosing scope. It does nothing when the locks were
-// not taken, which is always the case on maps that update on one thread.
-#define MT_PAIR_LOCKED_WRITE_SCOPE(held) MapThreading::ScopedPairLockedWrite const mtPairLockedWrite(held)
+// Opens a Acore::MapThreading::ScopedPairLockedWrite for the rest of the enclosing scope. It does nothing when the
+// locks were not taken, which is always the case on maps that update on one thread.
+#define ACORE_PAIR_LOCKED_WRITE_SCOPE(held) Acore::MapThreading::ScopedPairLockedWrite const mtPairLockedWrite(held)
 
 #endif // ACORE_MAP_THREADING_H

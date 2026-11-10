@@ -102,7 +102,7 @@ class SpellInfo;
 struct CastSpellTargetArg;
 enum SpellCastResult : uint8;
 
-namespace MapThreading::Detail
+namespace Acore::MapThreading::Detail
 {
     struct Deleter;
 }
@@ -115,7 +115,7 @@ static constexpr Milliseconds HEARTBEAT_INTERVAL = 5s + 200ms;
 
 class Object
 {
-    friend struct MapThreading::Detail::Deleter;
+    friend struct Acore::MapThreading::Detail::Deleter;
 public:
     [[nodiscard]] bool IsInWorld() const { return m_inWorld; }
     // IsInWorld for other threads, which may read it while this object's owner adds it to or removes it from the world
@@ -257,8 +257,8 @@ public:
 
 protected:
     Object();
-    // Not public: objects another thread can reach (world objects, items) are freed through MapThreading::DeferDelete,
-    // never through a pointer to this base
+    // Not public: objects another thread can reach (world objects, items) are freed through
+    // Acore::MapThreading::DeferDelete, never through a pointer to this base
     virtual ~Object();
 
     void _InitValues();
@@ -496,11 +496,11 @@ private:
 
 class WorldObject : public Object, public WorldLocation
 {
-    friend struct MapThreading::Detail::Deleter;
+    friend struct Acore::MapThreading::Detail::Deleter;
 protected:
     explicit WorldObject();
-    // Not public: a world object another thread can reach is freed through MapThreading::DeferDelete, and only the
-    // concrete types (Creature, Player, ...) can be deleted directly, on paths the map-threading checker sees
+    // Not public: a world object another thread can reach is freed through Acore::MapThreading::DeferDelete, and only
+    // the concrete types (Creature, Player, ...) can be deleted directly, on paths the map-threading checker sees
     ~WorldObject() override;
 public:
     virtual void Update(uint32 diff);
@@ -510,7 +510,7 @@ public:
     void AddToWorld() override;
     void RemoveFromWorld() override;
 
-    // Called by MapThreading::DeferDelete right before it deletes the object; see ~WorldObject
+    // Called by Acore::MapThreading::DeferDelete right before it deletes the object; see ~WorldObject
     void MarkDrainReleased()
     {
 #ifdef ACORE_DRAIN_BACKSTOP
@@ -519,30 +519,31 @@ public:
     }
 
     // While the object is out of the world: the token of the colour-pass task that created it or took it out of the
-    // world (MapThreading::Context::task), the only task that may change it until it enters the world again; 0 when
-    // that happened outside a colour pass. Read only while the object is out of the world. See
-    // MapThreading::IsWritable.
+    // world (Acore::MapThreading::Context::task), the only task that may change it until it enters the world again; 0
+    // when that happened outside a colour pass. Read only while the object is out of the world. See
+    // Acore::MapThreading::IsWritable.
     [[nodiscard]] uint16 GetOutOfWorldOwnerTask() const { return _outOfWorldOwnerTask; }
 
-    // The map update (MapThreading::NewUpdateTick) in which a map running colour passes last updated this object, so
-    // no grid task updates it twice in one tick. Only that map's update writes it; 0 before the first such update.
+    // The map update (Acore::MapThreading::NewUpdateTick) in which a map running colour passes last updated this
+    // object, so no grid task updates it twice in one tick. Only that map's update writes it; 0 before the first such
+    // update.
     [[nodiscard]] uint32 GetLastUpdateTick() const { return m_lastUpdateTick; }
     void SetLastUpdateTick(uint32 tick) { m_lastUpdateTick = tick; }
 
     // While a colour-pass task has the object parked (Map::AddToMap outside the task's owned area): that task's token
-    // (MapThreading::Context::task), the only task that may change it until the end of the pass puts it in its grid;
-    // 0 otherwise. Written by the parking task and, outside the passes, by the map's update thread.
+    // (Acore::MapThreading::Context::task), the only task that may change it until the end of the pass puts it in its
+    // grid; 0 otherwise. Written by the parking task and, outside the passes, by the map's update thread.
     [[nodiscard]] uint16 GetParkedByTask() const { return _parkedByTask; }
     void SetParkedByTask(uint16 task) { _parkedByTask = task; }
 
-    // The object's lane on a map updated in colour passes: a mask of MapThreading::LaneReason, 0 when it runs in the
-    // colour passes. Written only between passes (SetLaneReasons, Map::BuildGridTasks), so it never changes while a
+    // The object's lane on a map updated in colour passes: a mask of Acore::MapThreading::LaneReason, 0 when it runs in
+    // the colour passes. Written only between passes (SetLaneReasons, Map::BuildGridTasks), so it never changes while a
     // pass runs and a task may read it for any object in its owned area.
     [[nodiscard]] uint8 GetLaneReasons() const { return _laneReasons; }
     [[nodiscard]] bool IsSerialLane() const { return _laneReasons != 0; }
-    // Sets the object's own reasons in mask to those in reasons (never MapThreading::LANE_FOLDED). Made in a colour
-    // pass of the object's map, the change waits for the end of the pass, so neither the object's update nor a check
-    // another task made against the old lane sees it change halfway.
+    // Sets the object's own reasons in mask to those in reasons (never Acore::MapThreading::LANE_FOLDED). Made in a
+    // colour pass of the object's map, the change waits for the end of the pass, so neither the object's update nor a
+    // check another task made against the old lane sees it change halfway.
     void SetLaneReasons(uint8 mask, uint8 reasons);
     // The change itself, between passes
     void ApplyLaneReasons(uint8 mask, uint8 reasons)
@@ -960,7 +961,7 @@ private:
 
 #ifdef ACORE_DRAIN_BACKSTOP
     bool _enteredWorld = false;                         // ever added to the world, so other threads may hold it
-    bool _drainReleased = false;                        // freed through MapThreading::DeferDelete
+    bool _drainReleased = false;                        // freed through Acore::MapThreading::DeferDelete
 #endif
 };
 

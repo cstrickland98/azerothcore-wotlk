@@ -131,7 +131,7 @@ void Pet::RemoveFromWorld()
         Unit::RemoveFromWorld();
         auto storeGuard = GetMap()->LockObjectsStoreForWrite();
         GetMap()->GetObjectsStore().Remove<Creature>(GetGUID());
-        GetMap()->NoteRemovedFromWorldDuringPhase(this);
+        GetMap()->NoteRemovedFromWorldDuringPass(this);
     }
 }
 
@@ -696,7 +696,7 @@ void Pet::Update(uint32 diff)
     auto removePet = [this](PetSaveMode mode, bool returnReagent)
     {
         Player* owner = GetOwner();
-        if (!owner || GetMap()->CanWriteNow(owner))
+        if (!owner || Acore::MapThreading::CanChange(owner))
         {
             Remove(mode, returnReagent);
             return;

@@ -139,7 +139,7 @@ bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
 {
     // While maps update in colour passes, map threads read the event state beside this one, and starting an event
     // spawns on every map. With one thread per map no tick holds a running map update, so this runs at once.
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         // Another call queued in the same tick may have changed the event first; then this one is dropped, as the
         // caller would have seen the new state had the first call run at once
@@ -214,7 +214,7 @@ bool GameEventMgr::StartEventNow(uint16 eventId, bool overwrite)
 
 void GameEventMgr::StopEvent(uint16 eventId, bool overwrite)
 {
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         // As in StartEvent: dropped when a call queued before it changed the event
         bool const wasActive = IsActiveEvent(eventId);
@@ -1838,7 +1838,7 @@ void GameEventMgr::HandleQuestComplete(uint32 quest_id)
     uint32 const condition = itr->second.Condition;
     float const num = itr->second.Num;
 
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         sMapMgr->AtTickEnd([eventId, condition, num]()
         {

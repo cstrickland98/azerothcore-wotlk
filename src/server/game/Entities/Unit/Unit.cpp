@@ -467,7 +467,7 @@ Unit::Unit() : WorldObject(),
 // Methods of class Unit
 Unit::~Unit()
 {
-    // A unit freed through MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
+    // A unit freed through Acore::MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
     // unit deleted directly unlinks here, as its destructor always did
     Unit::Unlink();
 
@@ -768,10 +768,10 @@ namespace
     Map* MapOfMoveLeavingOwnedArea(Unit const* unit, float x, float y)
     {
         Map* map = unit->FindMap();
-        if (!map || !map->IsParallelPhase() || MapThreading::Current().map != map)
+        if (!map || !map->InColourPass() || Acore::MapThreading::Current().map != map)
             return nullptr;
 
-        return MapThreading::IsPositionWritable(x, y) ? nullptr : map;
+        return Acore::MapThreading::IsPositionWritable(x, y) ? nullptr : map;
     }
 }
 
@@ -803,7 +803,7 @@ void Unit::UpdateSplinePosition()
     else if (Map* map = MapOfMoveLeavingOwnedArea(this, loc.x, loc.y))
     {
         // A charge, jump or knockback, or a long step after an update gap: the spline goes on from its own state
-        map->DeferToPhaseEnd([map, guid = GetGUID(), loc]()
+        map->AtPassEnd([map, guid = GetGUID(), loc]()
         {
             WorldObject* obj = map->FindObjectForDeferredOp(guid);
             if (Creature* creature = obj ? obj->ToCreature() : nullptr; creature && creature->IsInWorld())
@@ -1064,7 +1064,7 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         if (attacker && attacker->IsAIEnabled)
         {
             Map* map = victim->FindMap();
-            if (!map || map->CanWriteNow(attacker))
+            if (!map || Acore::MapThreading::CanChange(attacker))
                 attacker->GetAI()->DamageDealt(victim, damage, damagetype, damageSchoolMask);
             else
                 map->RunOnOwner(attacker, [victimGuid = victim->GetGUID(), damage, damagetype, damageSchoolMask](
@@ -1485,12 +1485,12 @@ SpellCastResult Unit::CastSpell(SpellCastTargets const& targets, SpellInfo const
         originalCaster = triggeredByAura->GetCasterGUID();
     }
 
-    // A cast by a caster in another task's area of a parallel map phase (an aura script reacting on its far target,
+    // A cast by a caster in another task's area during a colour pass (an aura script reacting on its far target,
     // a proc on the target's side, another unit's AI or script) would write the caster: it is queued on the caster's
     // owner instead, the end of the pass, with the targets resolved again by GUID, and reported as SPELL_CAST_OK.
     // The triggering aura effect is not kept (its owner may delete it in its own update before then); the original
     // caster it implied is. Item use never comes here: it prepares its spell itself, on the player's own task.
-    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         std::optional<CustomSpellValues> values;
         if (value)
@@ -2756,7 +2756,7 @@ void Unit::DealSplitDamage(Unit* attacker, Unit* caster, uint32 splitDamage, Spe
     DamageEffectType damageType, uint8 casterLevel, bool skipCombat, bool procWithDamageInfo)
 {
     // the split aura's caster can be far from the victim, in another task's area: its share is dealt on its owner
-    if (Map* map = caster->FindMap(); map && !map->CanWriteNow(caster))
+    if (Map* map = caster->FindMap(); map && !Acore::MapThreading::CanChange(caster))
     {
         map->RunOnOwner(caster, [attackerGuid = attacker ? attacker->GetGUID() : ObjectGuid::Empty, splitDamage,
             spellInfo, splitSpellInfo, schoolMask, splitSchoolMask, damageType, casterLevel, skipCombat,
@@ -2907,8 +2907,9 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     // A swing at a unit this grid task may not change (one in the serial lane), or between units of which one carries
     // aura scripts that run code on hits without an allowlist entry, runs whole at the end of the colour pass, on both
     // found again there. The caller has already started the next swing timer.
-    if (Map* map = FindMap(); map && map->IsParallelPhase()
-        && (!map->CanWriteNow(this) || !map->CanWriteNow(victim) || MapThreading::IsSerialInteraction(this, victim)))
+    if (Map* map = FindMap(); map && map->InColourPass()
+        && (!Acore::MapThreading::CanChange(this) || !Acore::MapThreading::CanChange(victim)
+            || Acore::MapThreading::IsSerialInteraction(this, victim)))
     {
         map->RunOnOwnerAtPassEnd(this, victim, [attType, extra, ignoreCasting](WorldObject* attackerObj,
             WorldObject* victimObj)
@@ -3906,9 +3907,9 @@ void Unit::_RemoveAuraFromUpdateList(Aura* aura)
 
 void Unit::_DeleteRemovedAuras(bool ownerDestroyed)
 {
-    // An aura whose removal had to queue the unapply of a far target's application to the map
-    // phase's serial step (Aura::QueueRemoteUnapply), or with a periodic tick queued there, is still
-    // referenced by that op: keep it until the next update. Never the case outside a parallel phase.
+    // An aura whose removal had to queue the unapply of a far target's application to the end of
+    // the pass (Aura::QueueRemoteUnapply), or with a periodic tick queued there, is still
+    // referenced by that op: keep it until the next update. Never the case outside a colour pass.
     for (AuraList::iterator itr = m_removedAuras.begin(); itr != m_removedAuras.end();)
     {
         if ((*itr)->HasPendingRemoteUnapply() || (*itr)->HasPendingDeferredTick())
@@ -3920,21 +3921,21 @@ void Unit::_DeleteRemovedAuras(bool ownerDestroyed)
         // A target in another grid task may still hold the aura during the running pass; from the destructor the
         // removed auras are this unit's private sub-objects
         if (ownerDestroyed)
-            MapThreading::FreeWithOwner(*itr);
+            Acore::MapThreading::FreeWithOwner(*itr);
         else
-            MapThreading::DeferDelete(*itr, FindMap());
+            Acore::MapThreading::DeferDelete(*itr, FindMap());
 
         itr = m_removedAuras.erase(itr);
     }
 }
 
 // Clears the owner of a gameobject in owner's list and deletes it when del. The gameobject can be far from its
-// owner, in another grid task's area (a spell object the owner walked away from): it is then written in the
-// serial step after the running map phase, if it is still in the world and still owned by owner.
+// owner, in another grid task's area (a spell object the owner walked away from): it is then written at the end
+// of the running colour pass, if it is still in the world and still owned by owner.
 static void ReleaseOwnedGameObject(Unit* owner, GameObject* go, bool del)
 {
     Map* map = owner->FindMap();
-    if (!map || map->CanWriteNow(go))
+    if (!map || Acore::MapThreading::CanChange(go))
     {
         go->SetOwnerGUID(ObjectGuid::Empty);
         if (del)
@@ -4707,7 +4708,7 @@ Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8
 
 void Unit::_AddAura(UnitAura* aura, Unit* caster)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     ASSERT(!m_cleanupDone);
     m_ownedAuras.insert(AuraMap::value_type(aura->GetId(), aura));
     _AddAuraToUpdateList(aura);
@@ -4794,7 +4795,7 @@ void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex)
 // should be done after registering aura in lists
 void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     Aura* aura = aurApp->GetBase();
 
     _RemoveNoStackAurasDueToAura(aura, false);
@@ -4841,7 +4842,7 @@ void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask)
 // removes aura application from lists and unapplies effects
 void Unit::_UnapplyAura(AuraApplicationMap::iterator& i, AuraRemoveMode removeMode)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     AuraApplication* aurApp = i->second;
     ASSERT(aurApp);
     ASSERT(!aurApp->GetRemoveMode());
@@ -4990,7 +4991,7 @@ void Unit::_RegisterAuraEffect(AuraEffect* aurEff, bool apply)
 // All aura base removes should go threw this function!
 void Unit::RemoveOwnedAura(AuraMap::iterator& i, AuraRemoveMode removeMode)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     Aura* aura = i->second;
     ASSERT(!aura->IsRemoved());
 
@@ -5484,7 +5485,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
                 continue;
 
             Unit* owner = aura->GetUnitOwner();
-            if (map && !map->CanWriteNow(owner))
+            if (map && !Acore::MapThreading::CanChange(owner))
             {
                 ownerWritable = false;
                 ownerGuid = owner->GetGUID();
@@ -5503,7 +5504,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
             continue;
         }
 
-        // `this` stays allocated through the serial step of the running phase (objects are deleted after it)
+        // `this` stays allocated through the serial step of the running colour pass (objects are deleted after it)
         map->RunOnOwner(ownerGuid, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
         {
             Unit* owner = target->ToUnit();
@@ -5650,7 +5651,7 @@ void Unit::RemoveAreaAurasDueToLeaveWorld()
                 continue;
             // a target the running map task may not write: the aura's removal in
             // CleanupBeforeRemoveFromMap (RemoveAllAuras -> Aura::_Remove) unapplies it in the serial step
-            if (!GetMap()->CanWriteNow(target))
+            if (!Acore::MapThreading::CanChange(target))
                 continue;
             target->RemoveAura(aurApp);
             // things linked on aura remove may apply new area aura - so start from the beginning
@@ -6679,9 +6680,9 @@ void Unit::RemoveGameObject(GameObject* gameObj, bool del)
     if (!gameObj || gameObj->GetOwnerGUID() != GetGUID())
         return;
 
-    // A far gameobject keeps its owner until the phase's serial step: it was already released if no longer listed
+    // A far gameobject keeps its owner until the end of the pass: it was already released if no longer listed
     Map* map = FindMap();
-    bool const writable = !map || map->CanWriteNow(gameObj);
+    bool const writable = !map || Acore::MapThreading::CanChange(gameObj);
     if (!writable && std::find(m_gameObj.begin(), m_gameObj.end(), gameObj->GetGUID()) == m_gameObj.end())
         return;
 
@@ -6917,7 +6918,7 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
     if (actor && victim && actor != victim)
     {
         Map* map = victim->FindMap();
-        if (map && (!map->CanWriteNow(actor) || MapThreading::IsSerialInteraction(actor, victim)))
+        if (map && (!Acore::MapThreading::CanChange(actor) || Acore::MapThreading::IsSerialInteraction(actor, victim)))
         {
             if (victim->IsAlive() && procVictim)
                 victim->ProcSkillsAndReactives(true, actor, procVictim, procExtra, attType, procSpellInfo, amount, procAura,
@@ -7505,7 +7506,7 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
 
     // an attacker in another task's area (told to attack by another unit's AI or script) is not changed from here:
     // it retries on a later tick, from its own update
-    if (GetMap()->IsParallelPhase() && !GetMap()->CanWriteNow(this))
+    if (GetMap()->InColourPass() && !Acore::MapThreading::CanChange(this))
         return false;
 
     // remove SPELL_AURA_MOD_UNATTACKABLE at attack (in case non-interruptible spells stun aura applied also that not let attack)
@@ -7541,7 +7542,7 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
     // the victim can be far, in another task's area: it is not linked now, the attacker retries on a later tick. A
     // victim in the serial lane is linked: only its attacker set and leash time change here, while it is frozen, and
     // the combat start that runs its scripts is queued (EngageWithTarget)
-    if (GetMap()->IsParallelPhase() && !MapThreading::IsWritable(victim))
+    if (GetMap()->InColourPass() && !Acore::MapThreading::IsWritable(victim))
         return false;
 
     if (m_attacking)
@@ -7787,7 +7788,7 @@ void Unit::RemoveAllAttackers()
         return;
     }
 
-    // no parallel phase: only this thread reaches the set, and each AttackStop erases its attacker from it
+    // no colour pass: only this thread reaches the set, and each AttackStop erases its attacker from it
     AttackerSet& attackers = m_attackers.Unguarded();
     while (!attackers.empty())
     {
@@ -7818,7 +7819,7 @@ std::size_t Unit::GetAttackerCount() const
 
 void Unit::_addAttacker(Unit* pAttacker)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     m_attackers.Lock()->insert(pAttacker);
 }
 
@@ -8026,7 +8027,7 @@ Unit* Unit::GetCharm() const
 
 void Unit::SetMinion(Minion* minion, bool apply)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     LOG_DEBUG("entities.unit", "SetMinion {} for {}, apply {}", minion->GetEntry(), GetEntry(), apply);
 
     if (apply)
@@ -8222,7 +8223,7 @@ void Unit::RemoveAllMinionsByEntry(uint32 entry)
 
 void Unit::SetCharm(Unit* charm, bool apply)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     if (apply)
     {
         if (IsPlayer())
@@ -8271,7 +8272,7 @@ void Unit::SetCharm(Unit* charm, bool apply)
 
 bool Unit::ReleaseCharmedLink(Unit* charmer)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
 
     ClearUnitState(UNIT_STATE_CHARMED);
 
@@ -8456,8 +8457,8 @@ void Unit::RemoveAllControlled(bool onDeath /*= false*/)
         Unit* target = *it;
         ++it;
 
-        // a controlled unit can be far, in another task's area of a parallel map phase
-        bool const farTarget = map && !map->CanWriteNow(target);
+        // a controlled unit can be far, in another task's area during a colour pass
+        bool const farTarget = map && !Acore::MapThreading::CanChange(target);
         if (target->GetCharmerGUID() == GetGUID())
         {
             m_Controlled.erase(target);
@@ -8553,7 +8554,7 @@ Unit* Unit::GetNextRandomRaidMemberOrPet(float radius)
 // so move it to Player?
 void Unit::AddPlayerToVision(Player* player)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     if (m_sharedVision.empty())
         setActive(true);
 
@@ -8601,7 +8602,7 @@ void Unit::UnsummonAllTotems(bool onDeath /*= false*/)
                 if (!(onDeath && !IsPlayer() && OldTotem->IsGuardian()))
                 {
                     // the summon can be far, in another task's area (its owner teleported away from it)
-                    if (GetMap()->CanWriteNow(OldTotem))
+                    if (Acore::MapThreading::CanChange(OldTotem))
                         OldTotem->ToTempSummon()->UnSummon();
                     else
                     {
@@ -11806,13 +11807,14 @@ void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
     Map* map = FindMap();
     auto engage = [map](Unit* who, Unit* with)
     {
-        if (!map || (map->CanWriteNow(who) && map->CanWriteNow(with)))
+        if (!map || (Acore::MapThreading::CanChange(who) && Acore::MapThreading::CanChange(with)))
         {
             who->EngageWithTarget(with);
             return;
         }
 
-        map->RunOnOwner(map->CanWriteNow(who) ? with : who, [whoGuid = who->GetGUID(), withGuid = with->GetGUID()](WorldObject* target)
+        map->RunOnOwner(Acore::MapThreading::CanChange(who) ? with : who,
+            [whoGuid = who->GetGUID(), withGuid = with->GetGUID()](WorldObject* target)
         {
             Unit* deferredWho = ObjectAccessor::GetUnit(*target, whoGuid);
             Unit* deferredWith = ObjectAccessor::GetUnit(*target, withGuid);
@@ -11876,7 +11878,7 @@ Unit* Creature::SelectVictim()
                     target = owner->getAttackerForHelper();
                 // the owner's controlled set is written by the owner's task: a far owner's (another task's area) is
                 // not walked
-                if (!target && MapThreading::CanReadContainers(owner))
+                if (!target && Acore::MapThreading::CanReadContainers(owner))
                     for (ControlSet::const_iterator itr = owner->m_Controlled.begin(); itr != owner->m_Controlled.end(); ++itr)
                         if ((*itr)->IsInCombat())
                         {
@@ -12804,7 +12806,7 @@ void Unit::RemoveFromWorld()
 
         // A far owner is not ours to write: Minion::RemoveFromWorld queued its SetMinion(false) to the owner
         // already (RunOnOwner), so neither check nor repeat it here
-        if (Unit* owner = GetOwner(); owner && GetMap()->CanWriteNow(owner))
+        if (Unit* owner = GetOwner(); owner && Acore::MapThreading::CanChange(owner))
         {
             if (owner->m_Controlled.find(this) != owner->m_Controlled.end())
             {
@@ -13198,7 +13200,7 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
     {
         // an owner another map task owns right now has its auras procced (and possibly removed) on its owner
         Map* map = FindMap();
-        if (modOwner != this && spell && map && !map->CanWriteNow(modOwner))
+        if (modOwner != this && spell && map && !Acore::MapThreading::CanChange(modOwner))
             QueueSpellModOwnerProcs(map, modOwner, this, actionTarget, typeMaskActor, spellTypeMask, spellPhaseMask,
                 hitMask, spell, damageInfo, healInfo);
         else if (modOwner != this && spell)
@@ -13647,7 +13649,7 @@ void Unit::ClearComboPointHolders()
 
             for (Unit* holder : m_ComboPointHolders)
             {
-                if (!map || map->CanWriteNow(holder))
+                if (!map || Acore::MapThreading::CanChange(holder))
                     nearHolders.push_back(holder);
                 else
                 {
@@ -14460,17 +14462,17 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         isRewardAllowed = false;
 
     // A killer (the caster of a periodic tick) or rewarded player outside the running task's area: the victim side
-    // runs now, the killer side collects its stages and runs them on that unit's owner after the phase
+    // runs now, the killer side collects its stages and runs them on that unit's owner after the pass
     Map* killMap = victim->GetMap();
     Unit* farKiller = nullptr;
-    if (killMap->IsParallelPhase())
+    if (killMap->InColourPass())
     {
         Player* killerPlayer = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        if (killer && !killMap->CanWriteNow(killer))
+        if (killer && !Acore::MapThreading::CanChange(killer))
             farKiller = killer;
-        else if (killerPlayer && !killMap->CanWriteNow(killerPlayer))
+        else if (killerPlayer && !Acore::MapThreading::CanChange(killerPlayer))
             farKiller = killerPlayer;
-        else if (player && !killMap->CanWriteNow(player))
+        else if (player && !Acore::MapThreading::CanChange(player))
             farKiller = player;
     }
     uint32 deferredStages = 0;
@@ -14701,7 +14703,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
                 };
 
                 // the summoner can be far, in another task's area: its AI is told on its owner
-                if (killMap->CanWriteNow(summoner))
+                if (Acore::MapThreading::CanChange(summoner))
                     notifySummoner(summoner, creature, killer);
                 else
                     killMap->RunOnOwner(summoner, [notifySummoner, summonGuid = creature->GetGUID(),
@@ -14784,7 +14786,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     killMap->RunOnOwner(farKiller->GetGUID(), [deferredStages, killerGuid, playerGuid, victimGuid = victim->GetGUID()](
         WorldObject* target)
     {
-        // the map's lookup also finds a victim removed from the world during the phase (a summon unsummoned on death),
+        // the map's lookup also finds a victim removed from the world during the pass (a summon unsummoned on death),
         // which stays valid until the map's delayed update
         WorldObject* victimObject = target->GetMap()->FindObjectForDeferredOp(victimGuid);
         Unit* deferredVictim = victimObject ? victimObject->ToUnit() : nullptr;
@@ -15385,7 +15387,7 @@ void Unit::RemoveCharmedBy(Unit* charmer)
     // half of the link (CHARMEDBY, charmed state, flags) is released now, so it can leave the world cleanly before the
     // serial step; the charmer's half (CHARM field, controlled list, client control, control bar) runs on its owner.
     Map* charmMap = GetMap();
-    bool const farCharmer = !charmMap->CanWriteNow(charmer);
+    bool const farCharmer = !Acore::MapThreading::CanChange(charmer);
     if (farCharmer)
     {
         bool const eraseControlled = ReleaseCharmedLink(charmer);
@@ -15564,7 +15566,7 @@ void Unit::RemoveVehicleKit()
     m_vehicleKit->Unlink();
     // A unit in another grid task may have read the kit pointer within the running pass (a create block for a
     // player it sees, a vehicle check on a target): the kit stays allocated until that pass is over
-    MapThreading::DeferDelete(m_vehicleKit, FindMap());
+    Acore::MapThreading::DeferDelete(m_vehicleKit, FindMap());
 
     m_vehicleKit = nullptr;
 
@@ -15674,7 +15676,7 @@ void Unit::GetPartyMembers(std::list<Unit*>& TagUnitMap)
                     TagUnitMap.push_back(Target);
 
                 // a far member's controlled set is written by its own task, in another task's area: not walked
-                if (!MapThreading::CanReadContainers(Target))
+                if (!Acore::MapThreading::CanReadContainers(Target))
                     continue;
 
                 for (Unit::ControlSet::iterator iterator = Target->m_Controlled.begin(); iterator != Target->m_Controlled.end(); ++iterator)
@@ -15692,7 +15694,7 @@ void Unit::GetPartyMembers(std::list<Unit*>& TagUnitMap)
             TagUnitMap.push_back(owner);
 
         // a far owner's controlled set is written by its own task, in another task's area: not walked
-        if (MapThreading::CanReadContainers(owner))
+        if (Acore::MapThreading::CanReadContainers(owner))
             for (Unit::ControlSet::iterator itr = owner->m_Controlled.begin(); itr != owner->m_Controlled.end(); ++itr)
             {
                 if (Unit* pet = *itr)
@@ -15722,9 +15724,9 @@ Aura* Unit::AddAura(SpellInfo const* spellInfo, uint8 effMask, Unit* target)
     if (!spellInfo)
         return nullptr;
 
-    // A target in another task's area of a parallel map phase (another unit's AI or script adding it) gets the aura
+    // A target in another task's area during a colour pass (another unit's AI or script adding it) gets the aura
     // on its owner, at the end of the pass, if both are still there and the target can still take it: nullptr here
-    if (Map* map = target->FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(target))
+    if (Map* map = target->FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(target))
     {
         map->RunOnOwner(target, this, [spellInfo, effMask](WorldObject* targetObj, WorldObject* casterObj)
         {
@@ -16569,7 +16571,7 @@ void Unit::NearTeleportTo(float x, float y, float z, float orientation, bool cas
     else if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
     {
         // The whole teleport waits for the end of the pass, so the movement restarts from the new position there
-        map->DeferToPhaseEnd([map, guid = GetGUID(), x, y, z, orientation, casting, vehicleTeleport, withPet,
+        map->AtPassEnd([map, guid = GetGUID(), x, y, z, orientation, casting, vehicleTeleport, withPet,
             removeTransport]()
         {
             WorldObject* obj = map->FindObjectForDeferredOp(guid);
@@ -16630,7 +16632,7 @@ bool Unit::UpdatePosition(float x, float y, float z, float orientation, bool tel
     {
         if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
         {
-            map->DeferToPhaseEnd([map, guid = GetGUID(), x, y, z, orientation, teleport]()
+            map->AtPassEnd([map, guid = GetGUID(), x, y, z, orientation, teleport]()
             {
                 WorldObject* obj = map->FindObjectForDeferredOp(guid);
                 if (Unit* unit = obj ? obj->ToUnit() : nullptr; unit && unit->IsInWorld())
@@ -16748,7 +16750,7 @@ void Unit::StopAttackFaction(uint32 faction_id)
     }
     else
     {
-        // no parallel phase: only this thread reaches the set, and each AttackStop erases its attacker from it
+        // no colour pass: only this thread reaches the set, and each AttackStop erases its attacker from it
         AttackerSet const& attackers = m_attackers.Unguarded();
         for (AttackerSet::const_iterator itr = attackers.begin(); itr != attackers.end();)
         {
@@ -16810,7 +16812,7 @@ void Unit::StopAttackingInvalidTarget()
         return;
     }
 
-    // no parallel phase: only this thread reaches the set, and each AttackStop erases its attacker from it
+    // no colour pass: only this thread reaches the set, and each AttackStop erases its attacker from it
     AttackerSet const& attackers = m_attackers.Unguarded();
     for (AttackerSet::const_iterator itr = attackers.begin(); itr != attackers.end();)
     {

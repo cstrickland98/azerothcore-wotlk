@@ -4,8 +4,7 @@ Continents can update on several threads (`MapUpdate.ThreadsPerMap` > 1, a fork 
 colour passes of a 2x2 checkerboard, and each grid task may change only objects in its owned area (its grid plus
 half a grid around it). Full reference: `doc/MapThreading.md` (invariants, state-access matrix, error IDs).
 Code: `src/server/game/Maps/MapThreading.*`, `Map.h` (threading block), `MapMgr::AtTickEnd`,
-`MapThreadingAllowlist.*`. Until the rename lands the code uses v1 names (`IsParallelPhase`, `CanWriteNow`,
-`MT_ASSERT_WRITABLE`, `DeferToPhaseEnd`); the doc's appendix maps them.
+`MapThreadingAllowlist.*`. The v1 names are retired; the doc's appendix maps them.
 
 ## Rules
 

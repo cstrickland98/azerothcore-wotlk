@@ -3,9 +3,8 @@
 How a continent is updated by several threads at once (`MapUpdate.ThreadsPerMap` > 1), what code may do while
 that runs, and what the checks mean. This is a fork feature; upstream AzerothCore updates each map on one thread.
 
-Names: until the rename change lands, the code still uses the v1 names listed in the
-[appendix](#appendix-v1-and-v2-names) (`IsParallelPhase`, `CanWriteNow`, `MT_ASSERT_WRITABLE`, `DeferToPhaseEnd`,
-`_phaseTasks`, namespace `MapThreading`).
+Names: the code uses the names in this document. The v1 names are gone from the code; the
+[appendix](#appendix-v1-and-v2-names) maps them.
 
 Status: this document describes the full design. Some parts are still landing on the branch: published fields and
 `CanReadContainers`, `AtPassEnd`, `Acore::Synchronized<T>`, lanes and the serial prologue, the `.debug threading`
@@ -403,9 +402,15 @@ What to do:
 |---|---|
 | parallel phase, phase | colour pass |
 | `Map::IsParallelPhase()` | `Map::InColourPass()` |
+| `MapThreading::InParallelPhase()` (thread context) | `Acore::MapThreading::InColourPassTask()` |
+| `Map::_parallelPhase` | `Map::_inColourPass` |
 | `Map::_phaseTasks` | `Map::_colourTasks` |
-| `Map::CanWriteNow(obj)` | `Map::CanChange(obj)` |
+| `Map::GetPhaseScratch()`, `Map::FinishPhase()` | `Map::GetPassScratch()`, `Map::FinishPass()` |
+| `Map::CanWriteNow(obj)` | `Acore::MapThreading::CanChange(obj)` (one test; the map member is removed) |
+| module `PlayerbotAI::CanWriteNow(obj)` | `PlayerbotAI::CanChange(obj)` |
 | `MT_ASSERT_WRITABLE(obj)` | `ACORE_ASSERT_OWNED(obj)` |
+| `MT_ASSERT_READABLE`, `MT_ASSERT_FIELDS_WRITABLE`, `MT_FIELDS_CHECKED` | `ACORE_ASSERT_READABLE`, `ACORE_ASSERT_FIELDS_OWNED`, `ACORE_FIELDS_CHECKED` |
+| `MT_CHECK_SERIAL_CROSS_MAP_WRITE`, `MT_PAIR_LOCKED_WRITE_SCOPE` | `ACORE_CHECK_SERIAL_CROSS_MAP_WRITE`, `ACORE_PAIR_LOCKED_WRITE_SCOPE` |
 | `Map::DeferToPhaseEnd(fn)` | `Map::AtPassEnd(fn)` (`DeferToPhaseEnd` is removed) |
 | `if (CanWriteNow(obj)) { ... } else RunOnOwner(obj, ...)` | one `RunOnOwner(obj, fn)` call |
 | `RunOnCaster` (aura effects) | `RunOnOwner` |

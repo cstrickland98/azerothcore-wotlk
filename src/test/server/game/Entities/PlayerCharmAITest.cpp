@@ -21,8 +21,8 @@
 namespace
 {
 
-// Group's destructor is not public (groups are freed through MapThreading::DeferDelete); a group on a test's stack
-// needs a public one
+// Group's destructor is not public (groups are freed through Acore::MapThreading::DeferDelete); a group on a test's
+// stack needs a public one
 class StackGroup : public Group
 {
 public:

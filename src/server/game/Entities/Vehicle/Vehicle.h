@@ -58,7 +58,7 @@ public:
     void TeleportVehicle(float x, float y, float z, float ang);
 
     // Forces out any passenger still seated after Uninstall(). Unit::RemoveVehicleKit runs it before freeing the
-    // kit, so the destructor never reaches the base unit or a passenger; MapThreading::DeferDelete would run it
+    // kit, so the destructor never reaches the base unit or a passenger; Acore::MapThreading::DeferDelete would run it
     // too. Runs once.
     void Unlink();
 
@@ -71,7 +71,7 @@ protected:
     friend bool Unit::CreateVehicleKit(uint32 id, uint32 creatureEntry);
     Vehicle(Unit* unit, VehicleEntry const* vehInfo, uint32 creatureEntry);
     friend void Unit::RemoveVehicleKit();
-    friend struct MapThreading::Detail::Deleter; // Unit::RemoveVehicleKit frees the kit through DeferDelete
+    friend struct Acore::MapThreading::Detail::Deleter; // Unit::RemoveVehicleKit frees the kit through DeferDelete
     ~Vehicle() override;
 
 private:

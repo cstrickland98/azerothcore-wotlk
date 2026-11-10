@@ -75,8 +75,8 @@
 
 void CombatReference::EndCombat()
 {
-    MT_ASSERT_WRITABLE(first);
-    MT_ASSERT_WRITABLE(second);
+    ACORE_ASSERT_OWNED(first);
+    ACORE_ASSERT_OWNED(second);
 
     // sequencing matters here - AI might do nasty stuff, so make sure refs are in a consistent state before you hand off!
 
@@ -171,7 +171,7 @@ void CombatManager::Update(uint32 tdiff)
     }
 
     Map* map = _owner->FindMap();
-    bool const parallelPhase = map && map->IsParallelPhase();
+    bool const parallelPhase = map && map->InColourPass();
     auto it = _pvpRefs.begin(), end = _pvpRefs.end();
     while (it != end)
     {
@@ -179,17 +179,17 @@ void CombatManager::Update(uint32 tdiff)
         if (ref->first == _owner && !ref->Update(tdiff)) // only update if we're the first unit involved (otherwise double decrement)
         {
             // the other unit is outside the running task's area: the expired reference ends in the serial step
-            if (parallelPhase && !map->CanWriteNow(ref->second))
+            if (parallelPhase && !Acore::MapThreading::CanChange(ref->second))
             {
                 // queued unconditionally: RunOnOwner on the (writable) owner would run it inline
-                map->DeferToPhaseEnd([map, ownerGuid = _owner->GetGUID(), otherGuid = it->first]()
+                map->AtPassEnd([map, ownerGuid = _owner->GetGUID(), otherGuid = it->first]()
                 {
                     WorldObject* target = map->FindObjectForDeferredOp(ownerGuid);
                     Unit* unit = target ? target->ToUnit() : nullptr;
                     if (!unit)
                         return;
 
-                    // combat may have been refreshed since the phase saw the timer run out: end only if still expired
+                    // combat may have been refreshed since the pass saw the timer run out: end only if still expired
                     auto const& refs = unit->GetCombatManager()._pvpRefs;
                     if (PvPCombatReference* expired = Acore::Containers::MapGetValuePtr(refs, otherGuid))
                         if (expired->first == unit && expired->IsExpired())
@@ -210,11 +210,11 @@ void CombatManager::Update(uint32 tdiff)
 bool CombatManager::DeferCombatEnd(std::function<void(Unit*)> fn) const
 {
     Map* map = _owner->FindMap();
-    if (!map || !map->IsParallelPhase())
+    if (!map || !map->InColourPass())
         return false;
 
     // Only a worker of this map can queue for its serial step; anything else goes straight through as before
-    if (MapThreading::Current().map != map)
+    if (Acore::MapThreading::Current().map != map)
         return false;
 
     if (_pveRefs.empty() && _pvpRefs.empty())
@@ -222,17 +222,17 @@ bool CombatManager::DeferCombatEnd(std::function<void(Unit*)> fn) const
 
     // A unit leaving the world (CleanupBeforeRemoveFromMap) never ends combat from its own thread: its partners are
     // handled in the serial step, where the unit still resolves through the removed-this-tick fallback
-    bool anyFar = !_owner->IsInWorld() || _owner->IsDuringRemoveFromWorld() || !map->CanWriteNow(_owner);
+    bool anyFar = !_owner->IsInWorld() || _owner->IsDuringRemoveFromWorld() || !Acore::MapThreading::CanChange(_owner);
     for (auto const& pair : _pveRefs)
-        anyFar = anyFar || !map->CanWriteNow(pair.second->GetOther(_owner));
+        anyFar = anyFar || !Acore::MapThreading::CanChange(pair.second->GetOther(_owner));
     for (auto const& pair : _pvpRefs)
-        anyFar = anyFar || !map->CanWriteNow(pair.second->GetOther(_owner));
+        anyFar = anyFar || !Acore::MapThreading::CanChange(pair.second->GetOther(_owner));
     if (!anyFar)
         return false;
 
     // Always queued, never run inline: running fn now would only call back into here. The serial step runs outside
-    // the phase, so fn goes straight through there; EndCombat does not need the owner to be in the world.
-    map->DeferToPhaseEnd([map, ownerGuid = _owner->GetGUID(), fn = std::move(fn)]()
+    // the pass, so fn goes straight through there; EndCombat does not need the owner to be in the world.
+    map->AtPassEnd([map, ownerGuid = _owner->GetGUID(), fn = std::move(fn)]()
     {
         if (WorldObject* target = map->FindObjectForDeferredOp(ownerGuid))
             if (Unit* unit = target->ToUnit())
@@ -282,7 +282,7 @@ bool CombatManager::SetInCombatWith(Unit* who, bool addSecondUnitSuppressed)
     Map* map = _owner->FindMap();
     // a combat reference writes both units: with this unit outside the running task's area (the original caster
     // of a proc, a far master) it is made on this unit's owner, with who outside it on who's owner
-    if (map && !map->CanWriteNow(_owner))
+    if (map && !Acore::MapThreading::CanChange(_owner))
     {
         map->RunOnOwner(_owner, [whoGuid = who->GetGUID(), addSecondUnitSuppressed](WorldObject* target)
         {
@@ -293,7 +293,7 @@ bool CombatManager::SetInCombatWith(Unit* who, bool addSecondUnitSuppressed)
         });
         return IsInCombatWith(who);
     }
-    if (map && !map->CanWriteNow(who))
+    if (map && !Acore::MapThreading::CanChange(who))
     {
         map->RunOnOwner(who, [ownerGuid = _owner->GetGUID(), addSecondUnitSuppressed](WorldObject* target)
         {
@@ -493,7 +493,7 @@ void CombatManager::EndAllPvPCombat()
 
 void CombatManager::PutReference(ObjectGuid const& guid, CombatReference* ref)
 {
-    MT_ASSERT_WRITABLE(_owner);
+    ACORE_ASSERT_OWNED(_owner);
     if (ref->_isPvP)
     {
         auto& inMap = _pvpRefs[guid];
@@ -510,7 +510,7 @@ void CombatManager::PutReference(ObjectGuid const& guid, CombatReference* ref)
 
 void CombatManager::PurgeReference(ObjectGuid const& guid, bool pvp)
 {
-    MT_ASSERT_WRITABLE(_owner);
+    ACORE_ASSERT_OWNED(_owner);
     if (pvp)
         _pvpRefs.erase(guid);
     else
@@ -548,7 +548,7 @@ bool CombatManager::UpdateOwnerCombatState() const
     {
         // the charmer/owner can be far, in another task's area: its pet-in-combat flag is recomputed on its owner
         Map* map = _owner->FindMap();
-        if (!map || map->CanWriteNow(master))
+        if (!map || Acore::MapThreading::CanChange(master))
             master->UpdatePetCombatState();
         else
             map->RunOnOwner(master, [](WorldObject* target)

@@ -66,7 +66,7 @@ namespace
     }
 
     // Runs fn on a quest target player now when the running grid task may write it, otherwise in the serial step
-    // after the map phase (the player can be far from the scripted object, in another task's area)
+    // after the colour pass (the player can be far from the scripted object, in another task's area)
     void RunOnPlayer(Player* player, std::function<void(Player*)> fn)
     {
         player->GetMap()->RunOnOwner(player, [fn = std::move(fn)](WorldObject* target)
@@ -84,7 +84,7 @@ namespace
     void RunOnTarget(WorldObject* target, WorldObject* source, Fn fn)
     {
         Map* map = target->FindMap();
-        if (!map || !map->IsParallelPhase() || map->CanWriteNow(target))
+        if (!map || !map->InColourPass() || Acore::MapThreading::CanChange(target))
         {
             fn(target, source);
             return;
@@ -1227,13 +1227,13 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_GROUPEVENTHAPPENS:
         {
-            // The player can be far, in another grid task's area: credit it in the map phase's serial step then,
-            // with the event object resolved again (still found there when it left the world during the phase)
+            // The player can be far, in another grid task's area: credit it in the end of the pass then,
+            // with the event object resolved again (still found there when it left the world during the pass)
             WorldObject* baseObject = GetBaseObject();
             auto runGroupEventHappens = [baseObject](Player* player, uint32 questId)
             {
                 Map* map = player->GetMap();
-                if (map->CanWriteNow(player))
+                if (Acore::MapThreading::CanChange(player))
                 {
                     player->GroupEventHappens(questId, baseObject);
                     return;
@@ -2651,7 +2651,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 // a target outside the running grid task's area gets the list on its own task, as GUIDs looked up
                 // again there (the stored objects are only valid during this call)
                 Map* map = target->FindMap();
-                if (!map || !map->IsParallelPhase() || map->CanWriteNow(target))
+                if (!map || !map->InColourPass() || Acore::MapThreading::CanChange(target))
                 {
                     StoreTargetListOn(target, *storedTargets, listId);
                     continue;

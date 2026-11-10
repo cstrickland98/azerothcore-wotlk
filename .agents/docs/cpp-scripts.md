@@ -22,7 +22,7 @@ Then declare and call `AddSC_<name>()` from the regional loader (`Spells/spells_
 - A spell id missing from Wowhead is inconclusive — check the world DB's `spell_dbc` table (server-side spells) before concluding a sniffed id doesn't exist.
 
 **Map threading:** scripts carry no threading API (`RunOnOwner`, `CanChange`, `AtPassEnd`, `AtTickEnd`,
-`MapThreading::`, `ACORE_ASSERT_OWNED`; checker rule MT080). A C++ script runs in a serial step, as on one thread,
+`Acore::MapThreading::`, `ACORE_ASSERT_OWNED`; checker rule MT080). A C++ script runs in a serial step, as on one thread,
 and the core decides ownership for it. What a script does instead:
 
 - Store `ObjectGuid` across updates, not pointers; capturing `this` in the script's own events and scheduler is fine.

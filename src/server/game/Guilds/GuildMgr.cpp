@@ -397,7 +397,7 @@ void GuildMgr::LoadGuilds()
             Guild* guild = itr->second;
             ++itr;
             if (guild && !guild->Validate())
-                MapThreading::DeferDelete(guild);
+                Acore::MapThreading::DeferDelete(guild);
         }
 
         LOG_INFO("server.loading", ">> Validated data of loaded guilds in {} ms", GetMSTimeDiffToNow(oldMSTime));

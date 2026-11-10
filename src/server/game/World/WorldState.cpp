@@ -279,7 +279,7 @@ void WorldState::HandleExternalEvent(WorldStateEvent eventId, uint32 param)
 {
     // While maps update in colour passes, the players this buffs belong to other threads. With one thread per map
     // no tick holds a running map update, so this runs at once.
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         sMapMgr->AtTickEnd([eventId, param]() { sWorldState->HandleExternalEventNow(eventId, param); });
         return;
@@ -595,7 +595,7 @@ void WorldState::AddSunsReachProgress(uint32 questId)
 {
     // Counters, phase changes and game events shared by every map: on the world thread while maps update in colour
     // passes, as HandleExternalEvent
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         sMapMgr->AtTickEnd([questId]() { sWorldState->AddSunsReachProgressNow(questId); });
         return;
@@ -1183,7 +1183,7 @@ enum WorldStateSunwellGateQuests
 void WorldState::AddSunwellGateProgress(uint32 questId)
 {
     // As AddSunsReachProgress
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         sMapMgr->AtTickEnd([questId]() { sWorldState->AddSunwellGateProgressNow(questId); });
         return;

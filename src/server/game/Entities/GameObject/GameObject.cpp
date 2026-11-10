@@ -144,8 +144,8 @@ GameObject::~GameObject()
 
 bool GameObject::AIM_Initialize()
 {
-    if (MapThreading::InCheckedPass())
-        MapThreading::CheckAIAccess(this, "GameObject::AIM_Initialize");
+    if (Acore::MapThreading::InCheckedPass())
+        Acore::MapThreading::CheckAIAccess(this, "GameObject::AIM_Initialize");
 
     if (m_AI)
         delete m_AI;
@@ -159,9 +159,9 @@ bool GameObject::AIM_Initialize()
     m_AI->InitializeAI();
 
     // Whether the new AI may run in colour passes, once its SmartAI rows are loaded
-    if (MapThreading::ColourPassesConfigured())
-        SetLaneReasons(MapThreading::LANE_SCRIPTED | MapThreading::LANE_SMART_ROWS,
-            MapThreading::GetScriptLaneReasons(this, scripted));
+    if (Acore::MapThreading::ColourPassesConfigured())
+        SetLaneReasons(Acore::MapThreading::LANE_SCRIPTED | Acore::MapThreading::LANE_SMART_ROWS,
+            Acore::MapThreading::GetScriptLaneReasons(this, scripted));
 
     return true;
 }
@@ -188,9 +188,9 @@ void GameObject::CleanupsBeforeDelete(bool /*finalCleanup*/)
         RemoveFromOwner();
 }
 
-// Runs Unit::RemoveGameObject(go, false) of a far owner, in another grid task's area of a parallel map phase, on
-// the owner's task: the serial step at the phase end. The gameobject is resolved again by GUID there; one removed
-// from the world during the phase still resolves, it is only freed after that serial step. The gameobject keeps its
+// Runs Unit::RemoveGameObject(go, false) of a far owner, in another grid task's area during a colour pass, on
+// the owner's task: the end of the pass. The gameobject is resolved again by GUID there; one removed
+// from the world during the pass still resolves, it is only freed after that serial step. The gameobject keeps its
 // owner GUID until then, which also keeps a repeated call (Delete, then RemoveFromWorld) from releasing it twice.
 static void RemoveFromFarOwner(Map* map, Unit* owner, ObjectGuid goGuid, bool fishEscaped)
 {
@@ -221,7 +221,7 @@ void GameObject::RemoveFromOwner()
     if (Unit* owner = ObjectAccessor::GetUnit(*this, ownerGUID))
     {
         Map* map = FindMap();
-        if (map && !map->CanWriteNow(owner))
+        if (map && !Acore::MapThreading::CanChange(owner))
         {
             RemoveFromFarOwner(map, owner, GetGUID(), false);
             return;
@@ -311,7 +311,7 @@ void GameObject::RemoveFromWorld()
         if (m_spawnId)
             Acore::Containers::MultimapErasePair(GetMap()->GetGameObjectBySpawnIdStore(), m_spawnId, this);
         GetMap()->GetObjectsStore().Remove<GameObject>(GetGUID());
-        GetMap()->NoteRemovedFromWorldDuringPhase(this);
+        GetMap()->NoteRemovedFromWorldDuringPass(this);
     }
 }
 
@@ -451,7 +451,7 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
 
     // Also a transport-type gameobject that is not a Transport (those set it in their constructor)
     if (IsTransport())
-        SetLaneReasons(MapThreading::LANE_TRANSPORT, MapThreading::LANE_TRANSPORT);
+        SetLaneReasons(Acore::MapThreading::LANE_TRANSPORT, Acore::MapThreading::LANE_TRANSPORT);
 
     if (goinfo->type >= MAX_GAMEOBJECT_TYPE)
     {
@@ -734,7 +734,7 @@ void GameObject::Update(uint32 diff)
                             // unowned ritual) and every channeler, wherever they stand: in a colour pass the ritual
                             // finishes at the end of the pass, if it is still complete then
                             Map* map = GetMap();
-                            if (!map->IsParallelPhase())
+                            if (!map->InColourPass())
                                 FinishSummoningRitual(spellCaster);
                             else
                                 map->AtPassEnd([map, ritualGuid = GetGUID(), casterGuid = spellCaster->GetGUID()]()
@@ -795,7 +795,7 @@ void GameObject::Update(uint32 diff)
                             case GAMEOBJECT_TYPE_FISHINGNODE:   //  can't fish now
                                 {
                                     Unit* caster = GetOwner();
-                                    if (caster && caster->IsPlayer() && !GetMap()->CanWriteNow(caster))
+                                    if (caster && caster->IsPlayer() && !Acore::MapThreading::CanChange(caster))
                                         RemoveFromFarOwner(GetMap(), caster, GetGUID(), true);
                                     else if (caster && caster->IsPlayer())
                                     {
@@ -950,7 +950,7 @@ void GameObject::Update(uint32 diff)
                                 // Ending the roll stores the item on the winner, who can be anywhere: in a colour
                                 // pass of a map updated by several threads the roll ends on the world thread once
                                 // every map has updated, a few milliseconds later
-                                if (GetMap()->IsParallelPhase())
+                                if (GetMap()->InColourPass())
                                 {
                                     sMapMgr->AtTickEnd([groupLowGuid = lootingGroupLowGUID, chestGuid = GetGUID(),
                                         mapId = GetMapId(), instanceId = GetInstanceId()]()
@@ -1902,8 +1902,8 @@ void GameObject::Use(Unit* user)
                                 if (member->IsAtGroupRewardDistance(this))
                                 {
                                     // a dead member counts by its corpse, its ghost may be outside this task's area
-                                    // in a parallel map phase: credit it on its owner then
-                                    if (member->GetMap()->CanWriteNow(member))
+                                    // in a colour pass: credit it on its owner then
+                                    if (Acore::MapThreading::CanChange(member))
                                         member->KillCreditGO(info->entry, GetGUID());
                                     else
                                         member->GetMap()->RunOnOwner(member, [entry = info->entry, goGuid = GetGUID()](WorldObject* target)
@@ -2852,7 +2852,7 @@ void GameObject::UpdateModel()
 
     // In a colour pass the tree removal above is queued until the end of the pass, and other tasks may be reading
     // the tree: DeferDelete frees the model after both, and inline when no map update runs
-    MapThreading::DeferDelete(m_model, GetMap());
+    Acore::MapThreading::DeferDelete(m_model, GetMap());
 
     m_model = CreateModel();
     if (m_model)
@@ -3142,12 +3142,12 @@ void GameObject::UpdateModelPosition()
     if (!m_model)
         return;
 
-    // In a parallel phase the tree removal is queued until the phase boundary, so the bounds would change while the
+    // In a colour pass the tree removal is queued until the pass boundary, so the bounds would change while the
     // model is still in the tree: move it in the serial step instead
-    if (GetMap()->IsParallelPhase())
+    if (GetMap()->InColourPass())
     {
         ObjectGuid guid = GetGUID();
-        GetMap()->DeferToPhaseEnd([map = GetMap(), guid]()
+        GetMap()->AtPassEnd([map = GetMap(), guid]()
         {
             if (GameObject* go = map->GetGameObject(guid))
                 go->UpdateModelPosition();

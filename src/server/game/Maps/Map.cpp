@@ -66,7 +66,7 @@ Map::~Map()
 
     // Objects still waiting for this map's next update: freed now when no map update runs, otherwise by the world
     // drain at the end of this tick. No thread queues on a map that is being destroyed.
-    MapThreading::ReleaseRetired(_retired);
+    Acore::MapThreading::ReleaseRetired(_retired);
 
     _workerPool.reset();
 
@@ -194,7 +194,7 @@ void Map::DeleteFromWorld(T* obj)
     // Note: In case resurrectable corpse and pet its removed from global lists in own destructor
     ForgetRemovedThisTick(obj);
     // RemoveFromMap has reset the object's map: name the retire list
-    MapThreading::DeferDelete(obj, this);
+    Acore::MapThreading::DeferDelete(obj, this);
 }
 
 template<>
@@ -205,7 +205,7 @@ void Map::DeleteFromWorld(Player* player)
     ObjectAccessor::RemoveObject(player);
 
     RemoveUpdateObject(player); //TODO: I do not know why we need this, it should be removed in ~Object anyway
-    MapThreading::DeferDelete(player);
+    Acore::MapThreading::DeferDelete(player);
 }
 
 void Map::EnsureGridCreated(GridCoord const& gridCoord)
@@ -218,8 +218,8 @@ bool Map::EnsureGridLoaded(Cell const& cell)
     GridCoord const gridCoord(cell.GridX(), cell.GridY());
     EnsureGridCreated(gridCoord);
 
-    // In a parallel phase the grid's objects are loaded at the phase boundary, see FinishPhase
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    // In a colour pass the grid's objects are loaded at the pass boundary, see FinishPass
+    if (MapWorkerScratch* scratch = GetPassScratch())
     {
         if (!IsGridLoaded(gridCoord))
             scratch->gridLoads.push_back(gridCoord);
@@ -396,8 +396,8 @@ bool Map::AddToMap(T* obj, bool checkTransport)
     // can reach it. The caller gets true, as with one thread, so a multi-summon produces every summon.
     if constexpr (std::is_same_v<T, Creature> || std::is_same_v<T, GameObject>)
     {
-        if (MapWorkerScratch* scratch = GetPhaseScratch();
-            scratch && !MapThreading::IsPositionWritable(obj->GetPositionX(), obj->GetPositionY()))
+        if (MapWorkerScratch* scratch = GetPassScratch();
+            scratch && !Acore::MapThreading::IsPositionWritable(obj->GetPositionX(), obj->GetPositionY()))
         {
             EnsureGridCreated(GridCoord(cell.GridX(), cell.GridY()));
             scratch->parkedAdds.Park(obj, checkTransport);
@@ -453,7 +453,7 @@ void Map::AddParkedToGrid(WorldObject* obj, bool checkTransport)
 
 void Map::ForgetParkedAdd(WorldObject* obj)
 {
-    MapWorkerScratch* scratch = GetPhaseScratch();
+    MapWorkerScratch* scratch = GetPassScratch();
     if (!scratch || !scratch->parkedAdds.Forget(obj))
         obj->SetParkedByTask(0);
 }
@@ -539,9 +539,9 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
-    // Lets checked builds log changes this update makes to another map's objects (MT_ASSERT_WRITABLE); one
+    // Lets checked builds log changes this update makes to another map's objects (ACORE_ASSERT_OWNED); one
     // thread-local store and restore per update
-    MapThreading::ScopedMapUpdate updating(this);
+    Acore::MapThreading::ScopedMapUpdate updating(this);
 
     // Before anything else touches objects: the previous tick ended on every thread, so none still holds them
     if (_colourPasses)
@@ -769,17 +769,17 @@ bool Map::GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY)
     return true;
 }
 
-void Map::CountQueued(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject const* target) const
+void Map::CountQueued(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject const* target) const
 {
     if (!_classifier)
         return;
 
     ++scratch.classifier.queued[std::size_t(kind)];
-    if (kind != MapThreading::QueuedKind::OwnerOp || !target)
+    if (kind != Acore::MapThreading::QueuedKind::OwnerOp || !target)
         return;
 
     // Colours run in order 0 to 3, a grid's colour is (x & 1) | ((y & 1) << 1)
-    MapThreading::Context const& context = MapThreading::Current();
+    Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
     int32 gridX = 0;
     int32 gridY = 0;
     if (context.gridX >= 0 && GetObjectGridCoord(target, gridX, gridY)
@@ -787,14 +787,14 @@ void Map::CountQueued(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, 
         ++scratch.classifier.ownerOpsBeforeOwnerRan;
 }
 
-void Map::QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target,
+void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
     std::function<void(WorldObject*)> fn)
 {
     // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
     // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
     if (Map* targetMap = target->FindMap(); targetMap && targetMap != this)
     {
-        CountQueued(scratch, MapThreading::QueuedKind::OtherMap, target);
+        CountQueued(scratch, Acore::MapThreading::QueuedKind::OtherMap, target);
         sMapMgr->AtTickEnd([targetMapId = targetMap->GetId(), targetInstanceId = targetMap->GetInstanceId(),
             targetGuid = target->GetGUID(), fn = std::move(fn)]()
         {
@@ -809,7 +809,7 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind,
     scratch.deferred.push_back({ target->GetGUID(), std::move(fn) });
 }
 
-void Map::QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target,
+void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
     ObjectGuid other, std::function<void(WorldObject*, WorldObject*)> fn)
 {
     QueueOnOwner(scratch, kind, target, [other, fn = std::move(fn)](WorldObject* obj)
@@ -831,9 +831,9 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
     if (target.IsEmpty() || !fn)
         return;
 
-    MapWorkerScratch* scratch = GetPhaseScratch();
+    MapWorkerScratch* scratch = GetPassScratch();
     WorldObject* obj = FindObjectForDeferredOp(target);
-    if (!scratch || (obj && MapThreading::CanChange(obj)))
+    if (!scratch || (obj && Acore::MapThreading::CanChange(obj)))
     {
         if (obj)
             fn(obj);
@@ -841,13 +841,13 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
         return;
     }
 
-    CountQueued(*scratch, MapThreading::QueuedKind::OwnerOp, obj);
+    CountQueued(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, obj);
     scratch->deferred.push_back({ target, std::move(fn) });
 }
 
 void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
 {
-    MapWorkerScratch* scratch = GetPhaseScratch();
+    MapWorkerScratch* scratch = GetPassScratch();
     if (!scratch)
     {
         obj->ApplyLaneReasons(mask, reasons);
@@ -862,9 +862,9 @@ void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
 
 void Map::AtPassEnd(std::function<void()> fn)
 {
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
     {
-        CountQueued(*scratch, MapThreading::QueuedKind::PassEnd, nullptr);
+        CountQueued(*scratch, Acore::MapThreading::QueuedKind::PassEnd, nullptr);
         scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); } });
     }
     else
@@ -901,7 +901,7 @@ WorldObject* Map::FindObjectForDeferredOp(ObjectGuid guid)
             break;
     }
 
-    // Only changed in the serial steps, read concurrently by the workers of a phase
+    // Only changed in the serial steps, read concurrently by the workers of a colour pass
     if (!obj && !_removedThisTick.empty())
     {
         auto itr = _removedThisTick.find(guid);
@@ -912,15 +912,15 @@ WorldObject* Map::FindObjectForDeferredOp(ObjectGuid guid)
     return obj;
 }
 
-void Map::NoteRemovedFromWorldDuringPhase(WorldObject* obj)
+void Map::NoteRemovedFromWorldDuringPass(WorldObject* obj)
 {
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
         scratch->removedThisTick.emplace_back(obj->GetGUID(), obj);
 }
 
-void Map::RetireObject(MapThreading::RetiredObject const& retired)
+void Map::RetireObject(Acore::MapThreading::RetiredObject const& retired)
 {
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
     {
         if (_classifier)
             ++scratch->classifier.freed[std::size_t(retired.kind)];
@@ -938,7 +938,7 @@ void Map::RetireObject(MapThreading::RetiredObject const& retired)
 
 void Map::FreeRetiredObjects()
 {
-    MapThreading::RetireList retired;
+    Acore::MapThreading::RetireList retired;
     {
         std::lock_guard<std::mutex> guard(_retiredLock);
         if (_retired.IsEmpty())
@@ -953,7 +953,7 @@ void Map::FreeRetiredObjects()
 
 void Map::ForgetRemovedThisTick(WorldObject* obj)
 {
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
     {
         std::erase_if(scratch->removedThisTick, [obj](std::pair<ObjectGuid, WorldObject*> const& entry) { return entry.second == obj; });
         return;
@@ -984,7 +984,7 @@ Map::MapGridTask* Map::GetOrCreateGridTask(int32 gridX, int32 gridY)
         task.weight = 0;
 
         index = int32(_gridTaskCount);
-        _phaseTasks[(gridX & 1) | ((gridY & 1) << 1)].push_back(_gridTaskCount);
+        _colourTasks[(gridX & 1) | ((gridY & 1) << 1)].push_back(_gridTaskCount);
         ++_gridTaskCount;
     }
 
@@ -1082,16 +1082,16 @@ uint8 Map::GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const
 
     uint8 folded = 0;
     if (_serialLaneGroups.count(root ? static_cast<void const*>(root) : static_cast<void const*>(obj)))
-        folded |= MapThreading::LANE_CONTROLLER_GROUP;
+        folded |= Acore::MapThreading::LANE_CONTROLLER_GROUP;
 
     Creature const* creature = obj->ToCreature();
     CreatureGroup const* formation = creature ? creature->GetFormation() : nullptr;
     if (formation && _serialLaneGroups.count(formation))
-        folded |= MapThreading::LANE_FORMATION;
+        folded |= Acore::MapThreading::LANE_FORMATION;
 
     if (!_serialVehicles.empty())
         if (Unit const* vehicleRoot = FindVehicleRoot(obj); vehicleRoot && _serialVehicles.count(vehicleRoot))
-            folded |= MapThreading::LANE_VEHICLE;
+            folded |= Acore::MapThreading::LANE_VEHICLE;
 
     return folded;
 }
@@ -1105,13 +1105,13 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
 
     // A pet, guardian, totem, summon or charmed unit runs with its root, so their writes to each other stay inside
     // one task. Write permission stays positional: it joins the root's task only when it stands in that task's owned
-    // area, and the task checks that again when it reaches it (MapThreading::ClaimUpdate).
+    // area, and the task checks that again when it reaches it (Acore::MapThreading::ClaimUpdate).
     if (root)
     {
         int32 rootX = 0;
         int32 rootY = 0;
         if (GetObjectGridCoord(root, rootX, rootY) && (rootX != gridX || rootY != gridY)
-            && MapThreading::IsInOwnedArea(obj, rootX, rootY))
+            && Acore::MapThreading::IsInOwnedArea(obj, rootX, rootY))
             return GetOrCreateGridTask(rootX, rootY);
     }
 
@@ -1120,7 +1120,7 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
 
 void Map::CountLane(WorldObject const* obj)
 {
-    MapThreading::ClassifierStats& stats = _classifierStats;
+    Acore::MapThreading::ClassifierStats& stats = _classifierStats;
     uint8 const reasons = obj->GetLaneReasons();
     if (!reasons)
     {
@@ -1149,8 +1149,8 @@ void Map::BuildGridTasks(bool fullTick)
     }
 
     _gridTaskCount = 0;
-    for (std::vector<uint32>& phaseTasks : _phaseTasks)
-        phaseTasks.clear();
+    for (std::vector<uint32>& colourTasks : _colourTasks)
+        colourTasks.clear();
 
     _serialPlayers.clear();
     _serialUpdatables.clear();
@@ -1168,11 +1168,11 @@ void Map::BuildGridTasks(bool fullTick)
         _serialVehicles.clear();
         for (MapReference const& ref : m_mapRefMgr)
             if (Player const* player = ref.GetSource(); player && player->IsInWorld()
-                && (player->GetLaneReasons() & ~MapThreading::LANE_FOLDED))
+                && (player->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED))
                 NoteSerialLaneGroups(player);
 
         for (WorldObject const* obj : _updatableObjectList)
-            if (obj->IsInWorld() && (obj->GetLaneReasons() & ~MapThreading::LANE_FOLDED))
+            if (obj->IsInWorld() && (obj->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED))
                 NoteSerialLaneGroups(obj);
     }
 
@@ -1184,7 +1184,7 @@ void Map::BuildGridTasks(bool fullTick)
 
         Unit const* const root = FindControllerRoot(player);
         if (fullTick)
-            player->ApplyLaneReasons(MapThreading::LANE_FOLDED, GetFoldedLaneReasons(player, root));
+            player->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, GetFoldedLaneReasons(player, root));
 
         MapGridTask* task = player->IsSerialLane() ? nullptr : GetUpdateTask(player, root);
         if (task)
@@ -1206,9 +1206,9 @@ void Map::BuildGridTasks(bool fullTick)
             if (!obj->IsInWorld())
                 continue;
 
-            // Transports have a lane of their own (MapThreading::LANE_TRANSPORT)
+            // Transports have a lane of their own (Acore::MapThreading::LANE_TRANSPORT)
             Unit const* const root = FindControllerRoot(obj);
-            obj->ApplyLaneReasons(MapThreading::LANE_FOLDED, GetFoldedLaneReasons(obj, root));
+            obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, GetFoldedLaneReasons(obj, root));
 
             MapGridTask* task = obj->IsSerialLane() ? nullptr : GetUpdateTask(obj, root);
             if (task)
@@ -1290,17 +1290,17 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
 {
     using Clock = std::chrono::steady_clock;
 
-    bool const inPhase = IsParallelPhase();
+    bool const inPhase = InColourPass();
     Clock::time_point const start = Clock::now();
 
-    MapThreading::Context& context = MapThreading::Current();
+    Acore::MapThreading::Context& context = Acore::MapThreading::Current();
     if (inPhase)
     {
         context.map = this;
         context.workerIndex = workerIndex;
         context.gridX = int32(task.x);
         context.gridY = int32(task.y);
-        context.task = MapThreading::NewTaskToken();
+        context.task = Acore::MapThreading::NewTaskToken();
 
         MapWorkerScratch& scratch = _scratch[workerIndex];
         uint32 const gridIndex = task.y * MAX_NUMBER_OF_GRIDS + task.x;
@@ -1315,11 +1315,11 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         if (!player->IsInWorld() || player->FindMap() != this)
             return false;
 
-        switch (MapThreading::ClaimUpdate(player, _updateTick))
+        switch (Acore::MapThreading::ClaimUpdate(player, _updateTick))
         {
-            case MapThreading::TaskUpdate::Skip:
+            case Acore::MapThreading::TaskUpdate::Skip:
                 return true;
-            case MapThreading::TaskUpdate::Epilogue:
+            case Acore::MapThreading::TaskUpdate::Epilogue:
                 _scratch[workerIndex].epiloguePlayers.push_back(player);
                 return true;
             default:
@@ -1338,10 +1338,10 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
             if (!obj->IsInWorld())
                 continue;
 
-            MapThreading::TaskUpdate const claim = MapThreading::ClaimUpdate(obj, _updateTick);
-            if (claim != MapThreading::TaskUpdate::Run)
+            Acore::MapThreading::TaskUpdate const claim = Acore::MapThreading::ClaimUpdate(obj, _updateTick);
+            if (claim != Acore::MapThreading::TaskUpdate::Run)
             {
-                if (claim == MapThreading::TaskUpdate::Epilogue)
+                if (claim == Acore::MapThreading::TaskUpdate::Epilogue)
                     _scratch[workerIndex].epilogueObjects.push_back(obj);
 
                 continue;
@@ -1349,7 +1349,7 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
 
             obj->Update(t_diff);
 
-            // Removed after the phases, once every player marked its cells
+            // Removed after the colour passes, once every player marked its cells
             if (recheck && !obj->IsUpdateNeeded())
             {
                 if (inPhase)
@@ -1407,12 +1407,12 @@ namespace
     }
 }
 
-void Map::FinishPhase(uint32 shuffleSeed)
+void Map::FinishPass(uint32 shuffleSeed)
 {
     std::vector<MapWorkerScratch::DeferredOp> deferred;
     std::vector<GridCoord> gridLoads;
     std::vector<Corpse*> corpsesToDelete;
-    MapThreading::ParkedAdds parkedAdds;
+    Acore::MapThreading::ParkedAdds parkedAdds;
 
     // The queued work of the pass merges task by task in grid-index order, so its order does not depend on which
     // worker ran which task
@@ -1524,7 +1524,7 @@ void Map::FinishPhase(uint32 shuffleSeed)
         scratch.heaviestTaskMs = 0.0;
     }
 
-    // Apply the collision tree changes queued during the phase before the deferred ops, which may free models
+    // Apply the collision tree changes queued during the pass before the deferred ops, which may free models
     // that a queued change still references (GameObject::UpdateModel)
     Balance();
 
@@ -1582,7 +1582,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
     }
 
     // Every grid task, and the serial epilogue, claims an object's update against this number (ClaimUpdate)
-    _updateTick = MapThreading::NewUpdateTick();
+    _updateTick = Acore::MapThreading::NewUpdateTick();
 
     // Seeded per tick, so a run with the same seed and the same load shuffles the same way
     std::optional<std::mt19937> shuffle;
@@ -1603,11 +1603,12 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
     _prologuePlayers.clear();
     for (MapReference const& ref : m_mapRefMgr)
         if (Player* player = ref.GetSource(); player && player->IsInWorld()
-            && (player->GetLaneReasons() & MapThreading::LANE_REAL_PLAYER)
-            && MapThreading::ClaimUpdate(player, _updateTick) == MapThreading::TaskUpdate::Run)
+            && (player->GetLaneReasons() & Acore::MapThreading::LANE_REAL_PLAYER)
+            && Acore::MapThreading::ClaimUpdate(player, _updateTick) == Acore::MapThreading::TaskUpdate::Run)
             _prologuePlayers.push_back(player);
 
-    Clock::time_point prologueStart = Clock::now();
+    // Timed only for the classifier
+    Clock::time_point prologueStart = _classifier ? Clock::now() : Clock::time_point();
     UpdatePlayerSessions(_prologuePlayers, t_diff, s_diff);
     if (_classifier)
     {
@@ -1639,7 +1640,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
             _AddObjectToUpdateList(obj);
         _pendingAddUpdatableObjectList.clear();
 
-        prologueStart = Clock::now();
+        prologueStart = _classifier ? Clock::now() : Clock::time_point();
         UpdatePlayers(_prologuePlayers, s_diff, recheck);
         if (_classifier)
             _classifierStats.prologueMs += std::chrono::duration<double, std::milli>(Clock::now() - prologueStart)
@@ -1651,24 +1652,24 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
     for (uint8 colour = 0; colour < 4; ++colour)
     {
-        std::vector<uint32>& phaseTasks = _phaseTasks[colour];
-        if (phaseTasks.empty())
+        std::vector<uint32>& colourTasks = _colourTasks[colour];
+        if (colourTasks.empty())
             continue;
 
         if (shuffle)
-            std::shuffle(phaseTasks.begin(), phaseTasks.end(), *shuffle);
+            std::shuffle(colourTasks.begin(), colourTasks.end(), *shuffle);
         else
-            std::sort(phaseTasks.begin(), phaseTasks.end(), [this](uint32 a, uint32 b)
+            std::sort(colourTasks.begin(), colourTasks.end(), [this](uint32 a, uint32 b)
             {
                 return _gridTasks[a].weight > _gridTasks[b].weight;
             });
 
-        Clock::time_point const phaseStart = Clock::now();
+        Clock::time_point const passStart = Clock::now();
         std::atomic<std::size_t> nextTask{0};
 
         _mapCollisionData.GetDynamicTree().SetDeferWrites(true);
-        MapThreading::ArmChecks();
-        _parallelPhase.store(true, std::memory_order_relaxed);
+        Acore::MapThreading::ArmChecks();
+        _inColourPass.store(true, std::memory_order_relaxed);
 
         // Names the grids still running when helpers outlast the threshold, before a freeze detector kills the process
         auto const reportStall = [this, colour]()
@@ -1683,10 +1684,10 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
             for (;;)
             {
                 std::size_t const i = nextTask.fetch_add(1, std::memory_order_relaxed);
-                if (i >= phaseTasks.size())
+                if (i >= colourTasks.size())
                     break;
 
-                RunGridTask(_gridTasks[phaseTasks[i]], workerIndex, t_diff, s_diff, recheck);
+                RunGridTask(_gridTasks[colourTasks[i]], workerIndex, t_diff, s_diff, recheck);
             }
         };
 
@@ -1701,9 +1702,9 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         {
             // Every helper is done here. A grid task stopped halfway: its queued work and per-worker scratch are
             // undefined, so the server stops with a dump instead of carrying on with a half-updated map
-            MapThreading::Context const context = MapThreading::Current();
-            MapThreading::Current() = MapThreading::Context();
-            _parallelPhase.store(false, std::memory_order_relaxed);
+            Acore::MapThreading::Context const context = Acore::MapThreading::Current();
+            Acore::MapThreading::Current() = Acore::MapThreading::Context();
+            _inColourPass.store(false, std::memory_order_relaxed);
             _mapCollisionData.GetDynamicTree().SetDeferWrites(false);
 
             std::string what = "unknown exception";
@@ -1723,11 +1724,11 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
                 "grids are logged above", GetId(), GetMapName(), colour, what, context.gridX, context.gridY);
         }
 
-        _parallelPhase.store(false, std::memory_order_relaxed);
+        _inColourPass.store(false, std::memory_order_relaxed);
         _mapCollisionData.GetDynamicTree().SetDeferWrites(false);
 
-        double const passMs = std::chrono::duration<double, std::milli>(Clock::now() - phaseStart).count();
-        _threadingStats.phaseMs[colour] += passMs;
+        double const passMs = std::chrono::duration<double, std::milli>(Clock::now() - passStart).count();
+        _threadingStats.passMs[colour] += passMs;
         RecordPassLoad(passMs);
 
         // Also covers a stuck worker 0, which the stall report cannot see while it is the one running the task
@@ -1745,18 +1746,18 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
         Clock::time_point const passEndStart = Clock::now();
         // Seeded from the tick's shuffle, so the queued work merges in a shuffled task order too
-        FinishPhase(shuffle ? std::uniform_int_distribution<uint32>(1)(*shuffle) : 0);
+        FinishPass(shuffle ? std::uniform_int_distribution<uint32>(1)(*shuffle) : 0);
         _passMetrics.passEndMs += std::chrono::duration<double, std::milli>(Clock::now() - passEndStart).count();
     }
 
     // Players and objects without a valid grid, and those that left their task's owned area before it ran, update
-    // alone, outside the phases, with this tick's diff
+    // alone, outside the colour passes, with this tick's diff
     if (!_serialPlayers.empty() || !_serialUpdatables.empty())
     {
         MapGridTask serialTask;
         serialTask.players.swap(_serialPlayers);
         serialTask.objects.swap(_serialUpdatables);
-        Clock::time_point const serialTaskStart = Clock::now();
+        Clock::time_point const serialTaskStart = _classifier ? Clock::now() : Clock::time_point();
         RunGridTask(serialTask, 0, t_diff, s_diff, recheck);
         if (_classifier)
         {
@@ -1828,7 +1829,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
     }
 
     // _removedThisTick stays filled until MapMgr::Update's world drain, so the tick-end work and the remove lists
-    // still find the objects removed during the phases
+    // still find the objects removed during the colour passes
 
     _threadingStats.serialMs += std::chrono::duration<double, std::milli>(Clock::now() - serialStart).count();
     ++_threadingStats.ticks;
@@ -1845,13 +1846,13 @@ void Map::LogThreadingStats()
 {
     MapThreadingStats const& stats = _threadingStats;
     double const ticks = stats.ticks ? double(stats.ticks) : 1.0;
-    MapThreading::ViolationCounts const violations = MapThreading::TakeViolationCounts(this);
+    Acore::MapThreading::ViolationCounts const violations = Acore::MapThreading::TakeViolationCounts(this);
 
-    LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, phase ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
+    LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, colour pass ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
         "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players ({} alliance, "
         "{} horde), deferred ops {}, grid loads deferred {}, violations: {}",
         GetId(), _threadsPerMap, stats.ticks,
-        stats.phaseMs[0] / ticks, stats.phaseMs[1] / ticks, stats.phaseMs[2] / ticks, stats.phaseMs[3] / ticks,
+        stats.passMs[0] / ticks, stats.passMs[1] / ticks, stats.passMs[2] / ticks, stats.passMs[3] / ticks,
         stats.serialMs / ticks, stats.heaviestTaskMs, stats.heaviestTaskX, stats.heaviestTaskY,
         stats.heaviestTaskPlayers, stats.heaviestTaskAlliance, stats.heaviestTaskPlayers - stats.heaviestTaskAlliance,
         stats.deferredOps, stats.gridLoadsDeferred, violations.summary);
@@ -1865,12 +1866,12 @@ void Map::LogThreadingStats()
 
 void Map::LogClassifierStats()
 {
-    MapThreading::ClassifierStats& stats = _classifierStats;
-    MapThreading::ClassifierCounts counts = stats.counts;
+    Acore::MapThreading::ClassifierStats& stats = _classifierStats;
+    Acore::MapThreading::ClassifierCounts counts = stats.counts;
     for (MapWorkerScratch& scratch : _scratch)
     {
         counts.Add(scratch.classifier);
-        scratch.classifier = MapThreading::ClassifierCounts();
+        scratch.classifier = Acore::MapThreading::ClassifierCounts();
     }
 
     {
@@ -1896,13 +1897,13 @@ void Map::LogClassifierStats()
     std::string queued;
     for (std::size_t i = 0; i < counts.queued.size(); ++i)
         queued += Acore::StringFormat("{}{} {}", queued.empty() ? "" : ", ",
-            MapThreading::GetQueuedKindName(MapThreading::QueuedKind(i)), counts.queued[i]);
+            Acore::MapThreading::GetQueuedKindName(Acore::MapThreading::QueuedKind(i)), counts.queued[i]);
 
     std::string freed;
     for (std::size_t i = 0; i < counts.freed.size(); ++i)
         if (counts.freed[i])
             freed += Acore::StringFormat("{}{} {}", freed.empty() ? "" : ", ",
-                MapThreading::GetRetiredKindName(MapThreading::RetiredKind(i)), counts.freed[i]);
+                Acore::MapThreading::GetRetiredKindName(Acore::MapThreading::RetiredKind(i)), counts.freed[i]);
 
     // The entries that keep the most objects serial, busiest first
     std::vector<std::pair<uint64, uint64>> entries(stats.serialByEntry.begin(), stats.serialByEntry.end());
@@ -1924,7 +1925,7 @@ void Map::LogClassifierStats()
         stats.serialTaskObjects / ticks, stats.serialTaskMs / ticks, queued, counts.ownerOpsBeforeOwnerRan,
         freed.empty() ? "none" : freed);
 
-    _classifierStats = MapThreading::ClassifierStats();
+    _classifierStats = Acore::MapThreading::ClassifierStats();
 }
 
 void Map::RecordPassLoad(double passMs)
@@ -1948,9 +1949,9 @@ void Map::RecordPassLoad(double passMs)
     _passMetrics.meanWorkerMs += busyMs / threads;
 }
 
-void Map::LogPassMetrics(MapThreading::ViolationCounts const& violations)
+void Map::LogPassMetrics(Acore::MapThreading::ViolationCounts const& violations)
 {
-    MapThreading::PassMetrics const& metrics = _passMetrics;
+    Acore::MapThreading::PassMetrics const& metrics = _passMetrics;
     double const ticks = _threadingStats.ticks ? double(_threadingStats.ticks) : 1.0;
 
     // Utilisation: the share of the threads' pass time spent in grid tasks. Imbalance: how much longer the busiest
@@ -1990,7 +1991,7 @@ void Map::LogPassMetrics(MapThreading::ViolationCounts const& violations)
             METRIC_TAG("map_instanceid", instanceId), METRIC_TAG("rule", rule));
     }
 
-    _passMetrics = MapThreading::PassMetrics();
+    _passMetrics = Acore::MapThreading::PassMetrics();
 }
 
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
@@ -2003,7 +2004,7 @@ void Map::AddObjectToPendingUpdateList(WorldObject* obj)
         return;
 
     std::unique_lock<std::mutex> guard(_pendingUpdatableLock, std::defer_lock);
-    if (IsParallelPhase())
+    if (InColourPass())
         guard.lock();
 
     if (mapUpdatableObject->GetUpdateState() != UpdatableMapObject::UpdateState::NotUpdating)
@@ -2048,7 +2049,7 @@ void Map::RemoveObjectFromMapUpdateList(WorldObject* obj)
     UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
 
     std::unique_lock<std::mutex> guard(_pendingUpdatableLock, std::defer_lock);
-    if (IsParallelPhase())
+    if (InColourPass())
         guard.lock();
 
     if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd)
@@ -2152,15 +2153,15 @@ void Map::HandleDelayedVisibility()
 void Map::ForgetDelayedVisibility(Unit* unit)
 {
     // The pointer is only a key here, the deferred erase never dereferences it
-    if (GetPhaseScratch())
-        DeferToPhaseEnd([this, unit]() { i_objectsForDelayedVisibility.erase(unit); });
+    if (GetPassScratch())
+        AtPassEnd([this, unit]() { i_objectsForDelayedVisibility.erase(unit); });
     else
         i_objectsForDelayedVisibility.erase(unit);
 }
 
 void Map::AddUnitToDelayedVisibility(Unit* unit)
 {
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
         scratch->delayedVisibility.push_back(unit);
     else
         i_objectsForDelayedVisibility.insert(unit);
@@ -2402,7 +2403,7 @@ void Map::AddCreatureToMoveList(Creature* c)
 {
     if (c->_moveState == MAP_OBJECT_CELL_MOVE_NONE)
     {
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
+        if (MapWorkerScratch* scratch = GetPassScratch())
             scratch->creaturesToMove.push_back(c);
         else
             _creaturesToMove.push_back(c);
@@ -2420,7 +2421,7 @@ void Map::AddGameObjectToMoveList(GameObject* go)
 {
     if (go->_moveState == MAP_OBJECT_CELL_MOVE_NONE)
     {
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
+        if (MapWorkerScratch* scratch = GetPassScratch())
             scratch->goToMove.push_back(go);
         else
             _gameObjectsToMove.push_back(go);
@@ -2438,7 +2439,7 @@ void Map::AddDynamicObjectToMoveList(DynamicObject* dynObj)
 {
     if (dynObj->_moveState == MAP_OBJECT_CELL_MOVE_NONE)
     {
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
+        if (MapWorkerScratch* scratch = GetPassScratch())
             scratch->dynToMove.push_back(dynObj);
         else
             _dynamicObjectsToMove.push_back(dynObj);
@@ -2613,7 +2614,7 @@ void Map::UnloadAll()
         {
             corpse->RemoveFromWorld();
             corpse->ResetMap();
-            MapThreading::DeferDelete(corpse, this);
+            Acore::MapThreading::DeferDelete(corpse, this);
         }
     }
 
@@ -3348,7 +3349,7 @@ void Map::AddObjectToRemoveList(WorldObject* obj)
 
     obj->CleanupsBeforeDelete(false);                            // remove or simplify at least cross referenced links
 
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
         scratch->removeList.push_back(obj);
     else
         i_objectsToRemove.insert(obj);
@@ -3962,7 +3963,7 @@ void BattlegroundMap::RemoveAllPlayers()
 std::unique_lock<std::shared_mutex> Map::LockObjectsStoreForWrite() const
 {
     std::unique_lock<std::shared_mutex> guard(_objectsStoreLock, std::defer_lock);
-    if (IsParallelPhase())
+    if (InColourPass())
         guard.lock();
 
     return guard;
@@ -3971,7 +3972,7 @@ std::unique_lock<std::shared_mutex> Map::LockObjectsStoreForWrite() const
 std::shared_lock<std::shared_mutex> Map::LockObjectsStoreForRead() const
 {
     std::shared_lock<std::shared_mutex> guard(_objectsStoreLock, std::defer_lock);
-    if (IsParallelPhase())
+    if (InColourPass())
         guard.lock();
 
     return guard;
@@ -4233,10 +4234,10 @@ bool Map::SpawnGroupSpawn(uint32 groupId, bool ignoreRespawn /*= false*/, bool f
         return false;
     }
 
-    // The group's spawns can lie anywhere on the map: from a grid task they are added after the phase
-    if (GetPhaseScratch())
+    // The group's spawns can lie anywhere on the map: from a grid task they are added after the pass
+    if (GetPassScratch())
     {
-        DeferToPhaseEnd([this, groupId, ignoreRespawn, force]() { SpawnGroupSpawn(groupId, ignoreRespawn, force); });
+        AtPassEnd([this, groupId, ignoreRespawn, force]() { SpawnGroupSpawn(groupId, ignoreRespawn, force); });
         return true;
     }
 
@@ -4335,10 +4336,10 @@ bool Map::SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes /*= false*/)
         return false;
     }
 
-    // The group's spawns can lie anywhere on the map: from a grid task they are removed after the phase
-    if (GetPhaseScratch())
+    // The group's spawns can lie anywhere on the map: from a grid task they are removed after the pass
+    if (GetPassScratch())
     {
-        DeferToPhaseEnd([this, groupId, deleteRespawnTimes]() { SpawnGroupDespawn(groupId, deleteRespawnTimes); });
+        AtPassEnd([this, groupId, deleteRespawnTimes]() { SpawnGroupDespawn(groupId, deleteRespawnTimes); });
         return true;
     }
 
@@ -4731,11 +4732,11 @@ Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*=
     if (!corpse)
         return nullptr;
 
-    // From a grid task, a corpse the task does not own is converted in the serial step after the phase; the
+    // From a grid task, a corpse the task does not own is converted in the end of the pass; the
     // caller sees no bones then
-    if (GetPhaseScratch() && !MapThreading::IsPositionWritable(corpse->GetPositionX(), corpse->GetPositionY()))
+    if (GetPassScratch() && !Acore::MapThreading::IsPositionWritable(corpse->GetPositionX(), corpse->GetPositionY()))
     {
-        DeferToPhaseEnd([this, ownerGuid, insignia]() { ConvertCorpseToBones(ownerGuid, insignia); });
+        AtPassEnd([this, ownerGuid, insignia]() { ConvertCorpseToBones(ownerGuid, insignia); });
         return nullptr;
     }
 
@@ -4788,14 +4789,14 @@ Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*=
 
 void Map::DeleteCorpse(Corpse* corpse)
 {
-    if (MapWorkerScratch* scratch = GetPhaseScratch())
+    if (MapWorkerScratch* scratch = GetPassScratch())
     {
         scratch->corpsesToDelete.push_back(corpse);
         return;
     }
 
     ForgetRemovedThisTick(corpse);
-    MapThreading::DeferDelete(corpse, this);
+    Acore::MapThreading::DeferDelete(corpse, this);
 }
 
 void Map::RemoveOldCorpses()
@@ -4832,9 +4833,9 @@ void Map::RemoveOldCorpses()
 
 void Map::ScheduleCreatureRespawn(ObjectGuid creatureGuid, Milliseconds respawnTimer, Position pos)
 {
-    if (GetPhaseScratch())
+    if (GetPassScratch())
     {
-        DeferToPhaseEnd([this, creatureGuid, respawnTimer, pos]()
+        AtPassEnd([this, creatureGuid, respawnTimer, pos]()
         {
             ScheduleCreatureRespawn(creatureGuid, respawnTimer, pos);
         });
@@ -5013,8 +5014,8 @@ void Map::SetZoneOverrideLight(uint32 zoneId, uint32 lightId, Milliseconds fadeI
 
 void Map::DoForAllPlayers(std::function<void(Player*)> exec)
 {
-    if (MapThreading::InCheckedPass())
-        MapThreading::CheckAllPlayers("Map::DoForAllPlayers");
+    if (Acore::MapThreading::InCheckedPass())
+        Acore::MapThreading::CheckAllPlayers("Map::DoForAllPlayers");
 
     for (auto const& it : GetPlayers())
     {

@@ -287,8 +287,8 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
 
     // Both sides are written under both locks, which makes the link safe from any task: the ownership check lets it
     // pass then. Without the locks (no map updating in colour passes) it checks as usual, and holds no lock to report.
-    MT_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
-    MT_ASSERT_WRITABLE(_selfObject);
+    ACORE_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
+    ACORE_ASSERT_OWNED(_selfObject);
 
     _visibleWorldObjectsMap->insert(std::make_pair(worldObject->GetGUID(), worldObject));
     other._visiblePlayersMap.insert(std::make_pair(_selfObject->GetGUID(), visiblePlayer));
@@ -306,8 +306,8 @@ void ObjectVisibilityContainer::UnlinkWorldObjectVisibility(WorldObject* worldOb
 
     ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
     // Under both locks the unlink is safe from any task (see LinkWorldObjectVisibility)
-    MT_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
-    MT_ASSERT_WRITABLE(_selfObject);
+    ACORE_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
+    ACORE_ASSERT_OWNED(_selfObject);
 
     other._visiblePlayersMap.erase(_selfObject->GetGUID());
     _visibleWorldObjectsMap->erase(worldObject->GetGUID());
@@ -325,8 +325,8 @@ void ObjectVisibilityContainer::UnlinkVisiblePlayer(Player* player)
 
     ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
     // Under both locks the unlink is safe from any task (see LinkWorldObjectVisibility)
-    MT_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
-    MT_ASSERT_WRITABLE(player);
+    ACORE_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
+    ACORE_ASSERT_OWNED(player);
 
     _visiblePlayersMap.erase(player->GetGUID());
     other._visibleWorldObjectsMap->erase(_selfObject->GetGUID());
@@ -393,7 +393,7 @@ void ObjectVisibilityContainer::DirectRemoveVisibilityReference(ObjectGuid guid)
 {
     AssertAlive(guid);
     ASSERT(_visibleWorldObjectsMap);
-    MT_ASSERT_WRITABLE(_selfObject);
+    ACORE_ASSERT_OWNED(_selfObject);
     ConditionalLock guard(_lock, TakesLocks());
     _visibleWorldObjectsMap->erase(guid);
 }

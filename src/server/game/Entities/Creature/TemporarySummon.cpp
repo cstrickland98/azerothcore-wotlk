@@ -298,9 +298,9 @@ void TempSummon::SetTempSummonType(TempSummonType type)
 void TempSummon::UnSummon(Milliseconds msTime)
 {
     // Called from another unit's update (summon lists, SmartAI stored targets, scripts) this summon can be far,
-    // in another task's area of a parallel map phase: both the delayed event and the immediate unsummon write it,
-    // so they run on its owner (the serial step after the phase), looked up again by GUID.
-    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    // in another task's area during a colour pass: both the delayed event and the immediate unsummon write it,
+    // so they run on its owner (the end of the pass), looked up again by GUID.
+    if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         map->RunOnOwner(this, [msTime](WorldObject* target)
         {
@@ -315,7 +315,7 @@ void TempSummon::UnSummon(Milliseconds msTime)
     if (msTime > 0ms)
     {
         ForcedUnsummonDelayEvent* pEvent = new ForcedUnsummonDelayEvent(*this);
-        MT_ASSERT_WRITABLE(this);
+        ACORE_ASSERT_OWNED(this);
         m_Events.AddEventAtOffset(pEvent, msTime);
         return;
     }
@@ -330,7 +330,7 @@ void TempSummon::UnSummon(Milliseconds msTime)
     {
         ToPet()->Remove(PET_SAVE_NOT_IN_SLOT);
         // still in the world only when another map task owns the pet and the removal waits for the serial step
-        ASSERT(!IsInWorld() || (FindMap() && FindMap()->IsParallelPhase()));
+        ASSERT(!IsInWorld() || (FindMap() && FindMap()->InColourPass()));
         return;
     }
 

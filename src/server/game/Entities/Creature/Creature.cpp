@@ -376,7 +376,7 @@ void Creature::RemoveFromWorld()
             Acore::Containers::MultimapErasePair(GetMap()->GetCreatureBySpawnIdStore(), m_spawnId, this);
 
         GetMap()->GetObjectsStore().Remove<Creature>(GetGUID());
-        GetMap()->NoteRemovedFromWorldDuringPhase(this);
+        GetMap()->NoteRemovedFromWorldDuringPass(this);
     }
 }
 
@@ -772,7 +772,7 @@ void Creature::Update(uint32 diff)
                     // Ending the roll stores the item on the winner, who can be anywhere: in a colour pass of a
                     // map updated by several threads that is another task's object, so the roll ends on the world
                     // thread once every map has updated, a few milliseconds later
-                    if (GetMap()->IsParallelPhase())
+                    if (GetMap()->InColourPass())
                     {
                         sMapMgr->AtTickEnd([groupLowGuid = lootingGroupLowGUID, creatureGuid = GetGUID(),
                             mapId = GetMapId(), instanceId = GetInstanceId()]()
@@ -1150,8 +1150,8 @@ void Creature::DoFleeToGetAssistance()
 
 bool Creature::AIM_Initialize(CreatureAI* ai)
 {
-    if (MapThreading::InCheckedPass())
-        MapThreading::CheckAIAccess(this, "Creature::AIM_Initialize");
+    if (Acore::MapThreading::InCheckedPass())
+        Acore::MapThreading::CheckAIAccess(this, "Creature::AIM_Initialize");
 
     // make sure nothing can change the AI during AI update
     if (m_AI_locked)
@@ -1171,9 +1171,9 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
     i_AI->InitializeAI();
 
     // Whether the new AI may run in colour passes, once its SmartAI rows are loaded
-    if (MapThreading::ColourPassesConfigured())
-        SetLaneReasons(MapThreading::LANE_SCRIPTED | MapThreading::LANE_SMART_ROWS,
-            MapThreading::GetScriptLaneReasons(this, scripted));
+    if (Acore::MapThreading::ColourPassesConfigured())
+        SetLaneReasons(Acore::MapThreading::LANE_SCRIPTED | Acore::MapThreading::LANE_SMART_ROWS,
+            Acore::MapThreading::GetScriptLaneReasons(this, scripted));
 
     return true;
 }
@@ -2235,9 +2235,9 @@ void Creature::Respawn(bool force)
 void Creature::ForcedDespawn(Milliseconds timeMSToDespawn, Seconds forceRespawnTimer)
 {
     // Called from another unit's update (summon lists, SmartAI stored targets, scripts) this creature can be far,
-    // in another task's area of a parallel map phase: both the delayed event and the immediate despawn write it,
-    // so they run on its owner (the serial step after the phase), looked up again by GUID.
-    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    // in another task's area during a colour pass: both the delayed event and the immediate despawn write it,
+    // so they run on its owner (the end of the pass), looked up again by GUID.
+    if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         map->RunOnOwner(this, [timeMSToDespawn, forceRespawnTimer](WorldObject* target)
         {
@@ -2251,7 +2251,7 @@ void Creature::ForcedDespawn(Milliseconds timeMSToDespawn, Seconds forceRespawnT
     if (timeMSToDespawn > 0ms)
     {
         ForcedDespawnDelayEvent* pEvent = new ForcedDespawnDelayEvent(*this, forceRespawnTimer);
-        MT_ASSERT_WRITABLE(this);
+        ACORE_ASSERT_OWNED(this);
         m_Events.AddEventAtOffset(pEvent, timeMSToDespawn);
         return;
     }

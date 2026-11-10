@@ -159,7 +159,7 @@ void GridObjectUnloader::Visit(GridRefMgr<T>& m)
         // Unlinked here, not by the destructor: the free may wait for the end of the map update, after this grid is
         // gone, and this loop runs until the grid is empty
         obj->RemoveFromGrid();
-        MapThreading::DeferDelete(obj, map);
+        Acore::MapThreading::DeferDelete(obj, map);
     }
 }
 

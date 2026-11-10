@@ -177,7 +177,7 @@ enum EncounterCreditType : uint8
 };
 
 // Per-worker containers of a map updated by several threads (MapUpdate.ThreadsPerMap > 1), filled while a
-// parallel phase runs and merged into the map's own containers at the phase boundary
+// colour pass runs and merged into the map's own containers at the pass boundary
 struct MapWorkerScratch
 {
     struct DeferredOp
@@ -187,10 +187,10 @@ struct MapWorkerScratch
     };
 
     // AddUpdateObject (true) / RemoveUpdateObject (false) in call order; the pointers are keys only, a removed
-    // object can be freed before the phase ends (Item::SetState(ITEM_REMOVED))
+    // object can be freed before the pass ends (Item::SetState(ITEM_REMOVED))
     std::vector<std::pair<Object*, bool>> updateObjectLog;
     std::vector<WorldObject*> removeList;                   // AddObjectToRemoveList
-    std::vector<std::pair<ObjectGuid, WorldObject*>> removedThisTick;   // NoteRemovedFromWorldDuringPhase
+    std::vector<std::pair<ObjectGuid, WorldObject*>> removedThisTick;   // NoteRemovedFromWorldDuringPass
     std::vector<Unit*> delayedVisibility;                   // registered this tick, carried to the next one
     std::vector<Unit*> delayedVisibilitySerial;             // bucketed units that left their task's grid
     std::vector<Creature*> creaturesToMove;
@@ -199,13 +199,13 @@ struct MapWorkerScratch
     std::vector<WorldObject*> updatableRemove;
     std::vector<GridCoord> gridLoads;
     std::vector<DeferredOp> deferred;
-    std::vector<Corpse*> corpsesToDelete;                   // DeleteCorpse during the phase
+    std::vector<Corpse*> corpsesToDelete;                   // DeleteCorpse during the pass
     std::vector<Player*> epiloguePlayers;                   // left their task's owned area before it ran
-    std::vector<WorldObject*> epilogueObjects;              // see MapThreading::ClaimUpdate
-    MapThreading::RetireList retired;                       // DeferDelete in this worker's grid tasks
-    MapThreading::ParkedAdds parkedAdds;                    // AddToMap outside the task's owned area
+    std::vector<WorldObject*> epilogueObjects;              // see Acore::MapThreading::ClaimUpdate
+    Acore::MapThreading::RetireList retired;                       // DeferDelete in this worker's grid tasks
+    Acore::MapThreading::ParkedAdds parkedAdds;                    // AddToMap outside the task's owned area
 
-    // Where each grid task this worker ran in the pass starts in deferred and parkedAdds: FinishPhase merges them
+    // Where each grid task this worker ran in the pass starts in deferred and parkedAdds: FinishPass merges them
     // task by task in grid-index order, whichever worker ran which task
     struct TaskMark
     {
@@ -222,7 +222,7 @@ struct MapWorkerScratch
     uint32 heaviestTaskAlliance{0}; // Alliance players among heaviestTaskPlayers
     double passBusyMs{0.0};         // time this worker spent in grid tasks during the current pass
     // MapUpdate.ThreadsPerMap.Classifier: what this worker's grid tasks handed on, added up by the per-minute report
-    MapThreading::ClassifierCounts classifier;
+    Acore::MapThreading::ClassifierCounts classifier;
 
     // Grid of the task this worker is running (y * MAX_NUMBER_OF_GRIDS + x), -1 when idle. Read by the stall
     // report from another thread; makes the struct immovable, so the scratch vector is built at its final size.
@@ -306,13 +306,9 @@ public:
     void AddUnitToDelayedVisibility(Unit* unit);
 
     // Intra-map threading (MapUpdate.ThreadsPerMap > 1 on continents), see MapThreading.h
-    [[nodiscard]] bool IsParallelPhase() const { return _parallelPhase.load(std::memory_order_relaxed); }
-    [[nodiscard]] bool CanWriteNow(WorldObject const* obj) const
-    {
-        return !IsParallelPhase() || MapThreading::CanChange(obj);
-    }
-    // Runs fn(target) now when the current thread may write target, otherwise at the end of the running phase, or at
-    // the end of the tick on the world thread for a target on another map (target resolved again by GUID, skipped if
+    [[nodiscard]] bool InColourPass() const { return _inColourPass.load(std::memory_order_relaxed); }
+    // Runs fn(target) now when the current thread may write target, otherwise at the end of the running colour pass, or
+    // at the end of the tick on the world thread for a target on another map (target resolved again by GUID, skipped if
     // gone). fn is the one body for both cases and must capture values and GUIDs, never object pointers; run now, it
     // is a direct call.
     template<class Fn>
@@ -321,11 +317,11 @@ public:
         if (!target)
             return;
 
-        MapWorkerScratch* scratch = GetPhaseScratch();
-        if (!scratch || MapThreading::CanChange(target))
+        MapWorkerScratch* scratch = GetPassScratch();
+        if (!scratch || Acore::MapThreading::CanChange(target))
             fn(target);
         else
-            QueueOnOwner(*scratch, MapThreading::QueuedKind::OwnerOp, target, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, target, std::forward<Fn>(fn));
     }
     // RunOnOwner for fn(target, other), work on target that needs a second object. Run now, fn gets both as they are
     // (other may be nullptr). Queued, both are found again by GUID: fn is skipped when target has left the world,
@@ -336,11 +332,11 @@ public:
         if (!target)
             return;
 
-        MapWorkerScratch* scratch = GetPhaseScratch();
-        if (!scratch || MapThreading::CanChange(target))
+        MapWorkerScratch* scratch = GetPassScratch();
+        if (!scratch || Acore::MapThreading::CanChange(target))
             fn(target, other);
         else
-            QueueOnOwner(*scratch, MapThreading::QueuedKind::OwnerOp, target, other ? other->GetGUID()
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, target, other ? other->GetGUID()
                 : ObjectGuid::Empty, std::forward<Fn>(fn));
     }
     // RunOnOwner on map, or fn now when there is no map (an object outside any map)
@@ -362,15 +358,15 @@ public:
     }
     void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn);
     // RunOnOwner that queues in a colour pass of this map even when the running task may change target: for an
-    // interaction that must leave the pass (MapThreading::IsSerialInteraction). Run now outside a pass.
+    // interaction that must leave the pass (Acore::MapThreading::IsSerialInteraction). Run now outside a pass.
     template<class Fn>
     void RunOnOwnerAtPassEnd(WorldObject* target, Fn&& fn)
     {
         if (!target)
             return;
 
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
-            QueueOnOwner(*scratch, MapThreading::QueuedKind::InteractionOp, target, std::forward<Fn>(fn));
+        if (MapWorkerScratch* scratch = GetPassScratch())
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, target, std::forward<Fn>(fn));
         else
             fn(target);
     }
@@ -380,8 +376,8 @@ public:
         if (!target)
             return;
 
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
-            QueueOnOwner(*scratch, MapThreading::QueuedKind::InteractionOp, target, other ? other->GetGUID()
+        if (MapWorkerScratch* scratch = GetPassScratch())
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, target, other ? other->GetGUID()
                 : ObjectGuid::Empty, std::forward<Fn>(fn));
         else
             fn(target, other);
@@ -406,7 +402,6 @@ public:
     // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
     // work that changes two objects with different owners as one operation.
     void AtPassEnd(std::function<void()> fn);
-    void DeferToPhaseEnd(std::function<void()> fn) { AtPassEnd(std::move(fn)); }
     [[nodiscard]] uint32 GetThreadsPerMap() const { return _threadsPerMap; }
     // Whether the grids update in four colour passes: several threads, or one thread emulating them
     [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
@@ -420,16 +415,16 @@ public:
     // Grid of obj as the ownership rule sees it: a player's from its position, others' from their current cell
     static bool GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY);
     // Resolves a GUID on this map for a deferred op. Falls back to objects removed from the world during this
-    // tick's phases, which stay findable until the end-of-tick world drain: those are out of world, check
+    // tick's colour passes, which stay findable until the end-of-tick world drain: those are out of world, check
     // IsInWorld() before any write that assumes world membership.
     WorldObject* FindObjectForDeferredOp(ObjectGuid guid);
-    // Called by the RemoveFromWorld overrides next to the objects store removal; no-op outside a parallel phase
-    void NoteRemovedFromWorldDuringPhase(WorldObject* obj);
+    // Called by the RemoveFromWorld overrides next to the objects store removal; no-op outside a colour pass
+    void NoteRemovedFromWorldDuringPass(WorldObject* obj);
     // Ends FindObjectForDeferredOp's view of the objects removed this tick. MapMgr::Update calls it in the world
     // drain, after every deferred body of the tick has run and before the drain frees anything.
     void ClearRemovedThisTick() { _removedThisTick.clear(); }
-    // Queues an object on this map's retire list (MapThreading::DeferDelete); any thread
-    void RetireObject(MapThreading::RetiredObject const& retired);
+    // Queues an object on this map's retire list (Acore::MapThreading::DeferDelete); any thread
+    void RetireObject(Acore::MapThreading::RetiredObject const& retired);
     // Unlinks, then frees, the objects queued on this map's retire list. Map::Update runs it first, so objects
     // queued during a tick are freed in the next one, after every thread of the previous tick has moved on.
     void FreeRetiredObjects();
@@ -566,7 +561,7 @@ public:
     Pet* GetPet(ObjectGuid const& guid);
 
     MapStoredObjectTypesContainer& GetObjectsStore() { return _objectsStore; }
-    // Guards for the objects store and the spawn id stores; they lock only while a parallel phase runs.
+    // Guards for the objects store and the spawn id stores; they lock only while a colour pass runs.
     // Do not insert into or remove from the stores while holding the read guard on the same thread.
     [[nodiscard]] std::unique_lock<std::shared_mutex> LockObjectsStoreForWrite() const;
     [[nodiscard]] std::shared_lock<std::shared_mutex> LockObjectsStoreForRead() const;
@@ -751,12 +746,12 @@ public:
         return GetGuidSequenceGenerator<high>().Generate();
     }
 
-    // Outside this map's phases the set is written directly, also by other maps' threads (a group or guild
-    // member, an item owner on another map): _updateObjectsLock keeps the set itself intact, FinishPhase and
+    // Outside this map's colour passes the set is written directly, also by other maps' threads (a group or guild
+    // member, an item owner on another map): _updateObjectsLock keeps the set itself intact, FinishPass and
     // SendObjectUpdates take it too
     void AddUpdateObject(Object* obj)
     {
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
+        if (MapWorkerScratch* scratch = GetPassScratch())
             scratch->updateObjectLog.emplace_back(obj, true);
         else
         {
@@ -767,7 +762,7 @@ public:
 
     void RemoveUpdateObject(Object* obj)
     {
-        if (MapWorkerScratch* scratch = GetPhaseScratch())
+        if (MapWorkerScratch* scratch = GetPassScratch())
             scratch->updateObjectLog.emplace_back(obj, false);
         else
         {
@@ -796,7 +791,7 @@ public:
     void AddWorldObjectToZoneWideVisibleMap(uint32 zoneId, WorldObject* obj);
     void RemoveWorldObjectFromZoneWideVisibleMap(uint32 zoneId, WorldObject* obj);
     ZoneWideVisibleWorldObjectsSet const* GetZoneWideVisibleWorldObjectsForZone(uint32 zoneId) const;
-    // Copy taken under the zone-wide visibility lock; use this one from code that can run in a parallel phase
+    // Copy taken under the zone-wide visibility lock; use this one from code that can run in a colour pass
     void GetZoneWideVisibleWorldObjectsForZone(uint32 zoneId, std::vector<WorldObject*>& objects) const;
 
     [[nodiscard]] uint32 GetPlayerCountInZone(uint32 zoneId) const
@@ -825,7 +820,7 @@ private:
     struct MapThreadingStats
     {
         uint32 ticks{0};
-        std::array<double, 4> phaseMs{};
+        std::array<double, 4> passMs{};
         double serialMs{0.0};
         double heaviestTaskMs{0.0};
         uint32 heaviestTaskX{0};
@@ -836,24 +831,24 @@ private:
         uint64 gridLoadsDeferred{0};
     };
 
-    MapWorkerScratch* GetPhaseScratch()
+    MapWorkerScratch* GetPassScratch()
     {
-        if (!IsParallelPhase())
+        if (!InColourPass())
             return nullptr;
 
-        MapThreading::Context const& context = MapThreading::Current();
+        Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
         return context.map == this ? &_scratch[context.workerIndex] : nullptr;
     }
 
     // The queued half of RunOnOwner and RunOnOwnerAtPassEnd; kind is what the classifier counts it as
-    void QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target,
+    void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
         std::function<void(WorldObject*)> fn);
-    void QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target, ObjectGuid other,
-        std::function<void(WorldObject*, WorldObject*)> fn);
+    void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
+        ObjectGuid other, std::function<void(WorldObject*, WorldObject*)> fn);
     // Counts obj's lane for the classifier, on a full tick
     void CountLane(WorldObject const* obj);
     // Counts one queued op for the classifier, when it is on; target may be nullptr
-    void CountQueued(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject const* target) const;
+    void CountQueued(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject const* target) const;
     // The classifier's per-minute report, logged and cleared (MapUpdate.ThreadsPerMap.Classifier)
     void LogClassifierStats();
 
@@ -866,7 +861,8 @@ private:
     // Notes the controller group, formation and vehicle of obj, a member with a serial lane of its own, in
     // _serialLaneGroups and _serialVehicles
     void NoteSerialLaneGroups(WorldObject const* obj);
-    // The lane reasons obj takes from its groups this tick (MapThreading::LANE_FOLDED); root as for GetUpdateTask
+    // The lane reasons obj takes from its groups this tick (Acore::MapThreading::LANE_FOLDED); root as for
+    // GetUpdateTask
     [[nodiscard]] uint8 GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const;
     void BuildGridTasks(bool fullTick);
     // Updates the sessions of the players still on this map (map-filtered packets and query callbacks), and the
@@ -877,23 +873,24 @@ private:
     void RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck);
     // Merges the workers' scratch at the end of a pass; queued work in grid-index order, or with a non-zero
     // shuffleSeed (MapUpdate.ThreadsPerMap.ShuffleSeed) in a task order shuffled with it
-    void FinishPhase(uint32 shuffleSeed);
+    void FinishPass(uint32 shuffleSeed);
     void ForgetRemovedThisTick(WorldObject* obj);
-    // Puts a parked object (MapThreading::ParkedAdds) in its grid and finishes its AddToMap, at the end of the pass
+    // Puts a parked object (Acore::MapThreading::ParkedAdds) in its grid and finishes its AddToMap, at the end of the
+    // pass
     void AddParkedToGrid(WorldObject* obj, bool checkTransport);
     template<class T> void AddParkedObjectToGrid(T* obj, bool checkTransport);
     // Ends the parking of an object taken out of the map before the end of its pass; it never entered a grid
     void ForgetParkedAdd(WorldObject* obj);
 
-    // Frees a corpse that RemoveCorpse took out of the map. During a phase the task of a neighbour grid can still
+    // Frees a corpse that RemoveCorpse took out of the map. During a colour pass the task of a neighbour grid can still
     // hold it in a visibility snapshot (VisibleNotifier::SendToSelf), and would read and unlink the freed corpse:
-    // it is freed in FinishPhase instead.
+    // it is freed in FinishPass instead.
     void DeleteCorpse(Corpse* corpse);
     void LogThreadingStats();
     // Adds a finished pass's worker load to _passMetrics and clears each worker's pass time
     void RecordPassLoad(double passMs);
     // The per-minute report's figures from _passMetrics, logged and sent as metrics, then cleared
-    void LogPassMetrics(MapThreading::ViolationCounts const& violations);
+    void LogPassMetrics(Acore::MapThreading::ViolationCounts const& violations);
 
     template<class T> void InitializeObject(T* obj);
     // The part of AddToMap after the object entered its grid and the world
@@ -1024,7 +1021,7 @@ private:
     std::unordered_map<ObjectGuid, Corpse*> _corpsesByPlayer;
     std::unordered_set<Corpse*> _corpseBones;
 
-    std::unordered_set<Object*> _updateObjects;             // guarded by _updateObjectsLock outside phases
+    std::unordered_set<Object*> _updateObjects;             // guarded by _updateObjectsLock outside colour passes
     mutable Acore::SpinLock _updateObjectsLock;
 
     UpdatableObjectList _updatableObjectList;
@@ -1041,17 +1038,17 @@ private:
     bool _degraded{false};                                  // read and written by the map's update thread only
     uint32 _shuffleSeed{0};                                 // MapUpdate.ThreadsPerMap.ShuffleSeed; 0 keeps the order
     uint32 _shuffledTicks{0};
-    uint32 _updateTick{0};                                  // this update's MapThreading::NewUpdateTick
-    // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel and FinishPhase
-    std::vector<uint32> _mergeOrder;                       // FinishPhase's worker order (queued work: grid order)
-    std::atomic<bool> _parallelPhase{false};
+    uint32 _updateTick{0};                                  // this update's Acore::MapThreading::NewUpdateTick
+    // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel and FinishPass
+    std::vector<uint32> _mergeOrder;                       // FinishPass's worker order (queued work: grid order)
+    std::atomic<bool> _inColourPass{false};
     std::unique_ptr<MapWorkerPool> _workerPool;
     std::vector<MapWorkerScratch> _scratch;
     std::vector<MapGridTask> _gridTasks;
     uint32 _gridTaskCount{0};
     std::vector<int32> _gridTaskIndex;
-    std::array<std::vector<uint32>, 4> _phaseTasks;
-    // Players with a client, updated in the serial prologue (MapThreading::LANE_REAL_PLAYER)
+    std::array<std::vector<uint32>, 4> _colourTasks;
+    // Players with a client, updated in the serial prologue (Acore::MapThreading::LANE_REAL_PLAYER)
     // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel
     std::vector<Player*> _prologuePlayers;
     std::vector<Player*> _serialPlayers;
@@ -1066,15 +1063,15 @@ private:
     std::vector<WorldObject*> _updatableRemovals;
     std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick;   // see FindObjectForDeferredOp
     std::mutex _retiredLock;
-    MapThreading::RetireList _retired;                      // guarded by _retiredLock; see FreeRetiredObjects
+    Acore::MapThreading::RetireList _retired;                      // guarded by _retiredLock; see FreeRetiredObjects
     MapThreadingStats _threadingStats;
     uint32 _threadingStatsTimer{0};
-    MapThreading::PassMetrics _passMetrics;                 // read and written by the map's update thread only
+    Acore::MapThreading::PassMetrics _passMetrics;                 // read and written by the map's update thread only
     // MapUpdate.ThreadsPerMap.Classifier, read when the map starts updating in colour passes
     bool _classifier{false};
-    MapThreading::ClassifierStats _classifierStats;         // read and written by the map's update thread only
+    Acore::MapThreading::ClassifierStats _classifierStats;         // read and written by the map's update thread only
     // Frees queued outside a grid task, which any thread may queue (RetireObject); guarded by _retiredLock
-    std::array<uint64, std::size_t(MapThreading::RetiredKind::Max)> _retiredOutsideTasks{};
+    std::array<uint64, std::size_t(Acore::MapThreading::RetiredKind::Max)> _retiredOutsideTasks{};
 
     mutable std::shared_mutex _objectsStoreLock;
     mutable std::mutex _corpseLock;

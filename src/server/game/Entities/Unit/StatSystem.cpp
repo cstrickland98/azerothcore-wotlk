@@ -1324,7 +1324,7 @@ void Guardian::UpdateAttackPowerAndDamage(bool ranged)
 
     // the master's aura handlers call this for a pet whose grid another task may be updating:
     // the recalculation reads only the pet's own stats, so run it in the pet's owner
-    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         map->RunOnOwner(this, [](WorldObject* target)
         {

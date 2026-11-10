@@ -208,12 +208,12 @@ void WorldSession::HandleGroupInviteOpcode(WorldPacket& recvData)
         // new group: if can't add then delete
         if (!group->AddLeaderInvite(invitingPlayer))
         {
-            MapThreading::DeferDelete(group);
+            Acore::MapThreading::DeferDelete(group);
             return;
         }
         if (!group->AddInvite(invitedPlayer))
         {
-            MapThreading::DeferDelete(group);
+            Acore::MapThreading::DeferDelete(group);
             return;
         }
     }

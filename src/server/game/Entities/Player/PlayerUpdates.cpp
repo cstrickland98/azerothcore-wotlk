@@ -1282,7 +1282,7 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         return;
 
     // The outdoor PvP, world state and battlefield managers keep zone-wide player sets shared by every grid: in a
-    // parallel map phase their hooks run in the serial step after it, for the player still on this map
+    // colour pass their hooks run in the serial step after it, for the player still on this map
     bool const zoneHooks = m_zoneUpdateId != newZone || force;
     bool const battlefieldHooks = m_zoneUpdateId != newZone;
     auto runZoneHooks = [zoneHooks, battlefieldHooks, oldZone = m_zoneUpdateId, newZone](Player* player)
@@ -1302,9 +1302,9 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
     };
 
     Map* zoneMap = FindMap();
-    if ((zoneHooks || battlefieldHooks) && zoneMap && zoneMap->IsParallelPhase())
+    if ((zoneHooks || battlefieldHooks) && zoneMap && zoneMap->InColourPass())
     {
-        zoneMap->DeferToPhaseEnd([runZoneHooks, zoneMap, playerGuid = GetGUID()]()
+        zoneMap->AtPassEnd([runZoneHooks, zoneMap, playerGuid = GetGUID()]()
         {
             Player* player = ObjectAccessor::FindPlayer(playerGuid);
             if (!player || player->FindMap() != zoneMap)
@@ -1511,7 +1511,7 @@ void Player::UpdatePvPState()
 void Player::SetControlledFFAPvPFlag(Unit* controlled, bool apply)
 {
     Map* map = FindMap();
-    if (!map || map->CanWriteNow(controlled))
+    if (!map || Acore::MapThreading::CanChange(controlled))
     {
         if (apply)
             controlled->SetByteValue(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
@@ -1579,7 +1579,7 @@ void Player::UpdateFFAPvPState(bool reset /*= true*/)
 
             for (Unit* attacker : toRemove)
             {
-                if (GetMap()->CanWriteNow(attacker))
+                if (Acore::MapThreading::CanChange(attacker))
                     attacker->AttackStop();
                 else
                     GetMap()->RunOnOwner(attacker, [victimGuid = GetGUID()](WorldObject* target)

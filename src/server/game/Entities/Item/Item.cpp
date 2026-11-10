@@ -398,7 +398,7 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                 if (!isInTransaction)
                     CharacterDatabase.CommitTransaction(trans);
 
-                MapThreading::DeferDelete(this);
+                Acore::MapThreading::DeferDelete(this);
                 return;
             }
         case ITEM_UNCHANGED:
@@ -716,7 +716,7 @@ void Item::SetState(ItemUpdateState state, Player* forplayer)
             RemoveFromUpdateQueueOf(forplayer);
             forplayer->DeleteRefundReference(GetGUID());
         }
-        MapThreading::DeferDelete(this);
+        Acore::MapThreading::DeferDelete(this);
         return;
     }
     if (state != ITEM_UNCHANGED)

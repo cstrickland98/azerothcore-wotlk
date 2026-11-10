@@ -739,8 +739,8 @@ Spell::~Spell()
     if (_deferredAlive)
         *_deferredAlive = false;
 
-    // A spell freed through MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
-    // spell deleted directly unlinks here, as its destructor always did
+    // A spell freed through Acore::MapThreading::DeferDelete was unlinked before the free step, and this does nothing;
+    // a spell deleted directly unlinks here, as its destructor always did
     Unlink();
 
     // unload scripts
@@ -923,8 +923,8 @@ bool Spell::IsOutsideTaskArea(WorldObject const* obj) const
         return false;
 
     Map* map = m_caster->FindMap();
-    return map && map->IsParallelPhase() &&
-        (!map->CanWriteNow(obj) || MapThreading::IsSerialInteraction(m_caster, obj));
+    return map && map->InColourPass() &&
+        (!Acore::MapThreading::CanChange(obj) || Acore::MapThreading::IsSerialInteraction(m_caster, obj));
 }
 
 void Spell::SelectSpellTargets()
@@ -2748,13 +2748,13 @@ namespace
  * Deferred unit targets (map updated by several threads, see Maps/MapThreading.h).
  *
  * A target the caster's task may not write (far after a teleport, a delayed projectile, a raid wide
- * buff) is processed as a whole in the serial step after the phase, where every object is writable.
+ * buff) is processed as a whole in the end of the pass, where every object is writable.
  * Lifetime of the Spell until then:
  *  - m_deferredTargets > 0 makes IsDeletable() false, so SpellEvent::Execute keeps re-adding the event,
  *    EventProcessor::Update skips deleting it and KillAllEvents(false) (Unit / WorldObject cleanup
  *    before leaving the map, ScriptedAI reset) keeps it.
  *  - The only deletion of a non-deletable spell is a forced one: ~EventProcessor (KillAllEvents(true))
- *    when the caster itself is destroyed, which never happens inside a phase (objects are deleted in
+ *    when the caster itself is destroyed, which never happens inside a colour pass (objects are deleted in
  *    Map::RemoveAllObjectsInRemoveList / by the world thread, after the serial step). ~SpellEvent lets
  *    such a spell be deleted (IsDeletableIgnoringDeferredTargets) instead of aborting, and ~Spell clears
  *    _deferredAlive, which every op checks first, so an op outliving its spell does nothing.
@@ -2769,7 +2769,7 @@ namespace
  *  - both sides are checked again first (CanReplayDeferredTarget), and a target that fails counts as missed;
  *  - pointers the spell keeps (original caster, cast item, explicit targets) are looked up again by GUID.
  */
-void Spell::DeferTargetToPhaseEnd(ObjectGuid targetGuid)
+void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid)
 {
     if (!_deferredAlive)
         _deferredAlive = std::make_shared<bool>(true);
@@ -2778,7 +2778,7 @@ void Spell::DeferTargetToPhaseEnd(ObjectGuid targetGuid)
     Unit const* unitCaster = m_caster->ToUnit();
     m_casterAliveWhenDeferred = !unitCaster || unitCaster->IsAlive();
     uint32 const deferredState = m_spellState;
-    m_caster->GetMap()->DeferToPhaseEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
+    m_caster->GetMap()->AtPassEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
     {
         if (!*alive)
             return;
@@ -2976,7 +2976,7 @@ bool Spell::ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit)
             if (IsOutsideTaskArea(redirect))
             {
                 target->rollsHeldBack = true;
-                DeferTargetToPhaseEnd(target->targetGUID);
+                DeferTargetToPassEnd(target->targetGUID);
                 return false;
             }
         }
@@ -3092,14 +3092,15 @@ void Spell::_DoAllEffectOnTarget(TargetInfo* target)
         return;
 
     // a target the caster's map task may not write now, or whose hit runs aura scripts kept out of colour passes:
-    // process it in the phase's serial step
+    // process it in the end of the pass
     if (effectUnit && effectUnit != unitCaster)
     {
         Map* map = m_caster->FindMap();
-        if (map && map->IsParallelPhase() &&
-            (!map->CanWriteNow(effectUnit) || MapThreading::IsSerialInteraction(m_caster, effectUnit)))
+        if (map && map->InColourPass() &&
+            (!Acore::MapThreading::CanChange(effectUnit)
+                || Acore::MapThreading::IsSerialInteraction(m_caster, effectUnit)))
         {
-            DeferTargetToPhaseEnd(target->targetGUID);
+            DeferTargetToPassEnd(target->targetGUID);
             return;
         }
     }
@@ -4043,7 +4044,7 @@ bool Spell::UpdateChanneledTargetList()
 void Spell::RemoveChannelTargetAura(Unit* unit, AuraApplication* aurApp)
 {
     Map* map = m_caster->FindMap();
-    if (unit == m_caster || !map || !map->IsParallelPhase() || map->CanWriteNow(unit))
+    if (unit == m_caster || !map || !map->InColourPass() || Acore::MapThreading::CanChange(unit))
     {
         unit->RemoveAura(aurApp);
         return;
@@ -4058,7 +4059,7 @@ void Spell::RemoveChannelTargetAura(Unit* unit, AuraApplication* aurApp)
 
 SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const* triggeredByAura)
 {
-    MT_ASSERT_WRITABLE(m_caster);
+    ACORE_ASSERT_OWNED(m_caster);
     Unit* unitCaster = m_caster->ToUnit();
     if (m_CastItem)
     {
@@ -4585,7 +4586,7 @@ void Spell::_cast(bool skipCheck)
 
     // the combo points the launch reads, for the formulas of the targets processed after a colour pass
     if (unitCaster)
-        if (Map* map = unitCaster->FindMap(); map && map->IsParallelPhase())
+        if (Map* map = unitCaster->FindMap(); map && map->InColourPass())
         {
             m_comboPointsAtCast = int8(unitCaster->GetComboPoints());
             m_comboTargetAtCast = unitCaster->GetComboTargetGUID();
@@ -4798,7 +4799,7 @@ void Spell::handle_immediate()
     FinishTargetProcessing();
 
     // spell is finished, perform some last features of the spell here
-    // (after the targets deferred to the phase end, which need the combo points: see RunPostponedFinish)
+    // (after the targets deferred to the pass end, which need the combo points: see RunPostponedFinish)
     if (m_deferredTargets)
         m_finishPhasePending = true;
     else
@@ -5223,7 +5224,7 @@ void Spell::finish(bool ok)
 
     // Take mods after trigger spell (needed for 14177 to affect 48664)
     // mods are taken only on succesfull cast and independantly from targets of the spell
-    // (a target deferred to the phase end still needs them: RunPostponedFinish takes them after it)
+    // (a target deferred to the pass end still needs them: RunPostponedFinish takes them after it)
     if (Player* player = unitCaster->GetSpellModOwner())
     {
         if (m_deferredTargets)
@@ -6331,7 +6332,7 @@ void Spell::HandleThreatSpells()
         if (!target)
             continue;
 
-        // a target the caster's map task may not write now: add the threat in the phase's serial step
+        // a target the caster's map task may not write now: add the threat in the end of the pass
         Map::RunOnOwner(unitCaster->FindMap(), target, unitCaster, [threatToAdd, spellInfo = m_spellInfo,
             fromPreDeathAura = IsFromPreDeathAura()](WorldObject* obj, WorldObject* other)
         {

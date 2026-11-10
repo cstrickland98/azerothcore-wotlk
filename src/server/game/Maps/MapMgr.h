@@ -173,10 +173,10 @@ public:
     // out at the end of the tick after the tick-end queue and before the maps free their removed objects; any thread
     void QueueMapExit(ObjectGuid playerGuid);
 
-    // Queues objects for the world drain (MapThreading::DeferDelete), which Update frees on the world thread at the
-    // end of the tick, after the maps' remove lists; any thread
-    void RetireToWorldDrain(MapThreading::RetiredObject const& retired);
-    void RetireToWorldDrain(MapThreading::RetireList& retired);
+    // Queues objects for the world drain (Acore::MapThreading::DeferDelete), which Update frees on the world thread at
+    // the end of the tick, after the maps' remove lists; any thread
+    void RetireToWorldDrain(Acore::MapThreading::RetiredObject const& retired);
+    void RetireToWorldDrain(Acore::MapThreading::RetireList& retired);
 
     // Frees every map's retire list, then the world drain, on the calling thread. For shutdown, where no map update
     // runs any more: after KickAll and after UnloadAll.
@@ -237,11 +237,11 @@ private:
     std::vector<ObjectGuid> _pendingMapExits;
 
     // Set once a continent updates in colour passes. From then on Update holds a running map update for the whole
-    // tick (MapThreading::BeginMapUpdate), so DeferDelete defers; until then every free stays inline.
+    // tick (Acore::MapThreading::BeginMapUpdate), so DeferDelete defers; until then every free stays inline.
     std::atomic<bool> _colourPassMaps;
     bool _testMapUpdate;                        // SetMapsUpdatingForTest holds a running map update
     std::mutex _worldDrainLock;
-    MapThreading::RetireList _worldDrain;       // guarded by _worldDrainLock
+    Acore::MapThreading::RetireList _worldDrain;       // guarded by _worldDrainLock
 };
 
 template<typename Worker>

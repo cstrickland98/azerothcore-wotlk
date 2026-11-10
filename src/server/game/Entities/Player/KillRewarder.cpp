@@ -274,8 +274,8 @@ void KillRewarder::_RewardGroup()
                     if (_killer == member || member->IsAtGroupRewardDistance(_victim))
                     {
                         // A dead member is in reward distance by its corpse, its ghost may be far away (graveyard):
-                        // in a parallel map phase reward it on the task owning it, from a copy of this rewarder.
-                        if (!member->GetMap()->CanWriteNow(member))
+                        // in a colour pass reward it on the task owning it, from a copy of this rewarder.
+                        if (!Acore::MapThreading::CanChange(member))
                             _DeferRewardPlayer(member, isDungeon);
                         else
                             _RewardPlayer(member, isDungeon);
@@ -295,7 +295,7 @@ void KillRewarder::_DeferRewardPlayer(Player* player, bool isDungeon)
     // against null on the reward path. The killer and the victim are looked up again on the owner side and the
     // reward is skipped when either is gone, as _RewardPlayer needs both. They are resolved through the deferred-op
     // lookup, which still finds objects removed from the world this tick: a summon that despawns on death is gone
-    // from the map stores by the end of the phase, and its killers still earn the reward as they would on one thread.
+    // from the map stores by the end of the pass, and its killers still earn the reward as they would on one thread.
     player->GetMap()->RunOnOwner(player, [rewarder = *this, killerGuid = _killer->GetGUID(), victimGuid = _victim->GetGUID(), isDungeon](WorldObject* obj) mutable
     {
         Player* member = obj->ToPlayer();

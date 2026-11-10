@@ -31,7 +31,7 @@ GroupMgr::GroupMgr()
 GroupMgr::~GroupMgr()
 {
     for (GroupContainer::iterator itr = GroupStore.begin(); itr != GroupStore.end(); ++itr)
-        MapThreading::DeferDelete(itr->second);
+        Acore::MapThreading::DeferDelete(itr->second);
 }
 
 GroupMgr* GroupMgr::instance()
@@ -145,7 +145,7 @@ void GroupMgr::LoadGroups()
                 Group* group = new Group;
                 if (!group->LoadGroupFromDB(fields))
                 {
-                    MapThreading::DeferDelete(group);
+                    Acore::MapThreading::DeferDelete(group);
                     continue;
                 }
                 AddGroup(group);

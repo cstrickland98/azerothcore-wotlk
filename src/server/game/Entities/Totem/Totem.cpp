@@ -131,8 +131,8 @@ void Totem::InitSummon()
 void Totem::UnSummon(Milliseconds msTime)
 {
     // Called from the owner's update (RemoveAllControlled on teleport or death, totem replacement) this totem can
-    // be far, in another task's area of a parallel map phase: it is written here, so unsummon on its owner.
-    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    // be far, in another task's area during a colour pass: it is written here, so unsummon on its owner.
+    if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         map->RunOnOwner(this, [msTime](WorldObject* target)
         {

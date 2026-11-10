@@ -407,7 +407,7 @@ void Player::UpdateFFAPvPFlag(time_t currTime)
 
     for (Unit* attacker : toRemove)
     {
-        if (GetMap()->CanWriteNow(attacker))
+        if (Acore::MapThreading::CanChange(attacker))
             attacker->AttackStop();
         else
             GetMap()->RunOnOwner(attacker, [victimGuid = GetGUID()](WorldObject* target)

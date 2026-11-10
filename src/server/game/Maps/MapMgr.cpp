@@ -51,8 +51,8 @@
 
 namespace
 {
-    // A grid task owns its grid and strictly less than half a grid around it (MapThreading::IsPositionWritable), so
-    // code that changes objects this far or farther from the object it runs for can change an object that another
+    // A grid task owns its grid and strictly less than half a grid around it (Acore::MapThreading::IsPositionWritable),
+    // so code that changes objects this far or farther from the object it runs for can change an object that another
     // task owns at the same moment
     constexpr float WRITE_REACH_LIMIT = SIZE_OF_GRIDS / 2.0f;
 
@@ -586,7 +586,7 @@ void MapMgr::Update(uint32 diff)
     // nothing until the next one.
     bool const deferFrees = _colourPassMaps.load(std::memory_order_relaxed);
     if (deferFrees)
-        MapThreading::BeginMapUpdate();
+        Acore::MapThreading::BeginMapUpdate();
 
     // From before the LFG update is scheduled, so LFG work that calls AtTickEnd queues instead of running on its
     // worker thread
@@ -656,11 +656,11 @@ void MapMgr::Update(uint32 diff)
     RunWorldDrain();
 
     if (deferFrees)
-        MapThreading::RecordTickEnd(tickEndOps, tickEndMs,
+        Acore::MapThreading::RecordTickEnd(tickEndOps, tickEndMs,
             std::chrono::duration<double, std::milli>(Clock::now() - drainStart).count(), diff);
 
     if (deferFrees)
-        MapThreading::EndMapUpdate();
+        Acore::MapThreading::EndMapUpdate();
 
     if (mapUpdateStep == 3 && i_timer[3].Passed())
     {
@@ -750,7 +750,7 @@ void MapMgr::SetMapsUpdatingForTest(bool updating)
     {
         if (!_testMapUpdate)
         {
-            MapThreading::BeginMapUpdate();
+            Acore::MapThreading::BeginMapUpdate();
             _testMapUpdate = true;
         }
 
@@ -765,18 +765,18 @@ void MapMgr::SetMapsUpdatingForTest(bool updating)
 
     if (_testMapUpdate)
     {
-        MapThreading::EndMapUpdate();
+        Acore::MapThreading::EndMapUpdate();
         _testMapUpdate = false;
     }
 }
 
-void MapMgr::RetireToWorldDrain(MapThreading::RetiredObject const& retired)
+void MapMgr::RetireToWorldDrain(Acore::MapThreading::RetiredObject const& retired)
 {
     std::lock_guard<std::mutex> guard(_worldDrainLock);
     _worldDrain.Add(retired);
 }
 
-void MapMgr::RetireToWorldDrain(MapThreading::RetireList& retired)
+void MapMgr::RetireToWorldDrain(Acore::MapThreading::RetireList& retired)
 {
     std::lock_guard<std::mutex> guard(_worldDrainLock);
     _worldDrain.Append(retired);
@@ -784,7 +784,7 @@ void MapMgr::RetireToWorldDrain(MapThreading::RetireList& retired)
 
 void MapMgr::RunWorldDrain()
 {
-    MapThreading::RetireList drain;
+    Acore::MapThreading::RetireList drain;
     {
         std::lock_guard<std::mutex> guard(_worldDrainLock);
         drain.Swap(_worldDrain);

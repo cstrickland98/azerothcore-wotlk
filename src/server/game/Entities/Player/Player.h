@@ -1814,7 +1814,7 @@ public:
     PlayerSpellMap&       GetSpellMap()       { return m_spells; }
 
     // Runs fn(SpellCooldowns&) on this player's cooldowns and returns its result: under their lock while this
-    // player's map runs a parallel phase (a task updating another area may read them), directly otherwise. fn may
+    // player's map runs a colour pass (a task updating another area may read them), directly otherwise. fn may
     // only read or change the cooldowns: no calls into other objects, no packets, no hooks.
     template<typename Fn>
     auto WithSpellCooldowns(Fn&& fn)
@@ -2059,7 +2059,7 @@ public:
     void RemovedInsignia(Player* looterPlr);
 
     [[nodiscard]] WorldSession* GetSession() const { return m_session; }
-    // Also sets the player's real-player lane (MapThreading::LANE_REAL_PLAYER): a client taking over a headless
+    // Also sets the player's real-player lane (Acore::MapThreading::LANE_REAL_PLAYER): a client taking over a headless
     // session's player moves it to the serial prologue, and the reverse moves it back
     void SetSession(WorldSession* sess);
 

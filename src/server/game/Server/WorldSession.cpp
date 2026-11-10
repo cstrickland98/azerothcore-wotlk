@@ -172,7 +172,7 @@ WorldSession::~WorldSession()
 #ifdef ACORE_MAP_THREAD_CHECKS
     // Map threads read sessions while maps update: a session is freed on the world thread (WorldSessionMgr), and its
     // player's logout below runs there too
-    ASSERT(!MapThreading::IsMapUpdateRunning() || sMapMgr->IsWorldThread(),
+    ASSERT(!Acore::MapThreading::IsMapUpdateRunning() || sMapMgr->IsWorldThread(),
         "WorldSession freed off the world thread during a map update. See doc/MapThreading.md.");
 #endif
 
@@ -698,7 +698,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 {
 #ifdef ACORE_MAP_THREAD_CHECKS
     // A logout leaves the map and reaches the group, guild and world managers: it runs on the world thread
-    ASSERT(!MapThreading::IsMapUpdateRunning() || sMapMgr->IsWorldThread(),
+    ASSERT(!Acore::MapThreading::IsMapUpdateRunning() || sMapMgr->IsWorldThread(),
         "LogoutPlayer called off the world thread during a map update. See doc/MapThreading.md.");
 #endif
 

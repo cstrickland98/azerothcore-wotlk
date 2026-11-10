@@ -134,10 +134,10 @@ void MapWorkerPool::WorkerMain(uint32 workerIndex)
         {
             // Handed to Run(), which rethrows it on the map's update thread: a task that stopped halfway leaves
             // the pass's queued work and scratch undefined, so it must not be swallowed here
-            MapThreading::Context const context = MapThreading::Current();
+            Acore::MapThreading::Context const context = Acore::MapThreading::Current();
             LOG_ERROR("maps.threading", "Map worker {}: a grid task threw (grid [{},{}])", workerIndex, context.gridX,
                 context.gridY);
-            MapThreading::Current() = MapThreading::Context();
+            Acore::MapThreading::Current() = Acore::MapThreading::Context();
 
             std::lock_guard<std::mutex> guard(_lock);
             if (!_helperError)

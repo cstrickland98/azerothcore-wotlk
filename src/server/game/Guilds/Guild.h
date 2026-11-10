@@ -569,7 +569,7 @@ private:
 
         void LoadFromDB(Field* fields);
         bool LoadItemFromDB(Field* fields);
-        // Frees the tab's items: through MapThreading::DeferDelete, or at once from the guild's destructor
+        // Frees the tab's items: through Acore::MapThreading::DeferDelete, or at once from the guild's destructor
         void Delete(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false, bool guildDestroyed = false);
 
         void SetInfo(std::string_view name, std::string_view icon);

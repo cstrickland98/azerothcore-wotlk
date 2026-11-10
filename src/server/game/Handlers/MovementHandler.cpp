@@ -293,18 +293,18 @@ void WorldSession::HandleMoveWorldportAck()
 
 void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
 {
-    // In a parallel phase a near teleport out of the running task's reach would move the player into grids
-    // another task can be writing: handle the ack in the serial step after the phase
+    // In a colour pass a near teleport out of the running task's reach would move the player into grids
+    // another task can be writing: handle the ack in the end of the pass
     if (Player* mover = _player->m_mover->ToPlayer())
     {
         Map* map = mover->FindMap();
-        if (map && map->IsParallelPhase() && MapThreading::Current().map == map && mover->IsBeingTeleportedNear())
+        if (map && map->InColourPass() && Acore::MapThreading::Current().map == map && mover->IsBeingTeleportedNear())
         {
             WorldLocation const& dest = mover->GetTeleportDest();
-            if (!MapThreading::IsPositionWritable(dest.GetPositionX(), dest.GetPositionY()))
+            if (!Acore::MapThreading::IsPositionWritable(dest.GetPositionX(), dest.GetPositionY()))
             {
                 ObjectGuid const playerGuid = _player->GetGUID();
-                map->DeferToPhaseEnd([map, playerGuid, packet = WorldPacket(recvData)]() mutable
+                map->AtPassEnd([map, playerGuid, packet = WorldPacket(recvData)]() mutable
                 {
                     Player* player = ObjectAccessor::FindPlayer(playerGuid);
                     if (!player || player->FindMap() != map)

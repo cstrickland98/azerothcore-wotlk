@@ -479,8 +479,8 @@ Player::~Player()
 
     sWorldSessionMgr->DecreasePlayerCount();
 
-    // A player freed through MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
-    // player deleted directly unlinks here, as its destructor always did
+    // A player freed through Acore::MapThreading::DeferDelete was unlinked before the free step, and this does nothing;
+    // a player deleted directly unlinks here, as its destructor always did
     Player::Unlink();
 }
 
@@ -504,7 +504,8 @@ void Player::SetSession(WorldSession* sess)
     m_session = sess;
 
     // A client's packets are handled in the serial prologue when the map updates in colour passes
-    SetLaneReasons(MapThreading::LANE_REAL_PLAYER, sess && !sess->IsHeadless() ? MapThreading::LANE_REAL_PLAYER : 0);
+    SetLaneReasons(Acore::MapThreading::LANE_REAL_PLAYER,
+        sess && !sess->IsHeadless() ? Acore::MapThreading::LANE_REAL_PLAYER : 0);
 }
 
 void Player::CleanupsBeforeDelete(bool finalCleanup)
@@ -1433,9 +1434,9 @@ void Player::SendTeleportAckPacket()
 
 bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options /*= 0*/, Unit* target /*= nullptr*/, bool newInstance /*= false*/)
 {
-    // A player in another task's area of a parallel map phase (teleported by another unit's script or spell) is
+    // A player in another task's area during a colour pass (teleported by another unit's script or spell) is
     // teleported on its owner, at the end of the pass, with every check made there: true here
-    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         map->RunOnOwner(this, target, [mapid, x, y, z, orientation, options, newInstance](WorldObject* obj,
             WorldObject* targetObj)
@@ -2452,7 +2453,7 @@ void Player::UninviteFromGroup()
         if (group->GetInviteeCount() <= 1)
         {
             group->RemoveAllInvites();
-            MapThreading::DeferDelete(group);
+            Acore::MapThreading::DeferDelete(group);
             group = nullptr;
         }
     }
@@ -3796,7 +3797,7 @@ bool Player::Has310Flyer(bool checkAllSpells, uint32 excludeSpellId)
 
 void Player::RemoveSpellCooldown(uint32 spell_id, bool update /* = false */)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     WithSpellCooldowns([spell_id](SpellCooldowns& cooldowns) { cooldowns.erase(spell_id); });
 
     if (update)
@@ -4925,13 +4926,13 @@ void Player::RemoveCorpse()
 
 void Player::SpawnCorpseBones(bool triggerSave /*= true*/)
 {
-    // From a grid task, a corpse the task does not own is converted in the serial step after the phase; the ghost
+    // From a grid task, a corpse the task does not own is converted in the end of the pass; the ghost
     // flag save below depends on the conversion, so the whole operation moves there
-    if (MapThreading::InParallelPhase() && _corpseLocation.GetMapId() == GetMapId()
-        && !MapThreading::IsPositionWritable(_corpseLocation.GetPositionX(), _corpseLocation.GetPositionY()))
+    if (Acore::MapThreading::InColourPassTask() && _corpseLocation.GetMapId() == GetMapId()
+        && !Acore::MapThreading::IsPositionWritable(_corpseLocation.GetPositionX(), _corpseLocation.GetPositionY()))
     {
         ObjectGuid guid = GetGUID();
-        GetMap()->DeferToPhaseEnd([guid, triggerSave]()
+        GetMap()->AtPassEnd([guid, triggerSave]()
         {
             if (Player* player = ObjectAccessor::FindPlayer(guid))
                 player->SpawnCorpseBones(triggerSave);
@@ -9491,11 +9492,11 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
             return;
 
         // A pet left far behind sits in a grid another map task owns and updates right now: removing it writes the pet
-        // and this owner, so the whole removal runs in the phase's serial step, where both are writable. Both outlive
+        // and this owner, so the whole removal runs in the end of the pass, where both are writable. Both outlive
         // the tick (objects removed during a tick are freed after it, players only at logout).
-        if (Map* map = pet->FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(pet))
+        if (Map* map = pet->FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(pet))
         {
-            map->DeferToPhaseEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
+            map->AtPassEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
             {
                 WorldObject* obj = map->FindObjectForDeferredOp(petGuid);
                 if (Creature* creature = obj ? obj->ToCreature() : nullptr; creature && creature->IsPet())
@@ -11452,7 +11453,7 @@ void Player::AddSpellAndCategoryCooldowns(SpellInfo const* spellInfo, uint32 ite
 
 void Player::_AddSpellCooldown(uint32 spellid, uint16 categoryId, uint32 itemid, uint32 end_time, bool needSendToClient, bool forceSendToSpectator)
 {
-    MT_ASSERT_WRITABLE(this);
+    ACORE_ASSERT_OWNED(this);
     SpellCooldown sc;
     sc.end = GameTime::GetGameTimeMS().count() + end_time;
     sc.category = categoryId;
@@ -13285,8 +13286,8 @@ void Player::RewardPlayerAndGroupAtEvent(uint32 creature_id, WorldObject* pRewar
             // quest objectives updated only for alive group member or dead but with not released body
             if (player->IsAlive() || !player->GetCorpse())
             {
-                // in a parallel map phase a member may be outside this task's area: credit it on its owner
-                if (player->GetMap()->CanWriteNow(player))
+                // in a colour pass a member may be outside this task's area: credit it on its owner
+                if (Acore::MapThreading::CanChange(player))
                     player->KilledMonsterCredit(creature_id, creature_guid);
                 else
                     player->GetMap()->RunOnOwner(player, [creature_id, creature_guid](WorldObject* target)

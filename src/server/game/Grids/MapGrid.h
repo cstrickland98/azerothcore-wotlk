@@ -109,11 +109,11 @@ public:
         if (!gridCell)
             return;
 
-        // In a parallel phase the far visible lists of this grid can be changed by the task of another grid: they
+        // In a colour pass the far visible lists of this grid can be changed by the task of another grid: they
         // are read under the lock. The other lists are owned by this thread.
         if constexpr (std::is_same_v<TT, TypeVectorContainer<FAR_VISIBLE_OBJECT_TYPES>>)
         {
-            if (MapThreading::InParallelPhase())
+            if (Acore::MapThreading::InColourPassTask())
             {
                 FarVisibleReadState& state = GetFarVisibleReadState();
                 {
@@ -203,7 +203,7 @@ private:
     template<class CHANGE>
     void ChangeFarVisible(CHANGE&& change)
     {
-        if (!MapThreading::InParallelPhase())
+        if (!Acore::MapThreading::InColourPassTask())
         {
             change();
             return;
@@ -225,7 +225,7 @@ private:
         change();
     }
 
-    // Creates and returns the cell if not already created. In a parallel phase the tasks of two grids can create
+    // Creates and returns the cell if not already created. In a colour pass the tasks of two grids can create
     // cells of a third one at once: the first cell published wins, without a lock.
     GridCellType& GetOrCreateCell(uint16 const x, uint16 const y)
     {
@@ -257,7 +257,7 @@ private:
     uint16 _y;
 
     bool _objectDataLoaded;
-    mutable std::shared_mutex _cellLock;    // far visible lists, in a parallel phase
+    mutable std::shared_mutex _cellLock;    // far visible lists, in a colour pass
     std::array<std::array<std::atomic<GridCellType*>, MAX_NUMBER_OF_CELLS>, MAX_NUMBER_OF_CELLS> _cells{}; // N * N array, owned
     GridReference<MapGrid<GRID_OBJECT_TYPES, FAR_VISIBLE_OBJECT_TYPES>> _gridReference;
 

@@ -169,7 +169,7 @@ void WorldSessionMgr::UpdateSessions(uint32 const diff)
             {
                 WorldSession* tmp = iter->second;
                 _offlineSessions.erase(iter);
-                MapThreading::DeferDelete(tmp);
+                Acore::MapThreading::DeferDelete(tmp);
             }
             pSession->SetOfflineTime(now.count());
             _offlineSessions[pSession->GetAccountId()] = pSession;
@@ -193,7 +193,7 @@ void WorldSessionMgr::UpdateSessions(uint32 const diff)
             if (!RemoveQueuedPlayer(pSession) && sWorld->getIntConfig(CONFIG_INTERVAL_DISCONNECT_TOLERANCE))
                 _disconnects[pSession->GetAccountId()] = now.count();
             _sessions.erase(itr);
-            MapThreading::DeferDelete(pSession);
+            Acore::MapThreading::DeferDelete(pSession);
         }
     }
 
@@ -213,7 +213,7 @@ void WorldSessionMgr::UpdateSessions(uint32 const diff)
             pSession->GetOfflineTime() + sWorld->getIntConfig(CONFIG_INTERVAL_DISCONNECT_TOLERANCE) < currTime)
         {
             _offlineSessions.erase(itr);
-            MapThreading::DeferDelete(pSession);
+            Acore::MapThreading::DeferDelete(pSession);
         }
     }
 }
@@ -340,7 +340,7 @@ void WorldSessionMgr::AddSession_(WorldSession* session)
     if (!KickSession(session->GetAccountId()))
     {
         session->KickPlayer("kick existing session with same account");
-        MapThreading::DeferDelete(session); // session not added yet in session list, so not listed in queue
+        Acore::MapThreading::DeferDelete(session); // session not added yet in session list, so not listed in queue
         return;
     }
 
@@ -364,13 +364,13 @@ void WorldSessionMgr::AddSession_(WorldSession* session)
             {
                 WorldSession* tmp = iter->second;
                 _offlineSessions.erase(iter);
-                MapThreading::DeferDelete(tmp);
+                Acore::MapThreading::DeferDelete(tmp);
             }
             oldSession->SetOfflineTime(GameTime::GetGameTime().count());
             _offlineSessions[oldSession->GetAccountId()] = oldSession;
         }
         else
-            MapThreading::DeferDelete(oldSession);
+            Acore::MapThreading::DeferDelete(oldSession);
     }
     else
     {
@@ -445,7 +445,7 @@ void WorldSessionMgr::SendGlobalMessage(WorldPacket const* packet, WorldSession*
     // While maps update in colour passes, other map threads run beside this one and the receivers belong to them:
     // the packet is copied and sent on the world thread at the end of the tick. With one thread per map no tick
     // holds a running map update, so this sends at once.
-    if (MapThreading::IsMapUpdateRunning())
+    if (Acore::MapThreading::IsMapUpdateRunning())
     {
         // The sender's session is found again by account: it may be gone by the end of the tick
         sMapMgr->AtTickEnd([packetCopy = WorldPacket(*packet), selfAccountId = self ? self->GetAccountId() : 0,

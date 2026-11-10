@@ -200,15 +200,15 @@ namespace
 
     // Runs write(member, other) for a formation member written from the task of another member (the leader
     // moving or resetting, a member engaging or evading). other is a second unit the write touches (the leader
-    // whose follower list a formation movement change edits, an engaged target), or nullptr. In a parallel map
-    // phase, when member or other lies in another grid task's area, the write runs in the serial step at the
-    // phase end instead, with member and other resolved again by GUID; it is skipped when member left the world
+    // whose follower list a formation movement change edits, an engaged target), or nullptr. In a colour pass,
+    // when member or other lies in another grid task's area, the write runs at the end of the pass instead, with
+    // member and other resolved again by GUID; it is skipped when member left the world
     // or the group, and other is passed as nullptr when gone. write re-checks the member's state since that is a
-    // read of the member. Outside a parallel phase this always runs inline: single-thread behaviour is unchanged.
+    // read of the member. Outside a colour pass this always runs inline: single-thread behaviour is unchanged.
     template <class Write>
     void WriteMember(Map* map, Creature* member, Unit* other, uint32 groupId, Write write)
     {
-        if (map->CanWriteNow(member) && (!other || map->CanWriteNow(other)))
+        if (Acore::MapThreading::CanChange(member) && (!other || Acore::MapThreading::CanChange(other)))
         {
             if (IsInGroup(member, groupId))
                 write(member, other);
@@ -218,7 +218,7 @@ namespace
 
         ObjectGuid const memberGuid = member->GetGUID();
         ObjectGuid const otherGuid = other ? other->GetGUID() : ObjectGuid::Empty;
-        map->DeferToPhaseEnd([map, memberGuid, otherGuid, groupId, write]()
+        map->AtPassEnd([map, memberGuid, otherGuid, groupId, write]()
         {
             Creature* creature = map->GetCreature(memberGuid);
             if (!creature || !creature->IsInWorld() || !IsInGroup(creature, groupId))
@@ -374,7 +374,8 @@ Unit* CreatureGroup::GetNewTargetForMember(Creature* member)
         }
 
         // A member in another grid task's area is not read: its victim is out of this task's reach as well
-        if (pMember == member || !map->CanWriteNow(pMember) || !pMember->IsAlive() || !pMember->GetVictim())
+        if (pMember == member || !Acore::MapThreading::CanChange(pMember) || !pMember->IsAlive()
+            || !pMember->GetVictim())
         {
             continue;
         }

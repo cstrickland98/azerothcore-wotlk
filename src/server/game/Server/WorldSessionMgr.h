@@ -92,8 +92,8 @@ public:
     }
     inline void DecreasePlayerCount() { _playerCount.fetch_sub(1, std::memory_order_relaxed); }
 
-    // During a tick of maps updated in colour passes (MapThreading::IsMapUpdateRunning), the packet is copied and
-    // sent on the world thread at the end of the tick, so the session list and the receivers are read there
+    // During a tick of maps updated in colour passes (Acore::MapThreading::IsMapUpdateRunning), the packet is copied
+    // and sent on the world thread at the end of the tick, so the session list and the receivers are read there
     void SendGlobalMessage(WorldPacket const* packet, WorldSession* self = nullptr, TeamId teamId = TEAM_NEUTRAL);
     void SendGlobalGMMessage(WorldPacket const* packet, WorldSession* self = nullptr, TeamId teamId = TEAM_NEUTRAL);
     void SendServerMessage(ServerMessageType messageID, std::string stringParam = "", Player* player = nullptr);

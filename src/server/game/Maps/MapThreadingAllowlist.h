@@ -31,7 +31,7 @@ class GameObject;
 // other row keeps it serial. A missing entry only costs speed, never correctness.
 // Script hooks: each hook of the script types below says whether it can fire inside a colour pass, and scripts that
 // enable such a hook are listed by name with the same reason and evidence fields.
-namespace MapThreading
+namespace Acore::MapThreading
 {
     // How far a certified type reaches from the script's owner (the creature or gameobject running the script)
     enum class AllowScope : uint8

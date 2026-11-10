@@ -225,8 +225,8 @@ private:
     ///== OTHERS' THREAT LISTS ==
     void PutThreatenedByMeRef(ObjectGuid const& guid, ThreatReference* ref);
     void PurgeThreatenedByMeRef(ObjectGuid const& guid);
-    // In a parallel map phase, runs fn on every reference to our owner on the thread allowed to write the
-    // reference's threat list (now or after the phase); returns false outside a phase, iterate directly then
+    // In a colour pass, runs fn on every reference to our owner on the thread allowed to write the reference's
+    // threat list (now or after the pass); returns false outside a colour pass, iterate directly then
     bool ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn);
     // written by other units' threat lists; guarded by the owner's link lock (Unit::GetLinkLock)
     std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;

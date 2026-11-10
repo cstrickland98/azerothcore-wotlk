@@ -51,7 +51,7 @@ namespace
         ~PendingMailDelivery()
         {
             for (Item* item : items)
-                MapThreading::DeferDelete(item);
+                Acore::MapThreading::DeferDelete(item);
         }
     };
 }
@@ -169,7 +169,7 @@ void MailDraft::deleteIncludedItems(CharacterDatabaseTransaction trans, bool inD
             trans->Append(stmt);
         }
 
-        MapThreading::DeferDelete(item);
+        Acore::MapThreading::DeferDelete(item);
     }
 
     m_items.clear();
@@ -315,7 +315,7 @@ void MailDraft::SendMailTo(CharacterDatabaseTransaction trans, MailReceiver cons
         // While maps update in colour passes the receiver may belong to another thread: the mail and its items,
         // which nothing else reaches yet, go to the receiver on the world thread at the end of the tick. The
         // database rows are already in trans, so a receiver gone by then reads them at the next login.
-        if (MapThreading::IsMapUpdateRunning())
+        if (Acore::MapThreading::IsMapUpdateRunning())
         {
             auto delivery = std::make_shared<PendingMailDelivery>();
             delivery->mail.reset(m);

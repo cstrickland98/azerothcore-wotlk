@@ -37,7 +37,7 @@ namespace
     bool InColourPass(Player const* player)
     {
         Map const* map = player->FindMap();
-        return map && map->IsParallelPhase();
+        return map && map->InColourPass();
     }
 
     void InitializeLockedDungeonsAtTickEnd(Player const* player)

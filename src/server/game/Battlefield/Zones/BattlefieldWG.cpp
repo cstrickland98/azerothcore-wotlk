@@ -668,7 +668,8 @@ void BattlefieldWG::OnCreatureCreate(Creature* creature)
                             UpdateData(BATTLEFIELD_WG_DATA_VEHICLE_H, 1);
                             creature->CastSpell(creature, SPELL_HORDE_FLAG, true);
                             Vehicles[team].insert(creature->GetGUID());
-                            creature->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+                            creature->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT,
+                                Acore::MapThreading::LANE_ZONE_SCRIPT);
                             UpdateVehicleCountWG();
                         }
                         else
@@ -684,7 +685,8 @@ void BattlefieldWG::OnCreatureCreate(Creature* creature)
                             UpdateData(BATTLEFIELD_WG_DATA_VEHICLE_A, 1);
                             creature->CastSpell(creature, SPELL_ALLIANCE_FLAG, true);
                             Vehicles[team].insert(creature->GetGUID());
-                            creature->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+                            creature->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT,
+                                Acore::MapThreading::LANE_ZONE_SCRIPT);
                             UpdateVehicleCountWG();
                         }
                         else

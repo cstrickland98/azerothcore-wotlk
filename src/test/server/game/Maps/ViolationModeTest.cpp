@@ -47,16 +47,16 @@ constexpr int32 TASK_Y = 32;
 constexpr int32 FAR_X = 36;     // four grids from the task along x, same row
 constexpr char const* SITE = "ViolationModeTest";
 
-// What MT_ASSERT_WRITABLE does in a build with ACORE_MAP_THREAD_CHECKS, without its armed-checks gate
+// What ACORE_ASSERT_OWNED does in a build with ACORE_MAP_THREAD_CHECKS, without its armed-checks gate
 void CheckWrite(WorldObject const* obj, char const* site)
 {
-    if (MapThreading::InParallelPhase())
+    if (Acore::MapThreading::InColourPassTask())
     {
-        if (!MapThreading::IsWritable(obj))
-            MapThreading::ReportViolation(site, obj);
+        if (!Acore::MapThreading::IsWritable(obj))
+            Acore::MapThreading::ReportViolation(site, obj);
     }
-    else if (MapThreading::IsCrossMapWrite(obj))
-        MapThreading::ReportSerialCrossMapWrite(site, obj);
+    else if (Acore::MapThreading::IsCrossMapWrite(obj))
+        Acore::MapThreading::ReportSerialCrossMapWrite(site, obj);
 }
 
 class ViolationModeTest : public ::testing::Test
@@ -96,14 +96,15 @@ protected:
         _otherMapCreature->Relocate(WorldCoord(TASK_X + 0.5f), WorldCoord(TASK_Y + 0.5f), 0.0f);
 
         // Start from empty counts for this map, whatever ran before
-        MapThreading::TakeViolationSummary(_map);
-        MapThreading::SetViolationSink([this](MapThreading::ViolationInfo const& info) { _reports.push_back(info); });
+        Acore::MapThreading::TakeViolationSummary(_map);
+        Acore::MapThreading::SetViolationSink(
+            [this](Acore::MapThreading::ViolationInfo const& info) { _reports.push_back(info); });
     }
 
     void TearDown() override
     {
-        MapThreading::SetViolationSink(MapThreading::ViolationSink());
-        MapThreading::TakeViolationSummary(_map);
+        Acore::MapThreading::SetViolationSink(Acore::MapThreading::ViolationSink());
+        Acore::MapThreading::TakeViolationSummary(_map);
         delete _farCreature;
         delete _ownedCreature;
         delete _otherMapCreature;
@@ -124,20 +125,20 @@ protected:
     TestCreature* _farCreature = nullptr;
     TestCreature* _ownedCreature = nullptr;
     TestCreature* _otherMapCreature = nullptr;
-    std::vector<MapThreading::ViolationInfo> _reports;
+    std::vector<Acore::MapThreading::ViolationInfo> _reports;
 };
 
 // cppcheck-suppress syntaxError
 TEST_F(ViolationModeTest, FarWrite_ReachesSinkWithRuleAndGrids)
 {
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_farCreature, SITE);
     }
 
     ASSERT_EQ(_reports.size(), 1u);
-    MapThreading::ViolationInfo const& info = _reports.front();
-    EXPECT_STREQ(info.rule, MapThreading::RULE_WRITE_NOT_OWNED);
+    Acore::MapThreading::ViolationInfo const& info = _reports.front();
+    EXPECT_STREQ(info.rule, Acore::MapThreading::RULE_WRITE_NOT_OWNED);
     EXPECT_STREQ(info.rule, "MT-R01");
     EXPECT_STREQ(info.site, SITE);
     EXPECT_EQ(info.mapId, _map->GetId());
@@ -147,12 +148,12 @@ TEST_F(ViolationModeTest, FarWrite_ReachesSinkWithRuleAndGrids)
     EXPECT_EQ(info.objectGridY, TASK_Y);
     // From the task grid's far edge (TASK_X + 1) to the creature at FAR_X + 0.5
     EXPECT_NEAR(info.distance, (FAR_X + 0.5f - (TASK_X + 1)) * SIZE_OF_GRIDS, 1.0f);
-    EXPECT_EQ(info.mode, MapThreading::ViolationMode::Report);
+    EXPECT_EQ(info.mode, Acore::MapThreading::ViolationMode::Report);
 }
 
 TEST_F(ViolationModeTest, NoColourPass_NothingReported)
 {
-    ASSERT_FALSE(MapThreading::InParallelPhase());
+    ASSERT_FALSE(Acore::MapThreading::InColourPassTask());
     CheckWrite(_farCreature, SITE);
 
     EXPECT_TRUE(_reports.empty());
@@ -160,7 +161,7 @@ TEST_F(ViolationModeTest, NoColourPass_NothingReported)
 
 TEST_F(ViolationModeTest, OwnedWrite_NothingReported)
 {
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
     CheckWrite(_ownedCreature, SITE);
 
     EXPECT_TRUE(_reports.empty());
@@ -172,12 +173,12 @@ TEST_F(ViolationModeTest, StopMode_GoesToSinkInsteadOfAborting)
     SetMode("Stop");
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_farCreature, SITE);
     }
 
     ASSERT_EQ(_reports.size(), 1u);
-    EXPECT_EQ(_reports.front().mode, MapThreading::ViolationMode::Stop);
+    EXPECT_EQ(_reports.front().mode, Acore::MapThreading::ViolationMode::Stop);
 }
 
 TEST_F(ViolationModeTest, DegradeMode_GoesToSinkWithMode)
@@ -185,40 +186,40 @@ TEST_F(ViolationModeTest, DegradeMode_GoesToSinkWithMode)
     SetMode("Degrade");
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_farCreature, SITE);
     }
 
     ASSERT_EQ(_reports.size(), 1u);
-    EXPECT_EQ(_reports.front().mode, MapThreading::ViolationMode::Degrade);
+    EXPECT_EQ(_reports.front().mode, Acore::MapThreading::ViolationMode::Degrade);
 }
 
 // Hits handed to the sink still count for the periodic summary
 TEST_F(ViolationModeTest, SinkHits_CountForSummary)
 {
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_farCreature, SITE);
         CheckWrite(_farCreature, SITE);
     }
 
     EXPECT_EQ(_reports.size(), 2u);
-    EXPECT_THAT(MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R01 ViolationModeTest=2"));
-    EXPECT_EQ(MapThreading::TakeViolationSummary(_map), "none");
+    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R01 ViolationModeTest=2"));
+    EXPECT_EQ(Acore::MapThreading::TakeViolationSummary(_map), "none");
 }
 
 // An empty sink restores normal handling (Report mode logs), so nothing more reaches the old sink
 TEST_F(ViolationModeTest, EmptySink_RestoresNormalHandling)
 {
-    MapThreading::SetViolationSink(MapThreading::ViolationSink());
+    Acore::MapThreading::SetViolationSink(Acore::MapThreading::ViolationSink());
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_farCreature, SITE);
     }
 
     EXPECT_TRUE(_reports.empty());
-    EXPECT_THAT(MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R01 ViolationModeTest=1"));
+    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R01 ViolationModeTest=1"));
 }
 
 // A colour pass that changes another map's object breaks the cross-map rule, not the ownership rule; the object's
@@ -226,13 +227,13 @@ TEST_F(ViolationModeTest, EmptySink_RestoresNormalHandling)
 TEST_F(ViolationModeTest, CrossMapWrite_InColourPass_ReportsCrossMapRule)
 {
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_otherMapCreature, SITE);
     }
 
     ASSERT_EQ(_reports.size(), 1u);
-    MapThreading::ViolationInfo const& info = _reports.front();
-    EXPECT_STREQ(info.rule, MapThreading::RULE_CROSS_MAP_WRITE);
+    Acore::MapThreading::ViolationInfo const& info = _reports.front();
+    EXPECT_STREQ(info.rule, Acore::MapThreading::RULE_CROSS_MAP_WRITE);
     EXPECT_STREQ(info.rule, "MT-R03");
     EXPECT_STREQ(info.site, SITE);
     EXPECT_EQ(info.mapId, _map->GetId());
@@ -240,14 +241,14 @@ TEST_F(ViolationModeTest, CrossMapWrite_InColourPass_ReportsCrossMapRule)
     EXPECT_EQ(info.taskGridY, TASK_Y);
     EXPECT_EQ(info.objectGridX, -1);
     EXPECT_EQ(info.objectGridY, -1);
-    EXPECT_EQ(info.mode, MapThreading::ViolationMode::Report);
+    EXPECT_EQ(info.mode, Acore::MapThreading::ViolationMode::Report);
 }
 
 // An object out of the world that another task took out of it: the ownership rule
 TEST_F(ViolationModeTest, NotInWorldWrite_ByOtherTask_ReportsOwnershipRule)
 {
     {
-        MapThreading::ScopedColourPass remover(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass remover(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         _ownedCreature->WorldObject::RemoveFromWorld();
         CheckWrite(_ownedCreature, SITE);
     }
@@ -255,12 +256,12 @@ TEST_F(ViolationModeTest, NotInWorldWrite_ByOtherTask_ReportsOwnershipRule)
     EXPECT_TRUE(_reports.empty());
 
     {
-        MapThreading::ScopedColourPass other(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass other(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         CheckWrite(_ownedCreature, SITE);
     }
 
     ASSERT_EQ(_reports.size(), 1u);
-    EXPECT_STREQ(_reports.front().rule, MapThreading::RULE_WRITE_NOT_OWNED);
+    EXPECT_STREQ(_reports.front().rule, Acore::MapThreading::RULE_WRITE_NOT_OWNED);
 }
 
 // A serial step of a map update changes another map's object: reported with the cross-map rule, never as Stop,
@@ -270,27 +271,27 @@ TEST_F(ViolationModeTest, CrossMapWrite_InSerialStep_ReportedAsPerformed)
     SetMode("Stop");
 
     {
-        MapThreading::ScopedMapUpdate updating(_map);
+        Acore::MapThreading::ScopedMapUpdate updating(_map);
         CheckWrite(_otherMapCreature, SITE);
         CheckWrite(_otherMapCreature, SITE);
     }
 
     ASSERT_EQ(_reports.size(), 2u);
-    MapThreading::ViolationInfo const& info = _reports.front();
-    EXPECT_STREQ(info.rule, MapThreading::RULE_CROSS_MAP_WRITE);
+    Acore::MapThreading::ViolationInfo const& info = _reports.front();
+    EXPECT_STREQ(info.rule, Acore::MapThreading::RULE_CROSS_MAP_WRITE);
     EXPECT_STREQ(info.site, SITE);
     EXPECT_EQ(info.mapId, _map->GetId());
     EXPECT_EQ(info.taskGridX, -1);
     EXPECT_EQ(info.taskGridY, -1);
-    EXPECT_EQ(info.mode, MapThreading::ViolationMode::Report);
-    EXPECT_THAT(MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R03 ViolationModeTest=2"));
+    EXPECT_EQ(info.mode, Acore::MapThreading::ViolationMode::Report);
+    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R03 ViolationModeTest=2"));
 }
 
 // A serial step may change its own map's objects anywhere, and nothing is checked outside a map update
 TEST_F(ViolationModeTest, SerialStep_OwnMapOrNoUpdate_NothingReported)
 {
     {
-        MapThreading::ScopedMapUpdate updating(_map);
+        Acore::MapThreading::ScopedMapUpdate updating(_map);
         CheckWrite(_farCreature, SITE);
         CheckWrite(_ownedCreature, SITE);
     }
@@ -304,16 +305,16 @@ TEST_F(ViolationModeTest, SerialStep_OwnMapOrNoUpdate_NothingReported)
 TEST_F(ViolationModeTest, CrossMapWrite_InSerialStep_StopModeWithoutSink_OnlyCounted)
 {
     SetMode("Stop");
-    MapThreading::SetViolationSink(MapThreading::ViolationSink());
+    Acore::MapThreading::SetViolationSink(Acore::MapThreading::ViolationSink());
 
     {
-        MapThreading::ScopedMapUpdate updating(_map);
+        Acore::MapThreading::ScopedMapUpdate updating(_map);
         CheckWrite(_otherMapCreature, SITE);
         CheckWrite(_otherMapCreature, SITE);
     }
 
     EXPECT_TRUE(_reports.empty());
-    EXPECT_THAT(MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R03 ViolationModeTest=2"));
+    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R03 ViolationModeTest=2"));
 }
 
 } // namespace

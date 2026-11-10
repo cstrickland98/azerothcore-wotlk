@@ -116,8 +116,8 @@ public:
     uint32 StartSystem();
     void Initialize();
     // The event state is world-thread-only. During a tick of maps updated in colour passes
-    // (MapThreading::IsMapUpdateRunning) these queue the change to the end of the tick, where it applies only if the
-    // event is still as active as the caller saw it, and StartEvent returns false; otherwise they run at once.
+    // (Acore::MapThreading::IsMapUpdateRunning) these queue the change to the end of the tick, where it applies only if
+    // the event is still as active as the caller saw it, and StartEvent returns false; otherwise they run at once.
     void StartInternalEvent(uint16 event_id);
     bool StartEvent(uint16 event_id, bool overwrite = false);
     void StopEvent(uint16 event_id, bool overwrite = false);

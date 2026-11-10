@@ -39,7 +39,7 @@ class SpellEvent;
 class ByteBuffer;
 class BasicEvent;
 
-namespace MapThreading::Detail
+namespace Acore::MapThreading::Detail
 {
     struct Deleter;
 }
@@ -310,9 +310,9 @@ class Spell
     friend void Unit::SetCurrentCastedSpell(Spell* pSpell);
     friend class SpellScript;
     // A prepared spell belongs to its SpellEvent, which frees it inline (a private sub-object of the caster's
-    // events). Every other spell is freed through DiscardUnprepared or MapThreading::DeferDelete.
+    // events). Every other spell is freed through DiscardUnprepared or Acore::MapThreading::DeferDelete.
     friend class SpellEvent;
-    friend struct MapThreading::Detail::Deleter;
+    friend struct Acore::MapThreading::Detail::Deleter;
 public:
     Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags triggerFlags, ObjectGuid originalCasterGUID = ObjectGuid::Empty, bool skipCheck = false);
 
@@ -321,18 +321,18 @@ public:
     // Accepts nullptr. A prepared spell belongs to its SpellEvent and must not be passed here.
     static void DiscardUnprepared(Spell* spell);
 
-    // Run by MapThreading::DeferDelete at the call: deferred target ops see the spell gone from then on, and the
+    // Run by Acore::MapThreading::DeferDelete at the call: deferred target ops see the spell gone from then on, and the
     // caster is unlinked while it is certainly alive (it may be freed before the spell's retire list runs).
     void OnDeferDelete();
 
     // Clears what other objects hold of this spell: the caster's current-spell slot and the spell mod owner's
-    // spell taking mods. MapThreading::DeferDelete runs it before any queued object is freed, so the destructor,
+    // spell taking mods. Acore::MapThreading::DeferDelete runs it before any queued object is freed, so the destructor,
     // which may run after the caster is gone, does not reach it; the destructor runs it for a spell deleted directly
     // (by its SpellEvent, or DiscardUnprepared). Runs once.
     void Unlink();
 
 protected:
-    // Not public: a spell is freed by its SpellEvent, DiscardUnprepared or MapThreading::DeferDelete
+    // Not public: a spell is freed by its SpellEvent, DiscardUnprepared or Acore::MapThreading::DeferDelete
     ~Spell();
 
 public:
@@ -608,7 +608,7 @@ public:
     bool IsIgnoringCooldowns() const;
 
     bool IsDeletable() const { return !m_referencedFromCurrentSpell && !m_executedCurrently && !m_deferredTargets; }
-    // whether ~SpellEvent may delete the spell: targets deferred to the map phase's serial step do
+    // whether ~SpellEvent may delete the spell: targets deferred to the end of the pass do
     // not block a forced delete (their ops see _deferredAlive cleared and do nothing)
     bool IsDeletableIgnoringDeferredTargets() const { return !m_referencedFromCurrentSpell && !m_executedCurrently; }
     void SetReferencedFromCurrent(bool yes) { m_referencedFromCurrentSpell = yes; }
@@ -709,8 +709,8 @@ public:
     // These vars are used in both delayed spell system and modified immediate spell system
     bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
     bool m_executedCurrently;                           // mark as executed to prevent deleted and access by dead pointers
-    // Unit targets whose processing was deferred to the serial step of the caster map's parallel phase
-    // (DeferTargetToPhaseEnd); IsDeletable() is false while any is pending. Written by the caster's task
+    // Unit targets whose processing was deferred to the serial step of the caster map's colour pass
+    // (DeferTargetToPassEnd); IsDeletable() is false while any is pending. Written by the caster's task
     // and by the serial step only.
     uint32 m_deferredTargets = 0;
     // shared with the deferred ops; ~Spell sets it false so an op left behind by a forced delete is a no-op
@@ -802,7 +802,7 @@ public:
 
     void DoAllEffectOnTarget(TargetInfo* target);
     void _DoAllEffectOnTarget(TargetInfo* target);      // DoAllEffectOnTarget once target->processed is set
-    void DeferTargetToPhaseEnd(ObjectGuid targetGuid);
+    void DeferTargetToPassEnd(ObjectGuid targetGuid);
     void ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState);
     void RefreshPointersForReplay();
     bool CanReplayDeferredTarget(TargetInfo& target, Unit* effectUnit, uint32 deferredState);

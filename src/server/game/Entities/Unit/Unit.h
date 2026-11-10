@@ -682,7 +682,7 @@ SpeedOpcodePair SetSpeed2Opc_table[MAX_MOVE_TYPE] =
 
 class Unit : public WorldObject
 {
-    friend struct MapThreading::Detail::Deleter;
+    friend struct Acore::MapThreading::Detail::Deleter;
 public:
     typedef std::unordered_set<Unit*> AttackerSet;
     typedef std::set<Unit*> ControlSet;
@@ -708,19 +708,19 @@ public:
     typedef std::map<uint8, AuraApplication*> VisibleAuraMap;
 
     // Clears what other objects hold of this unit: followers' targets, the players sharing its vision and script
-    // SafeUnitPointers. MapThreading::DeferDelete runs it before any queued object is freed, so the destructor, which
-    // may run after those objects are gone, does not reach them; the destructor runs it for a unit deleted directly.
-    // Runs once. A derived type that overrides it calls Unit::Unlink() last.
+    // SafeUnitPointers. Acore::MapThreading::DeferDelete runs it before any queued object is freed, so the destructor,
+    // which may run after those objects are gone, does not reach them; the destructor runs it for a unit deleted
+    // directly. Runs once. A derived type that overrides it calls Unit::Unlink() last.
     virtual void Unlink();
 
     void Update(uint32 time) override;
 
     // In a colour pass, only for a unit the task may change and that is not in the serial lane
-    // (MapThreading::CheckAIAccess)
+    // (Acore::MapThreading::CheckAIAccess)
     UnitAI* GetAI()
     {
-        if (MapThreading::InCheckedPass())
-            MapThreading::CheckAIAccess(this, "Unit::GetAI");
+        if (Acore::MapThreading::InCheckedPass())
+            Acore::MapThreading::CheckAIAccess(this, "Unit::GetAI");
 
         return i_AI;
     }
@@ -929,24 +929,24 @@ public:
 
     bool Attack(Unit* victim, bool meleeAttack);
     // Tells this unit's AI to start attacking victim (UnitAI::AttackStart), from another unit's update. A unit in
-    // another task's area of a parallel map phase is told at the end of the pass, if both are still there.
+    // another task's area during a colour pass is told at the end of the pass, if both are still there.
     void AIAttackStart(Unit* victim);
 
     void CastStop(uint32 except_spellid = 0, bool withInstant = true);
     bool AttackStop();
     void RemoveAllAttackers();
-    // Whether any unit attacks this one, and how many: locked only while this unit's map runs a parallel phase
+    // Whether any unit attacks this one, and how many: locked only while this unit's map runs a colour pass
     [[nodiscard]] bool HasAttackers() const;
     [[nodiscard]] std::size_t GetAttackerCount() const;
     // Use where a far unit may attack or stop attacking this one: copies the set into `copy` under its lock during a
-    // parallel map phase and returns it, otherwise returns the set itself
+    // colour pass and returns it, otherwise returns the set itself
     [[nodiscard]] AttackerSet const& GetAttackersForIteration(AttackerSet& copy) const;
-    // True while this unit's map runs a parallel phase; the attacker set, the threat links and the player's spell
+    // True while this unit's map runs a colour pass; the attacker set, the threat links and the player's spell
     // cooldowns then need their locks. Inline: hot cooldown and attacker checks call it on every access.
     [[nodiscard]] bool IsLinkLockNeeded() const
     {
         Map const* map = FindMap();
-        return map && map->IsParallelPhase();
+        return map && map->InColourPass();
     }
     std::mutex& GetLinkLock() const { return _linkLock; }
     [[nodiscard]] bool GetMeleeAttackPoint(Unit* attacker, Position& pos);
@@ -1372,7 +1372,7 @@ public:
     /*********************************************************/
     CharmInfo* GetCharmInfo()
     {
-        MT_ASSERT_READABLE(this);
+        ACORE_ASSERT_READABLE(this);
         return m_charmInfo;
     }
 
@@ -1446,7 +1446,7 @@ public:
     /*********************************************************/
     Aura* AddAura(uint32 spellId, Unit* target);
     Aura* AddAura(SpellInfo const* spellInfo, uint8 effMask, Unit* target);
-    // Removes the aura spellId this unit cast on target. A target in another task's area of a parallel map phase
+    // Removes the aura spellId this unit cast on target. A target in another task's area during a colour pass
     // loses it at the end of the pass.
     void RemoveAuraCastOn(Unit* target, uint32 spellId);
 
@@ -1474,7 +1474,7 @@ public:
     [[nodiscard]] AuraMap const& GetOwnedAuras() const { return m_ownedAuras; }
     // Whether an owned aura has scripts that run code during interactions without a map-threading allowlist entry
     // (Aura::HasSerialInteractionScripts): in a colour pass, hits and procs between this unit and another leave the
-    // pass (MapThreading::IsSerialInteraction), while the unit's own update stays in it
+    // pass (Acore::MapThreading::IsSerialInteraction), while the unit's own update stays in it
     [[nodiscard]] bool HasSerialInteractionAuras() const { return _serialInteractionAuras != 0; }
     void _AddAuraToUpdateList(Aura* aura);
     void _RemoveAuraFromUpdateList(Aura* aura);
@@ -1691,17 +1691,17 @@ public:
     /***            METHODS RELATED TO SPELLS              ***/
     /*********************************************************/
     [[nodiscard]] Player* GetSpellModOwner() const override;
-    // Only for a unit whose containers the caller may read (MapThreading::CanReadContainers): the owner frees the
-    // spell at any time. Other threads read GetCurrentSpellIdRelaxed.
+    // Only for a unit whose containers the caller may read (Acore::MapThreading::CanReadContainers): the owner frees
+    // the spell at any time. Other threads read GetCurrentSpellIdRelaxed.
     [[nodiscard]] Spell* GetCurrentSpell(CurrentSpellTypes spellType) const
     {
-        MT_ASSERT_READABLE(this);
+        ACORE_ASSERT_READABLE(this);
         return m_currentSpells[spellType];
     }
 
     [[nodiscard]] Spell* GetCurrentSpell(uint32 spellType) const
     {
-        MT_ASSERT_READABLE(this);
+        ACORE_ASSERT_READABLE(this);
         return m_currentSpells[spellType];
     }
 
@@ -1894,17 +1894,17 @@ public:
     void SetFeatherFall(bool enable);
     void SetHover(bool enable);
 
-    // Only for a unit whose containers the caller may read (MapThreading::CanReadContainers): the owner frees the
-    // movement generators at any time. Other threads read GetMovementTypeRelaxed.
+    // Only for a unit whose containers the caller may read (Acore::MapThreading::CanReadContainers): the owner frees
+    // the movement generators at any time. Other threads read GetMovementTypeRelaxed.
     MotionMaster* GetMotionMaster()
     {
-        MT_ASSERT_READABLE(this);
+        ACORE_ASSERT_READABLE(this);
         return i_motionMaster;
     }
 
     [[nodiscard]] MotionMaster const* GetMotionMaster() const
     {
-        MT_ASSERT_READABLE(this);
+        ACORE_ASSERT_READABLE(this);
         return i_motionMaster;
     }
 
@@ -1954,9 +1954,9 @@ public:
     [[nodiscard]] bool isDying() const { return (m_deathState == DeathState::JustDied); };
     [[nodiscard]] bool isDead() const { return (m_deathState == DeathState::Dead || m_deathState == DeathState::Corpse); };
 
-    // Published fields, for code that may not read this unit's containers (MapThreading::CanReadContainers): another
-    // thread may be changing them, so each is read with a relaxed atomic load. Values of different fields may come
-    // from different moments; the target is a hint to look up again.
+    // Published fields, for code that may not read this unit's containers (Acore::MapThreading::CanReadContainers):
+    // another thread may be changing them, so each is read with a relaxed atomic load. Values of different fields may
+    // come from different moments; the target is a hint to look up again.
     [[nodiscard]] uint32 GetPublishedHealth() const { return GetPublishedUInt32Value(UNIT_FIELD_HEALTH); }
     [[nodiscard]] uint32 GetPublishedMaxHealth() const { return GetPublishedUInt32Value(UNIT_FIELD_MAXHEALTH); }
     [[nodiscard]] uint32 GetPublishedPower(Powers power) const
@@ -2122,7 +2122,7 @@ public:
     void RemoveVehicleKit();
     [[nodiscard]] Vehicle* GetVehicleKit()const
     {
-        MT_ASSERT_READABLE(this);
+        ACORE_ASSERT_READABLE(this);
         return m_vehicleKit;
     }
 
@@ -2323,7 +2323,7 @@ protected:
     void BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target) override;
 
     void _UpdateSpells(uint32 time);
-    // Frees the removed auras through MapThreading::DeferDelete; from the destructor (ownerDestroyed) at once
+    // Frees the removed auras through Acore::MapThreading::DeferDelete; from the destructor (ownerDestroyed) at once
     void _DeleteRemovedAuras(bool ownerDestroyed = false);
 
     void _UpdateAutoRepeatSpell();
@@ -2352,7 +2352,7 @@ protected:
 
     float m_createStats[MAX_STATS];
 
-    // Written by the attackers, which may be updated by other tasks: locked while the map runs a parallel phase
+    // Written by the attackers, which may be updated by other tasks: locked while the map runs a colour pass
     Acore::Synchronized<AttackerSet> m_attackers;
     Unit* m_attacking;
     // Guards the ThreatManager threatened-by-me map, which other units write.

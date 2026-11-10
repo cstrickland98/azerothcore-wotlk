@@ -324,11 +324,11 @@ public:
 
     [[nodiscard]] virtual uint32 GetScriptId() const;
     // In a colour pass, only for a gameobject the task may change and that is not in the serial lane
-    // (MapThreading::CheckAIAccess)
+    // (Acore::MapThreading::CheckAIAccess)
     [[nodiscard]] GameObjectAI* AI() const
     {
-        if (MapThreading::InCheckedPass())
-            MapThreading::CheckAIAccess(this, "GameObject::AI");
+        if (Acore::MapThreading::InCheckedPass())
+            Acore::MapThreading::CheckAIAccess(this, "GameObject::AI");
 
         return m_AI;
     }

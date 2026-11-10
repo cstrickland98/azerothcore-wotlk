@@ -299,7 +299,7 @@ class WorldState
         bool IsConditionFulfilled(uint32 conditionId, uint32 state = WORLD_STATE_CONDITION_STATE_NONE) const;
         void HandleConditionStateChange(WorldStateCondition conditionId, WorldStateConditionState state);
         // These change state shared by every map and reach players on other maps. During a tick of maps updated in
-        // colour passes (MapThreading::IsMapUpdateRunning) they run on the world thread at the end of the tick;
+        // colour passes (Acore::MapThreading::IsMapUpdateRunning) they run on the world thread at the end of the tick;
         // otherwise at once.
         void HandleExternalEvent(WorldStateEvent eventId, uint32 param);
         void Update(uint32 diff);

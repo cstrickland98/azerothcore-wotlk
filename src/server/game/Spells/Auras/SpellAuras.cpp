@@ -584,7 +584,7 @@ void Aura::_Remove(AuraRemoveMode removeMode)
     m_isRemoved = true;
     // Unapplying may cascade into other applications of this aura, so restart from the first
     // remaining one each time. Applications whose target the running map task may not write are
-    // unapplied in the phase's serial step instead (and skipped here); single-threaded `queued`
+    // unapplied in the end of the pass instead (and skipped here); single-threaded `queued`
     // stays empty and this is the plain "unapply begin() until empty" loop.
     std::vector<AuraApplication*> queued;
     for (;;)
@@ -620,13 +620,13 @@ void Aura::_Remove(AuraRemoveMode removeMode)
 bool Aura::CanWriteTargetNow(Unit const* target) const
 {
     Map* map = GetOwner()->FindMap();
-    return !map || map->CanWriteNow(target);
+    return !map || Acore::MapThreading::CanChange(target);
 }
 
 // Lifetime: aurApp stays allocated until this aura's _DeleteRemovedApplications (owner task), and the
 // aura itself until its owner deletes it, which Unit::_DeleteRemovedAuras postpones while
 // m_pendingRemoteUnapplies != 0 (a DynamicObject keeps its removed aura until it is destroyed outside
-// any phase). The op checks that aurApp is still this aura's application of the target before touching
+// any colour pass). The op checks that aurApp is still this aura's application of the target before touching
 // it: the target may have removed it itself in the meantime.
 void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode)
 {
@@ -642,7 +642,7 @@ void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode
         unit->_UnapplyAura(aurApp, removeMode);
     });
     // deferred ops run in queue order: this runs after the unapply above (or in its place when the target is gone)
-    map->DeferToPhaseEnd([this]() { --m_pendingRemoteUnapplies; });
+    map->AtPassEnd([this]() { --m_pendingRemoteUnapplies; });
 }
 
 void Aura::ReleaseDeferredTick()
@@ -750,7 +750,7 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
     for (ApplicationMap::iterator appIter = applications.begin(); appIter != applications.end(); ++appIter)
     {
         // a target the running map task may not write (e.g. it teleported away from an area aura's
-        // owner): remove it in the phase's serial step if it left the area, otherwise leave it as it
+        // owner): remove it in the end of the pass if it left the area, otherwise leave it as it
         // is; either way do not touch, re-add or re-remove it in this call
         if (!CanWriteTargetNow(appIter->second->GetTarget()))
         {
@@ -2727,13 +2727,13 @@ void Aura::_DeleteRemovedApplications(bool ownerDestroyed)
     if (ownerDestroyed)
     {
         for (AuraApplication* aurApp : removed)
-            MapThreading::FreeWithOwner(aurApp);
+            Acore::MapThreading::FreeWithOwner(aurApp);
     }
     else
     {
         Map* const map = m_owner->FindMap();
         for (AuraApplication* aurApp : removed)
-            MapThreading::DeferDelete(aurApp, map);
+            Acore::MapThreading::DeferDelete(aurApp, map);
     }
 
     InvalidateStaticOnOwner();
@@ -2757,13 +2757,13 @@ void Aura::LoadScripts()
         ++itr;
     }
 
-    if (!m_loadedScripts.empty() && MapThreading::ColourPassesConfigured())
+    if (!m_loadedScripts.empty() && Acore::MapThreading::ColourPassesConfigured())
         m_serialInteractionScripts = std::any_of(m_loadedScripts.begin(), m_loadedScripts.end(),
             [](AuraScript const* script)
             {
                 std::string const* name = script->_GetScriptName();
                 return HasInteractionHooks(*script) &&
-                    !MapThreading::IsNamedScriptCertified(MapThreading::NamedScriptKind::Aura,
+                    !Acore::MapThreading::IsNamedScriptCertified(Acore::MapThreading::NamedScriptKind::Aura,
                     name ? std::string_view(*name) : std::string_view());
             });
 

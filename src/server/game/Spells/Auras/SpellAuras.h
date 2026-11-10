@@ -37,7 +37,7 @@ class Aura;
 class DynamicObject;
 class AuraScript;
 
-namespace MapThreading::Detail
+namespace Acore::MapThreading::Detail
 {
     struct Deleter;
 }
@@ -45,7 +45,8 @@ namespace MapThreading::Detail
 class AuraApplication
 {
     friend class Aura; // Aura::UpdateTargetMap manages paladin aura effect suppression
-    friend struct MapThreading::Detail::Deleter; // freed through MapThreading::DeferDelete or with its aura
+    // freed through Acore::MapThreading::DeferDelete or with its aura
+    friend struct Acore::MapThreading::Detail::Deleter;
     friend void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask);
     friend void Unit::_UnapplyAura(AuraApplicationMap::iterator& i, AuraRemoveMode removeMode);
     friend void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex);
@@ -100,7 +101,8 @@ public:
 class Aura
 {
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
-    friend struct MapThreading::Detail::Deleter; // freed through MapThreading::DeferDelete or with its owner
+    // freed through Acore::MapThreading::DeferDelete or with its owner
+    friend struct Acore::MapThreading::Detail::Deleter;
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
 
@@ -254,7 +256,7 @@ public:
         return applications->map.find(guid) != applications->map.end();
     }
     // an unapply of an application whose target the running map task may not write was queued
-    // to the phase's serial step; the aura must not be deleted before it ran (Unit::_DeleteRemovedAuras)
+    // to the end of the pass; the aura must not be deleted before it ran (Unit::_DeleteRemovedAuras)
     bool HasPendingRemoteUnapply() const { return m_pendingRemoteUnapplies != 0; }
     // A periodic tick of this aura was queued to the end of the colour pass (AuraEffect::Update). Until it ran the
     // aura is not deleted (Unit::_DeleteRemovedAuras) nor removed on expiry by its owner's update, so the tick lands
@@ -334,13 +336,13 @@ public:
 
 private:
     // Frees the applications removed from their targets. A target in another grid task may still hold one during
-    // the running pass, so they go through MapThreading::DeferDelete; from the destructor (ownerDestroyed) they are
-    // the aura's private sub-objects and are freed at once.
+    // the running pass, so they go through Acore::MapThreading::DeferDelete; from the destructor (ownerDestroyed) they
+    // are the aura's private sub-objects and are freed at once.
     void _DeleteRemovedApplications(bool ownerDestroyed = false);
 
 protected:
     // Not public: a removed aura may still be held by another thread of a map update. Freed through
-    // MapThreading::DeferDelete, or by its owner's destructor (MapThreading::FreeWithOwner).
+    // Acore::MapThreading::DeferDelete, or by its owner's destructor (Acore::MapThreading::FreeWithOwner).
     virtual ~Aura();
 
     SpellInfo const* const m_spellInfo;
@@ -373,9 +375,9 @@ protected:
     uint32 m_pendingRemoteUnapplies = 0;                // queued QueueRemoteUnapply ops not run yet (owner task / serial step only)
     uint32 m_pendingDeferredTicks = 0;                  // queued periodic ticks not run yet (owner task / serial step)
 
-    // whether the running map task may write target now (always true outside a parallel phase)
+    // whether the running map task may write target now (always true outside a colour pass)
     bool CanWriteTargetNow(Unit const* target) const;
-    // unapplies aurApp from its target, which the running task may not write, in the serial step after the phase
+    // unapplies aurApp from its target, which the running task may not write, in the end of the pass
     void QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode);
 
     bool m_isRemoved: 1;

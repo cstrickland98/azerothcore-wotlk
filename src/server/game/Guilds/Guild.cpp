@@ -437,9 +437,9 @@ void Guild::BankTab::Delete(CharacterDatabaseTransaction trans, bool removeItems
             // A player viewing the bank may still hold the item; from the guild's destructor the guild was freed
             // after every such thread moved on, and its items are its private sub-objects
             if (guildDestroyed)
-                MapThreading::FreeWithOwner(pItem);
+                Acore::MapThreading::FreeWithOwner(pItem);
             else
-                MapThreading::DeferDelete(pItem);
+                Acore::MapThreading::DeferDelete(pItem);
 
             pItem = nullptr;
         }
@@ -934,7 +934,7 @@ Item* Guild::BankMoveItemData::_StoreItem(CharacterDatabaseTransaction trans, Ba
         {
             pItem->RemoveFromWorld();
             pItem->DeleteFromDB(trans);
-            MapThreading::DeferDelete(pItem);
+            Acore::MapThreading::DeferDelete(pItem);
         }
         return pItemDest;
     }
@@ -1591,7 +1591,7 @@ void Guild::HandleLeaveMember(WorldSession* session)
     sCalendarMgr->RemovePlayerGuildEventsAndSignups(player->GetGUID(), GetId());
 
     if (disband)
-        MapThreading::DeferDelete(this);
+        Acore::MapThreading::DeferDelete(this);
 }
 
 void Guild::HandleRemoveMember(WorldSession* session, std::string_view name)
@@ -1844,7 +1844,7 @@ void Guild::HandleDisband(WorldSession* session)
     {
         Disband();
         LOG_DEBUG("guild", "Guild Successfully Disbanded");
-        MapThreading::DeferDelete(this);
+        Acore::MapThreading::DeferDelete(this);
     }
 }
 
@@ -2410,7 +2410,7 @@ void Guild::DeleteMember(ObjectGuid guid, bool isDisbanding, bool isKicked, bool
         {
             Disband();
             if (canDeleteGuild)
-                MapThreading::DeferDelete(this);
+                Acore::MapThreading::DeferDelete(this);
             return;
         }
 

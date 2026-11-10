@@ -43,8 +43,8 @@
 
 namespace
 {
-    using MapThreading::AllowEntry;
-    using MapThreading::AllowScope;
+    using Acore::MapThreading::AllowEntry;
+    using Acore::MapThreading::AllowScope;
 
     // SmartAI action types, in order of continent spawns that use them (world DB: 83,524 SmartAI spawns on maps 0, 1,
     // 530 and 571). Rows marked with a commit were read in SmartScript::ProcessAction at that commit. Changes to
@@ -125,7 +125,7 @@ namespace
             "review:SetScript9 on the target runs through RunOnTarget", "c6200399c" },
         { SMART_ACTION_SUMMON_CREATURE, AllowScope::AnyDistance,
             "refused: spawns at a target's position, which can be outside the owned area, before parked adds exist",
-            "review:Map::AddToMap inserts into the target position's grid at once", MapThreading::UNCERTIFIED },
+            "review:Map::AddToMap inserts into the target position's grid at once", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_SET_UNIT_FLAG, AllowScope::AnyDistance,
             "sets unit flags on each target on its task",
             "review:SetFlag runs through RunOnTarget", "c6200399c" },
@@ -158,7 +158,7 @@ namespace
             "review:MoveRandom and MoveIdle on targets run through RunOnTarget", "c6200399c" },
         { SMART_ACTION_ESCORT_START, AllowScope::AnyDistance,
             "refused: SmartAI::EndPath later credits or fails the escorting players and their group directly",
-            "review:SmartAI::EndPath writes players without RunOnOwner", MapThreading::UNCERTIFIED },
+            "review:SmartAI::EndPath writes players without RunOnOwner", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_DO_ACTION, AllowScope::AnyDistance,
             "raises ACTION_DONE on each target's AI on its task; the instance branch only acts on instance maps",
             "review:DoAction runs through RunOnTarget; colour passes run only on continents", "c6200399c" },
@@ -175,25 +175,25 @@ namespace
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
             "changes instance data",
-            "review:InstanceScript::SetData and SetBossState", MapThreading::UNCERTIFIED },
+            "review:InstanceScript::SetData and SetBossState", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_SET_INST_DATA64, AllowScope::World,
             "changes instance data",
-            "review:InstanceScript::SetGuidData", MapThreading::UNCERTIFIED },
+            "review:InstanceScript::SetGuidData", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_TELEPORT, AllowScope::World,
             "teleports players, possibly to another map",
-            "review:Player::TeleportTo", MapThreading::UNCERTIFIED },
+            "review:Player::TeleportTo", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_GAME_EVENT_STOP, AllowScope::World,
             "stops a game event",
-            "review:GameEventMgr::StopEvent", MapThreading::UNCERTIFIED },
+            "review:GameEventMgr::StopEvent", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_GAME_EVENT_START, AllowScope::World,
             "starts a game event",
-            "review:GameEventMgr::StartEvent", MapThreading::UNCERTIFIED },
+            "review:GameEventMgr::StartEvent", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_ZONE_UNDER_ATTACK, AllowScope::World,
             "messages every player of a team, on any map",
-            "review:Creature::SendZoneUnderAttackMessage", MapThreading::UNCERTIFIED },
+            "review:Creature::SendZoneUnderAttackMessage", Acore::MapThreading::UNCERTIFIED },
         { SMART_ACTION_WORLD_SCRIPT, AllowScope::World,
             "raises a world state event",
-            "review:WorldState::HandleExternalEvent", MapThreading::UNCERTIFIED },
+            "review:WorldState::HandleExternalEvent", Acore::MapThreading::UNCERTIFIED },
     };
 
     // SmartAI event types used by rows of the certified actions on the continents. An event is raised on the owner
@@ -322,9 +322,9 @@ namespace
 
         // Never certified: raised by the game event manager, outside the map
         { SMART_EVENT_GAME_EVENT_START, AllowScope::World, "raised by a game event start",
-            "review:GameEventMgr", MapThreading::UNCERTIFIED },
+            "review:GameEventMgr", Acore::MapThreading::UNCERTIFIED },
         { SMART_EVENT_GAME_EVENT_END, AllowScope::World, "raised by a game event end",
-            "review:GameEventMgr", MapThreading::UNCERTIFIED },
+            "review:GameEventMgr", Acore::MapThreading::UNCERTIFIED },
     };
 
     // SmartAI target types used by rows of the certified actions on the continents. The scope is where the targets
@@ -401,19 +401,20 @@ namespace
         // Refused
         { SMART_TARGET_INVOKER_PARTY, AllowScope::AnyDistance,
             "refused: walks the invoker's group without the group lock and looks up members' pets",
-            "review:GetTargets iterates Group members unlocked", MapThreading::UNCERTIFIED },
+            "review:GetTargets iterates Group members unlocked", Acore::MapThreading::UNCERTIFIED },
         { SMART_TARGET_ACTION_INVOKER_VEHICLE, AllowScope::AnyDistance,
             "refused: reads the vehicle kit of an invoker that can be outside the owned area",
-            "review:GetTargets reads GetVehicle() of the invoker", MapThreading::UNCERTIFIED },
+            "review:GetTargets reads GetVehicle() of the invoker", Acore::MapThreading::UNCERTIFIED },
         { SMART_TARGET_INSTANCE_STORAGE, AllowScope::World, "instance data", "review:InstanceScript::GetCreature",
-            MapThreading::UNCERTIFIED },
+            Acore::MapThreading::UNCERTIFIED },
     };
 
     constexpr uint8 NOT_LISTED = 0xFF;
 
     constexpr bool IsCertifiedEntry(AllowEntry const& entry)
     {
-        return entry.scope != AllowScope::World && std::string_view(entry.certifiedAt) != MapThreading::UNCERTIFIED;
+        return entry.scope != AllowScope::World
+            && std::string_view(entry.certifiedAt) != Acore::MapThreading::UNCERTIFIED;
     }
 
     // "Suite.Name", "review:<reason>" or "stress:<commit>:<summary>", each part non-empty
@@ -531,57 +532,57 @@ namespace
     }
 }
 
-MapThreading::AllowEntry const* MapThreading::FindSmartAction(SMART_ACTION action)
+Acore::MapThreading::AllowEntry const* Acore::MapThreading::FindSmartAction(SMART_ACTION action)
 {
     return Find(SmartActionEntries, SmartActionIndex, static_cast<uint32>(action));
 }
 
-MapThreading::AllowEntry const* MapThreading::FindSmartEvent(SMART_EVENT event)
+Acore::MapThreading::AllowEntry const* Acore::MapThreading::FindSmartEvent(SMART_EVENT event)
 {
     return Find(SmartEventEntries, SmartEventIndex, static_cast<uint32>(event));
 }
 
-MapThreading::AllowEntry const* MapThreading::FindSmartTarget(SMARTAI_TARGETS target)
+Acore::MapThreading::AllowEntry const* Acore::MapThreading::FindSmartTarget(SMARTAI_TARGETS target)
 {
     return Find(SmartTargetEntries, SmartTargetIndex, static_cast<uint32>(target));
 }
 
-bool MapThreading::IsSmartActionCertified(SMART_ACTION action)
+bool Acore::MapThreading::IsSmartActionCertified(SMART_ACTION action)
 {
     return IsCertified(SmartActionCertified, static_cast<uint32>(action));
 }
 
-bool MapThreading::IsSmartEventCertified(SMART_EVENT event)
+bool Acore::MapThreading::IsSmartEventCertified(SMART_EVENT event)
 {
     return IsCertified(SmartEventCertified, static_cast<uint32>(event));
 }
 
-bool MapThreading::IsSmartTargetCertified(SMARTAI_TARGETS target)
+bool Acore::MapThreading::IsSmartTargetCertified(SMARTAI_TARGETS target)
 {
     return IsCertified(SmartTargetCertified, static_cast<uint32>(target));
 }
 
-MapThreading::AllowTable MapThreading::GetSmartActionTable()
+Acore::MapThreading::AllowTable Acore::MapThreading::GetSmartActionTable()
 {
     return { SmartActionEntries, std::size(SmartActionEntries) };
 }
 
-MapThreading::AllowTable MapThreading::GetSmartEventTable()
+Acore::MapThreading::AllowTable Acore::MapThreading::GetSmartEventTable()
 {
     return { SmartEventEntries, std::size(SmartEventEntries) };
 }
 
-MapThreading::AllowTable MapThreading::GetSmartTargetTable()
+Acore::MapThreading::AllowTable Acore::MapThreading::GetSmartTargetTable()
 {
     return { SmartTargetEntries, std::size(SmartTargetEntries) };
 }
 
 namespace
 {
-    using MapThreading::HookEntry;
-    using MapThreading::HookPass;
-    using MapThreading::ScriptAllowEntry;
-    using MapThreading::ScriptHookKind;
+    using Acore::MapThreading::HookEntry;
+    using Acore::MapThreading::HookPass;
+    using Acore::MapThreading::ScriptAllowEntry;
+    using Acore::MapThreading::ScriptHookKind;
 
     // Where a group of hooks fires, shared by the table rows below
     struct HookWhy
@@ -705,8 +706,8 @@ namespace
 
     constexpr HookEntry AllItemHookEntries[] =
     {
-        { MapThreading::ALL_ITEM_SCRIPT_HOOKS, AllItemHooksName, ItemCode.pass, ItemCode.reason, ItemCode.evidence,
-            ItemCode.classifiedAt },
+        { Acore::MapThreading::ALL_ITEM_SCRIPT_HOOKS, AllItemHooksName, ItemCode.pass, ItemCode.reason,
+            ItemCode.evidence, ItemCode.classifiedAt },
     };
 
     constexpr HookWhy PlayerCombat { HookPass::ColourPass,
@@ -1193,14 +1194,14 @@ namespace
 
     constexpr HookEntry AllGameObjectHookEntries[] =
     {
-        { MapThreading::ALL_SCRIPT_HOOKS, AllGameObjectHooksName, GameObjectCode.pass, GameObjectCode.reason,
+        { Acore::MapThreading::ALL_SCRIPT_HOOKS, AllGameObjectHooksName, GameObjectCode.pass, GameObjectCode.reason,
             GameObjectCode.evidence, GameObjectCode.classifiedAt },
     };
 
     constexpr HookEntry DynamicObjectHookEntries[] =
     {
-        { MapThreading::ALL_SCRIPT_HOOKS, DynamicObjectHooksName, DynamicObjectCode.pass, DynamicObjectCode.reason,
-            DynamicObjectCode.evidence, DynamicObjectCode.classifiedAt },
+        { Acore::MapThreading::ALL_SCRIPT_HOOKS, DynamicObjectHooksName, DynamicObjectCode.pass,
+            DynamicObjectCode.reason, DynamicObjectCode.evidence, DynamicObjectCode.classifiedAt },
     };
 
 #undef HOOK
@@ -1226,7 +1227,7 @@ namespace
         "AllSpellHook table: add a row for each new hook");
     static_assert(std::size(AllMapHookEntries) == ALLMAPHOOK_END, "AllMapHook table: add a row for each new hook");
     static_assert(std::size(PlayerHookEntries) == PLAYERHOOK_END, "PlayerHook table: add a row for each new hook");
-    static_assert(std::size(AllItemHookEntries) == MapThreading::ALL_SCRIPT_HOOKS + 1,
+    static_assert(std::size(AllItemHookEntries) == Acore::MapThreading::ALL_SCRIPT_HOOKS + 1,
         "AllItemScript table: one row for every hook");
     static_assert(std::size(ServerHookEntries) == SERVERHOOK_END, "ServerHook table: add a row for each new hook");
     static_assert(std::size(GroupHookEntries) == GROUPHOOK_END, "GroupHook table: add a row for each new hook");
@@ -1244,8 +1245,8 @@ namespace
     static_assert(std::size(AchievementHookEntries) == ACHIEVEMENTHOOK_END,
         "AchievementHook table: add a row for each new hook");
     static_assert(std::size(MailHookEntries) == MAILHOOK_END, "MailHook table: add a row for each new hook");
-    static_assert(std::size(AllGameObjectHookEntries) == MapThreading::ALL_SCRIPT_HOOKS + 1 &&
-        std::size(DynamicObjectHookEntries) == MapThreading::ALL_SCRIPT_HOOKS + 1,
+    static_assert(std::size(AllGameObjectHookEntries) == Acore::MapThreading::ALL_SCRIPT_HOOKS + 1 &&
+        std::size(DynamicObjectHookEntries) == Acore::MapThreading::ALL_SCRIPT_HOOKS + 1,
         "AllGameObjectScript and DynamicObjectScript tables: one row for every hook");
 
     static_assert(IsValidHookTable(AllCreatureHookEntries) && IsValidHookTable(AllSpellHookEntries) &&
@@ -1261,7 +1262,7 @@ namespace
         "hook tables: a row out of enum order, or a missing name, reason, evidence or commit");
 
     // In ScriptHookKind order
-    constexpr MapThreading::HookTable HookTables[] =
+    constexpr Acore::MapThreading::HookTable HookTables[] =
     {
         { AllCreatureHookEntries, std::size(AllCreatureHookEntries) },
         { AllSpellHookEntries, std::size(AllSpellHookEntries) },
@@ -1292,27 +1293,30 @@ namespace
     // startup report can say it; a script without a certified row for a colour-pass hook it enables is reported.
     constexpr ScriptAllowEntry ScriptEntries[] =
     {
-        { "LFGPlayerScript", ScriptHookKind::Player, MapThreading::ANY_HOOK, MapThreading::AllowScope::Self,
+        { "LFGPlayerScript", ScriptHookKind::Player, Acore::MapThreading::ANY_HOOK,
+            Acore::MapThreading::AllowScope::Self,
             "in a colour pass the level, bind and map-change hooks queue their LFG manager and group work for the "
                 "world thread at the end of the tick, finding the player again by GUID; at once otherwise",
-            "review:LFGScripts.cpp gates on Map::IsParallelPhase and queues with MapMgr::AtTickEnd; the map-change "
+            "review:LFGScripts.cpp gates on Map::InColourPass and queues with MapMgr::AtTickEnd; the map-change "
                 "work is skipped unless the player is still in the world on the map it entered", "87af97f5c" },
-        { "MidsummerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_UPDATE_ZONE, MapThreading::AllowScope::Self,
+        { "MidsummerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_UPDATE_ZONE,
+            Acore::MapThreading::AllowScope::Self,
             "casts or removes Bonfire's Blessing on the player itself; besides the player it reads the holiday state, "
                 "which changes only on the world thread outside map updates, and the bonfire flags, which are atomic",
             "review:OnPlayerUpdateZone changes only the player; BonfireStateStore is const and points at "
                 "std::atomic flags; GameEventMgr::StartEvent and StopEvent queue AtTickEnd during a map update",
             "cc95d312a" },
-        { "ChatLogScript", ScriptHookKind::Player, PLAYERHOOK_CAN_PLAYER_USE_CHAT, MapThreading::AllowScope::Self,
+        { "ChatLogScript", ScriptHookKind::Player, PLAYERHOOK_CAN_PLAYER_USE_CHAT,
+            Acore::MapThreading::AllowScope::Self,
             "logs a say, yell or emote line of the player; reads the player's name and a config flag",
             "review:OnPlayerCanUseChat base overload; the chat log is a thread-safe logger", "cc95d312a" },
         { "ChatLogScript", ScriptHookKind::Player, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT,
-            MapThreading::AllowScope::AnyDistance,
+            Acore::MapThreading::AllowScope::AnyDistance,
             "logs a whisper; besides the speaker it reads only the name of the receiver Player::Whisper already holds, "
                 "which does not change while that player is online",
             "review:OnPlayerCanUseChat receiver overload; Player::Whisper passes the target it found", "cc95d312a" },
         { "QuestApprenticeAnglerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST,
-            MapThreading::AllowScope::Self,
+            Acore::MapThreading::AllowScope::Self,
             "pays the player, updates its own achievement criteria, saves it and sends it a packet, as the core's "
                 "own quest reward and autosave do in the player's update",
             "review:OnPlayerCompleteQuest calls ModifyMoney, UpdateAchievementCriteria, SaveToDB and SendDirectMessage "
@@ -1327,7 +1331,8 @@ namespace
             if (!entry.scriptName || !*entry.scriptName || entry.kind >= ScriptHookKind::Max)
                 return false;
 
-            if (entry.hook != MapThreading::ANY_HOOK && entry.hook >= HookTables[static_cast<uint8>(entry.kind)].count)
+            if (entry.hook != Acore::MapThreading::ANY_HOOK
+                && entry.hook >= HookTables[static_cast<uint8>(entry.kind)].count)
                 return false;
 
             if (!entry.reason || !*entry.reason || !entry.evidence || !IsValidEvidence(entry.evidence) ||
@@ -1347,7 +1352,7 @@ namespace
         "script allowlist: an unknown kind or hook, a duplicate, or a missing name/reason/evidence/commit");
 }
 
-MapThreading::HookTable MapThreading::GetHookTable(ScriptHookKind kind)
+Acore::MapThreading::HookTable Acore::MapThreading::GetHookTable(ScriptHookKind kind)
 {
     if (kind >= ScriptHookKind::Max)
         return { nullptr, 0 };
@@ -1355,7 +1360,7 @@ MapThreading::HookTable MapThreading::GetHookTable(ScriptHookKind kind)
     return HookTables[static_cast<uint8>(kind)];
 }
 
-MapThreading::HookEntry const* MapThreading::FindHook(ScriptHookKind kind, uint16 hook)
+Acore::MapThreading::HookEntry const* Acore::MapThreading::FindHook(ScriptHookKind kind, uint16 hook)
 {
     HookTable const table = GetHookTable(kind);
     if (hook >= table.count)
@@ -1364,13 +1369,13 @@ MapThreading::HookEntry const* MapThreading::FindHook(ScriptHookKind kind, uint1
     return &table.entries[hook];
 }
 
-bool MapThreading::CanFireInColourPass(ScriptHookKind kind, uint16 hook)
+bool Acore::MapThreading::CanFireInColourPass(ScriptHookKind kind, uint16 hook)
 {
     HookEntry const* entry = FindHook(kind, hook);
     return !entry || entry->pass == HookPass::ColourPass;
 }
 
-char const* MapThreading::GetScriptHookKindName(ScriptHookKind kind)
+char const* Acore::MapThreading::GetScriptHookKindName(ScriptHookKind kind)
 {
     switch (kind)
     {
@@ -1419,19 +1424,19 @@ char const* MapThreading::GetScriptHookKindName(ScriptHookKind kind)
     }
 }
 
-MapThreading::ScriptAllowTable MapThreading::GetScriptAllowTable()
+Acore::MapThreading::ScriptAllowTable Acore::MapThreading::GetScriptAllowTable()
 {
     return { ScriptEntries, std::size(ScriptEntries) };
 }
 
-bool MapThreading::IsScriptEntryCertified(ScriptAllowEntry const& entry)
+bool Acore::MapThreading::IsScriptEntryCertified(ScriptAllowEntry const& entry)
 {
     return entry.scope != AllowScope::World && std::string_view(entry.certifiedAt) != UNCERTIFIED;
 }
 
 namespace
 {
-    using MapThreading::NamedScriptAllowEntry;
+    using Acore::MapThreading::NamedScriptAllowEntry;
 
     // Scripts attached by name that are certified to run inside a colour pass. None is reviewed yet: a creature or
     // gameobject with a ScriptName runs in the serial lane, and an aura script with interaction hooks makes its owner's
@@ -1479,9 +1484,9 @@ namespace
 
         for (SmartScriptHolder const& row : rows)
         {
-            if (!MapThreading::IsSmartEventCertified(static_cast<SMART_EVENT>(row.GetEventType())) ||
-                !MapThreading::IsSmartActionCertified(static_cast<SMART_ACTION>(row.GetActionType())) ||
-                !MapThreading::IsSmartTargetCertified(static_cast<SMARTAI_TARGETS>(row.GetTargetType())))
+            if (!Acore::MapThreading::IsSmartEventCertified(static_cast<SMART_EVENT>(row.GetEventType())) ||
+                !Acore::MapThreading::IsSmartActionCertified(static_cast<SMART_ACTION>(row.GetActionType())) ||
+                !Acore::MapThreading::IsSmartTargetCertified(static_cast<SMARTAI_TARGETS>(row.GetTargetType())))
                 return false;
 
             switch (row.GetActionType())
@@ -1516,7 +1521,7 @@ namespace
     }
 }
 
-bool MapThreading::IsNamedScriptCertified(NamedScriptKind kind, std::string_view scriptName)
+bool Acore::MapThreading::IsNamedScriptCertified(NamedScriptKind kind, std::string_view scriptName)
 {
     if (scriptName.empty())
         return false;
@@ -1528,12 +1533,12 @@ bool MapThreading::IsNamedScriptCertified(NamedScriptKind kind, std::string_view
     return false;
 }
 
-bool MapThreading::AreSmartRowsCertified(SmartAIEventList const& rows)
+bool Acore::MapThreading::AreSmartRowsCertified(SmartAIEventList const& rows)
 {
     return AreRowsCertified(rows, 0);
 }
 
-uint8 MapThreading::GetScriptLaneReasons(Creature* creature, bool scriptedAI)
+uint8 Acore::MapThreading::GetScriptLaneReasons(Creature* creature, bool scriptedAI)
 {
     uint8 reasons = 0;
 
@@ -1551,7 +1556,7 @@ uint8 MapThreading::GetScriptLaneReasons(Creature* creature, bool scriptedAI)
     return reasons;
 }
 
-uint8 MapThreading::GetScriptLaneReasons(GameObject* go, bool scriptedAI)
+uint8 Acore::MapThreading::GetScriptLaneReasons(GameObject* go, bool scriptedAI)
 {
     uint8 reasons = 0;
 

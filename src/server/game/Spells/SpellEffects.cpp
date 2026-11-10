@@ -69,7 +69,7 @@
 
 namespace
 {
-    // Runs fn(target) now when this thread may write target; otherwise target's map runs it after the parallel phase
+    // Runs fn(target) now when this thread may write target; otherwise target's map runs it after the colour pass
     // with target re-resolved by GUID (skipped if gone). For effects whose target is beyond spell range by design
     // (the ghost of a corpse target, a summoned party member). fn captures values and GUIDs only.
     template <class Fn>

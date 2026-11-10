@@ -40,7 +40,7 @@ DynamicObject::~DynamicObject()
     ASSERT(!_aura);
     ASSERT(!_caster);
     ASSERT(!_isViewpoint);
-    MapThreading::FreeWithOwner(_removedAura);
+    Acore::MapThreading::FreeWithOwner(_removedAura);
 }
 
 void DynamicObject::CleanupsBeforeDelete(bool finalCleanup /* = true */)
@@ -96,7 +96,7 @@ void DynamicObject::RemoveFromWorld()
 
         auto storeGuard = GetMap()->LockObjectsStoreForWrite();
         GetMap()->GetObjectsStore().Remove<DynamicObject>(GetGUID());
-        GetMap()->NoteRemovedFromWorldDuringPhase(this);
+        GetMap()->NoteRemovedFromWorldDuringPass(this);
     }
 }
 
@@ -143,16 +143,16 @@ void DynamicObject::Update(uint32 p_time)
     ASSERT(_caster);
     ASSERT(_caster->GetMap() == GetMap());
 
-    // In a parallel phase of the map (MapUpdate.ThreadsPerMap > 1) this runs on the task owning the dynobj's grid,
+    // In a colour pass of the map (MapUpdate.ThreadsPerMap > 1) this runs on the task owning the dynobj's grid,
     // but the aura's periodic ticks and scripts act through the caster (GetCaster()->CastCustomSpell, the caster's
     // visibility update), who may have walked into another task's grid. Then the whole update runs in the serial
-    // step after the phase, where everything is writable; the dynobj is looked up again there and skipped if it
+    // step after the pass, where everything is writable; the dynobj is looked up again there and skipped if it
     // left the world meanwhile (a caster leaving the map or the world removes its dynobjs first, so the ASSERTs
     // above still hold then).
-    if (GetMap()->IsParallelPhase() && !GetMap()->CanWriteNow(_caster))
+    if (GetMap()->InColourPass() && !Acore::MapThreading::CanChange(_caster))
     {
         Map* map = GetMap();
-        map->DeferToPhaseEnd([map, guid = GetGUID(), p_time]()
+        map->AtPassEnd([map, guid = GetGUID(), p_time]()
         {
             if (DynamicObject* dynObj = map->GetDynamicObject(guid))
                 if (dynObj->IsInWorld())

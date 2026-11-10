@@ -143,7 +143,7 @@ bool InstanceSaveMgr::DeleteInstanceSaveIfNeeded(InstanceSave* save, bool skipMa
 
         if (deleteSave)
         {
-            MapThreading::DeferDelete(save);
+            Acore::MapThreading::DeferDelete(save);
         }
 
         return true;
@@ -240,7 +240,7 @@ bool InstanceSave::RemovePlayer(ObjectGuid guid, InstanceSaveMgr* ism)
     // Delete save now (avoid mutex memory corruption)
     if (deleteSave)
     {
-        MapThreading::DeferDelete(this);
+        Acore::MapThreading::DeferDelete(this);
     }
 
     return deleteSave;
@@ -566,7 +566,7 @@ void InstanceSaveMgr::MergeWithNewInstanceSaves(InstanceMapLoadRows const& loadR
                 PlayerUnbindInstance(playerGuid, oldSave->GetMapId(), oldSave->GetDifficulty(), false);
 
             m_instanceSaveById.erase(currentSave);
-            MapThreading::DeferDelete(oldSave);
+            Acore::MapThreading::DeferDelete(oldSave);
         }
         m_instanceSaveById[row.instanceId] = save;
     }
@@ -693,7 +693,7 @@ void InstanceSaveMgr::_ResetSave(InstanceSaveHashMap::iterator& itr)
 
         sScriptMgr->OnInstanceIdRemoved(itr->second->GetInstanceId());
 
-        MapThreading::DeferDelete(itr->second);
+        Acore::MapThreading::DeferDelete(itr->second);
         m_instanceSaveById.erase(itr);
     }
     else

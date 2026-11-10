@@ -42,7 +42,7 @@ class WorldPacket;
 class WorldSession;
 class ToCloud9GroupHooks;
 
-namespace MapThreading::Detail
+namespace Acore::MapThreading::Detail
 {
     struct Deleter;
 }
@@ -185,7 +185,7 @@ public:
 class Group
 {
     friend class ToCloud9GroupHooks;
-    friend struct MapThreading::Detail::Deleter;
+    friend struct Acore::MapThreading::Detail::Deleter;
 public:
     struct MemberSlot
     {
@@ -208,7 +208,7 @@ public:
     Group();
 
 protected:
-    // Not public: a group is reachable from every member's map, so it is freed through MapThreading::DeferDelete
+    // Not public: a group is reachable from every member's map, so it is freed through Acore::MapThreading::DeferDelete
     // (by the world drain while a map update runs)
     ~Group();
 
@@ -216,8 +216,8 @@ protected:
     void UnlinkBattlegroundRaid();
 
 public:
-    // Run by MapThreading::DeferDelete at the call: the battleground stops pointing at the group then, as when the
-    // group was deleted there, and the drain never reaches a battleground that may be gone by then
+    // Run by Acore::MapThreading::DeferDelete at the call: the battleground stops pointing at the group then, as when
+    // the group was deleted there, and the drain never reaches a battleground that may be gone by then
     void OnDeferDelete() { UnlinkBattlegroundRaid(); }
 
     // group manipulation methods

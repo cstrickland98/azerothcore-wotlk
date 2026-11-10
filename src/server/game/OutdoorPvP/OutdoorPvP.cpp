@@ -695,7 +695,7 @@ void OutdoorPvP::OnGameObjectCreate(GameObject* go)
         for (auto const& [spawnId, capturePoint] : _capturePoints)
             if (spawnId == go->GetSpawnId() || capturePoint->HasObjectSpawn(go->GetSpawnId()))
             {
-                go->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+                go->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT, Acore::MapThreading::LANE_ZONE_SCRIPT);
                 break;
             }
 
@@ -735,7 +735,7 @@ void OutdoorPvP::OnCreatureCreate(Creature* creature)
         for (auto const& [spawnId, capturePoint] : _capturePoints)
             if (capturePoint->HasCreatureSpawn(creature->GetSpawnId()))
             {
-                creature->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+                creature->SetLaneReasons(Acore::MapThreading::LANE_ZONE_SCRIPT, Acore::MapThreading::LANE_ZONE_SCRIPT);
                 break;
             }
 }

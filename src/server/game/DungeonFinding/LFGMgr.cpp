@@ -2340,7 +2340,7 @@ namespace lfg
     {
         // The LFG update and other maps' threads use the LFG state beside this one. With one thread per map no
         // tick holds a running map update, so this runs at once.
-        if (currMap && MapThreading::IsMapUpdateRunning())
+        if (currMap && Acore::MapThreading::IsMapUpdateRunning())
         {
             sMapMgr->AtTickEnd([gguid, dungeonId, mapId = currMap->GetId(), instanceId = currMap->GetInstanceId()]()
             {

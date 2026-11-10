@@ -62,7 +62,7 @@ MapCollisionData::MapCollisionData(Map const& map, Map const* parentMap) :
 
 int MapCollisionData::LoadVMapTile(uint32 tileX, uint32 tileY)
 {
-    if (_map.IsParallelPhase())
+    if (_map.InColourPass())
     {
         std::lock_guard<std::mutex> guard(_pendingTilesLock);
         _pendingTiles.push_back({ tileX, tileY, false });
@@ -83,7 +83,7 @@ int MapCollisionData::LoadMMapTile(uint32 tileX, uint32 tileY)
     if (!DisableMgr::IsPathfindingEnabled(&_map) || !_mmapData._navMesh)
         return MMAP::MMAP_LOAD_RESULT_IGNORED;
 
-    if (_map.IsParallelPhase())
+    if (_map.InColourPass())
     {
         std::lock_guard<std::mutex> guard(_pendingTilesLock);
         _pendingTiles.push_back({ tileX, tileY, true });
@@ -226,7 +226,7 @@ bool DynamicVMapCollisionData::GetObjectHitPos(uint32 phasemask, float x1, float
 dtNavMeshQuery const* MMapData::GetNavMeshQuery()
 {
     std::size_t index = 0;
-    MapThreading::Context const& context = MapThreading::Current();
+    Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
     if (context.map && context.map == _map && context.workerIndex < _navMeshQueries.size())
         index = context.workerIndex;
 

@@ -141,11 +141,11 @@ public:
     void Motion_Initialize();
 
     // In a colour pass, only for a creature the task may change and that is not in the serial lane
-    // (MapThreading::CheckAIAccess)
+    // (Acore::MapThreading::CheckAIAccess)
     [[nodiscard]] CreatureAI* AI() const
     {
-        if (MapThreading::InCheckedPass())
-            MapThreading::CheckAIAccess(this, "Creature::AI");
+        if (Acore::MapThreading::InCheckedPass())
+            Acore::MapThreading::CheckAIAccess(this, "Creature::AI");
 
         return (CreatureAI*)i_AI;
     }
@@ -180,7 +180,7 @@ public:
     void RemoveSpellCooldown(uint32 spell_id, bool update /* = false */);
     void ClearSpellCooldowns();
     // Runs fn(CreatureSpellCooldowns&) on this creature's cooldowns and returns its result: under their lock while
-    // this creature's map runs a parallel phase (a task updating another area, such as the owner's, may reach them),
+    // this creature's map runs a colour pass (a task updating another area, such as the owner's, may reach them),
     // directly otherwise. fn may only read or change the cooldowns: no calls into other objects, no packets sent.
     template<typename Fn>
     auto WithSpellCooldowns(Fn&& fn)

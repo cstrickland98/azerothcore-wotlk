@@ -47,7 +47,7 @@
 
 namespace
 {
-    // the unit's link lock, taken only while its map runs a parallel phase
+    // the unit's link lock, taken only while its map runs a colour pass
     std::unique_lock<std::mutex> LockLinksIfNeeded(Unit const* unit)
     {
         std::unique_lock<std::mutex> lock(unit->GetLinkLock(), std::defer_lock);
@@ -426,7 +426,7 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
     // threat links both units and puts both in combat: with this unit outside the running task's area it is done on
     // this unit's owner, with the target outside it on the target's owner
     Map* map = _owner->FindMap();
-    if (map && !map->CanWriteNow(_owner))
+    if (map && !Acore::MapThreading::CanChange(_owner))
     {
         map->RunOnOwner(_owner, [targetGuid = target->GetGUID(), amount, spell, ignoreModifiers, ignoreRedirects](
             WorldObject* deferredOwner)
@@ -438,7 +438,7 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
         });
         return;
     }
-    if (map && !map->CanWriteNow(target))
+    if (map && !Acore::MapThreading::CanChange(target))
     {
         map->RunOnOwner(target, [ownerGuid = _owner->GetGUID(), amount, spell, ignoreModifiers, ignoreRedirects](
             WorldObject* deferredTarget)

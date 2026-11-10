@@ -78,15 +78,15 @@ namespace
     // mt-check: allow MT020 every access holds ViolationLock
     std::unordered_map<std::string, ViolationSite> ViolationSites;   // keyed by "<rule> <site>"
     // mt-check: allow MT020 every access holds ViolationLock
-    MapThreading::ViolationSink CurrentViolationSink;               // empty outside tests
+    Acore::MapThreading::ViolationSink CurrentViolationSink;               // empty outside tests
 
-    thread_local MapThreading::Context CurrentContext;
+    thread_local Acore::MapThreading::Context CurrentContext;
 
-    std::atomic<uint32> MapUpdatesRunning{0};       // see MapThreading::IsMapUpdateRunning
-    thread_local bool InFreeStep = false;           // see MapThreading::InDrainFreeStep
-    std::atomic<uint16> LastTaskToken{0};           // see MapThreading::NewTaskToken
-    std::atomic<uint32> LastUpdateTick{0};          // see MapThreading::NewUpdateTick
-    thread_local bool PairLockedWrite = false;      // see MapThreading::ScopedPairLockedWrite
+    std::atomic<uint32> MapUpdatesRunning{0};       // see Acore::MapThreading::IsMapUpdateRunning
+    thread_local bool InFreeStep = false;           // see Acore::MapThreading::InDrainFreeStep
+    std::atomic<uint16> LastTaskToken{0};           // see Acore::MapThreading::NewTaskToken
+    std::atomic<uint32> LastUpdateTick{0};          // see Acore::MapThreading::NewUpdateTick
+    thread_local bool PairLockedWrite = false;      // see Acore::MapThreading::ScopedPairLockedWrite
 
     // RULE_EVENT_NOT_OWNED, run by EventProcessor::AddEvent on a world object's processor once the checks are armed.
     // Outside a colour pass every thread that may reach the object may add to its events.
@@ -96,9 +96,9 @@ namespace
             return;
 
         WorldObject const* const obj = static_cast<WorldObject const*>(owner);
-        if (!MapThreading::IsWritable(obj))
-            MapThreading::ReportViolation(MapThreading::RULE_EVENT_NOT_OWNED, "EventProcessor::AddEvent", obj,
-                "added an event to");
+        if (!Acore::MapThreading::IsWritable(obj))
+            Acore::MapThreading::ReportViolation(Acore::MapThreading::RULE_EVENT_NOT_OWNED, "EventProcessor::AddEvent",
+                obj, "added an event to");
     }
 
     // Whether obj is on a map, and not on map: objects of another map are changed through MapMgr::AtTickEnd
@@ -111,16 +111,16 @@ namespace
         return objectMap && objectMap != map;
     }
 
-    MapThreading::ViolationMode GetViolationMode()
+    Acore::MapThreading::ViolationMode GetViolationMode()
     {
         std::string_view const mode = sWorld->getStringConfig(CONFIG_MAP_THREADS_PER_MAP_ON_VIOLATION);
         if (mode == "Stop")
-            return MapThreading::ViolationMode::Stop;
+            return Acore::MapThreading::ViolationMode::Stop;
 
         if (mode == "Degrade")
-            return MapThreading::ViolationMode::Degrade;
+            return Acore::MapThreading::ViolationMode::Degrade;
 
-        return MapThreading::ViolationMode::Report;
+        return Acore::MapThreading::ViolationMode::Report;
     }
 
     // Squared distance from grid (gridX, gridY) to the position, in grid units; grid g spans [g, g + 1) the way
@@ -135,16 +135,16 @@ namespace
         return dx * dx + dy * dy;
     }
 
-    float SquaredGridUnitsFromTaskGrid(MapThreading::Context const& context, float x, float y)
+    float SquaredGridUnitsFromTaskGrid(Acore::MapThreading::Context const& context, float x, float y)
     {
         return SquaredGridUnitsFromGrid(context.gridX, context.gridY, x, y);
     }
 
     // The object's grid and distance are left unset for an object on another map, where they mean nothing
-    MapThreading::ViolationInfo MakeViolationInfo(MapThreading::Context const& context, char const* rule,
-        char const* site, uint32 mapId, MapThreading::ViolationMode mode, WorldObject const* obj, bool otherMap)
+    Acore::MapThreading::ViolationInfo MakeViolationInfo(Acore::MapThreading::Context const& context, char const* rule,
+        char const* site, uint32 mapId, Acore::MapThreading::ViolationMode mode, WorldObject const* obj, bool otherMap)
     {
-        MapThreading::ViolationInfo info;
+        Acore::MapThreading::ViolationInfo info;
         info.rule = rule;
         info.site = site;
         info.mapId = mapId;
@@ -186,19 +186,19 @@ namespace
     }
 }
 
-MapThreading::Context& MapThreading::Current()
+Acore::MapThreading::Context& Acore::MapThreading::Current()
 {
     return CurrentContext;
 }
 
-bool MapThreading::InParallelPhase()
+bool Acore::MapThreading::InColourPassTask()
 {
     return CurrentContext.map != nullptr;
 }
 
-std::atomic<bool> MapThreading::ChecksArmed{false};
+std::atomic<bool> Acore::MapThreading::ChecksArmed{false};
 
-void MapThreading::ArmChecks()
+void Acore::MapThreading::ArmChecks()
 {
     if (ChecksArmed.load(std::memory_order_relaxed))
         return;
@@ -209,19 +209,19 @@ void MapThreading::ArmChecks()
     ChecksArmed.store(true, std::memory_order_relaxed);
 }
 
-void MapThreading::CheckAIAccess(WorldObject const* obj, char const* site)
+void Acore::MapThreading::CheckAIAccess(WorldObject const* obj, char const* site)
 {
     if (!CanChange(obj))
         ReportViolation(RULE_AI_NOT_OWNED, site, obj, "took the AI of");
 }
 
-void MapThreading::CheckAllPlayers(char const* site)
+void Acore::MapThreading::CheckAllPlayers(char const* site)
 {
     if (CurrentContext.map)
         ReportViolation(RULE_ALL_PLAYERS, site, nullptr, "walked every player of the map");
 }
 
-void MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius)
+void Acore::MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius)
 {
     Context const& context = CurrentContext;
     if (!context.map)
@@ -240,7 +240,7 @@ void MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius
             map.GetInstanceId()));
 }
 
-bool MapThreading::IsWritable(WorldObject const* obj)
+bool Acore::MapThreading::IsWritable(WorldObject const* obj)
 {
     Context const& context = CurrentContext;
     if (!context.map || !obj)
@@ -268,7 +268,7 @@ bool MapThreading::IsWritable(WorldObject const* obj)
     return IsInOwnedArea(obj, context.gridX, context.gridY);
 }
 
-bool MapThreading::CanReadContainers(WorldObject const* obj)
+bool Acore::MapThreading::CanReadContainers(WorldObject const* obj)
 {
     Context const& context = CurrentContext;
     if (!context.map || !obj)
@@ -285,7 +285,7 @@ bool MapThreading::CanReadContainers(WorldObject const* obj)
     return IsInOwnedArea(obj, context.gridX, context.gridY);
 }
 
-bool MapThreading::CanChange(WorldObject const* obj)
+bool Acore::MapThreading::CanChangeInColourPass(WorldObject const* obj)
 {
     if (!CurrentContext.map || !obj)
         return true;
@@ -297,7 +297,7 @@ bool MapThreading::CanChange(WorldObject const* obj)
     return !obj->IsSerialLane() || !obj->GetPublishedInWorld() || obj->GetParkedByTask();
 }
 
-bool MapThreading::IsSerialInteraction(WorldObject const* a, WorldObject const* b)
+bool Acore::MapThreading::IsSerialInteraction(WorldObject const* a, WorldObject const* b)
 {
     if (!CurrentContext.map)
         return false;
@@ -310,13 +310,13 @@ bool MapThreading::IsSerialInteraction(WorldObject const* a, WorldObject const* 
     return false;
 }
 
-bool MapThreading::ColourPassesConfigured()
+bool Acore::MapThreading::ColourPassesConfigured()
 {
     return sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP) > 1
         || sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_EMULATE);
 }
 
-bool MapThreading::IsPositionWritable(float x, float y)
+bool Acore::MapThreading::IsPositionWritable(float x, float y)
 {
     Context const& context = CurrentContext;
     if (!context.map || context.gridX < 0 || context.gridY < 0)
@@ -326,7 +326,7 @@ bool MapThreading::IsPositionWritable(float x, float y)
     return SquaredGridUnitsFromTaskGrid(context, x, y) < 0.25f;
 }
 
-bool MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY)
+bool Acore::MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY)
 {
     int32 objectGridX = 0;
     int32 objectGridY = 0;
@@ -343,7 +343,7 @@ bool MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 grid
     return SquaredGridUnitsFromGrid(gridX, gridY, obj->GetPublishedPositionX(), obj->GetPublishedPositionY()) < 0.25f;
 }
 
-uint32 MapThreading::NewUpdateTick()
+uint32 Acore::MapThreading::NewUpdateTick()
 {
     // Relaxed: the number only has to differ from every other update's, which fetch_add alone ensures
     uint32 tick = 0;
@@ -353,7 +353,7 @@ uint32 MapThreading::NewUpdateTick()
     return tick;
 }
 
-MapThreading::TaskUpdate MapThreading::ClaimUpdate(WorldObject* obj, uint32 tick)
+Acore::MapThreading::TaskUpdate Acore::MapThreading::ClaimUpdate(WorldObject* obj, uint32 tick)
 {
     if (obj->GetLastUpdateTick() == tick)
         return TaskUpdate::Skip;
@@ -365,13 +365,14 @@ MapThreading::TaskUpdate MapThreading::ClaimUpdate(WorldObject* obj, uint32 tick
     return TaskUpdate::Run;
 }
 
-void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
+void Acore::MapThreading::ReportViolation(char const* site, WorldObject const* obj)
 {
     ReportViolation(IsOnOtherMap(obj, CurrentContext.map) ? RULE_CROSS_MAP_WRITE : RULE_WRITE_NOT_OWNED, site, obj,
         "changed");
 }
 
-void MapThreading::ReportViolation(char const* rule, char const* site, WorldObject const* obj, std::string_view what)
+void Acore::MapThreading::ReportViolation(char const* rule, char const* site, WorldObject const* obj,
+    std::string_view what)
 {
     Context const& context = CurrentContext;
     uint32 const mapId = context.map ? context.map->GetId() : 0;
@@ -448,7 +449,7 @@ void MapThreading::ReportViolation(char const* rule, char const* site, WorldObje
     }
 }
 
-uint16 MapThreading::NewTaskToken()
+uint16 Acore::MapThreading::NewTaskToken()
 {
     // Relaxed: the token only has to differ from the other running tasks' tokens, which fetch_add alone ensures
     uint16 token = 0;
@@ -458,29 +459,29 @@ uint16 MapThreading::NewTaskToken()
     return token;
 }
 
-bool MapThreading::IsCrossMapWrite(WorldObject const* obj)
+bool Acore::MapThreading::IsCrossMapWrite(WorldObject const* obj)
 {
     return !PairLockedWrite && IsOnOtherMap(obj, CurrentContext.updatingMap);
 }
 
-bool MapThreading::ScopedPairLockedWrite::Enter()
+bool Acore::MapThreading::ScopedPairLockedWrite::Enter()
 {
     bool const previous = PairLockedWrite;
     PairLockedWrite = true;
     return previous;
 }
 
-void MapThreading::ScopedPairLockedWrite::Leave(bool previous)
+void Acore::MapThreading::ScopedPairLockedWrite::Leave(bool previous)
 {
     PairLockedWrite = previous;
 }
 
-bool MapThreading::InPairLockedWrite()
+bool Acore::MapThreading::InPairLockedWrite()
 {
     return PairLockedWrite;
 }
 
-void MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObject const* obj)
+void Acore::MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObject const* obj)
 {
     Context const& context = CurrentContext;
     uint32 const mapId = context.updatingMap ? context.updatingMap->GetId() : 0;
@@ -520,23 +521,24 @@ void MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObject const
         objectMap->GetId(), objectMap->GetInstanceId(), DocLink(rule), CaptureStackOffsets());
 }
 
-void MapThreading::SetViolationSink(ViolationSink sink)
+void Acore::MapThreading::SetViolationSink(ViolationSink sink)
 {
     std::lock_guard<std::mutex> guard(ViolationLock);
     CurrentViolationSink = std::move(sink);
 }
 
-MapThreading::ScopedMapUpdate::ScopedMapUpdate(Map* map) : _previous(CurrentContext.updatingMap)
+Acore::MapThreading::ScopedMapUpdate::ScopedMapUpdate(Map* map) : _previous(CurrentContext.updatingMap)
 {
     CurrentContext.updatingMap = map;
 }
 
-MapThreading::ScopedMapUpdate::~ScopedMapUpdate()
+Acore::MapThreading::ScopedMapUpdate::~ScopedMapUpdate()
 {
     CurrentContext.updatingMap = _previous;
 }
 
-MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint8 colour, int32 gridX, int32 gridY)
+Acore::MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint8 colour, int32 gridX,
+    int32 gridY)
     : _previous(CurrentContext)
 {
     ASSERT(map);
@@ -552,12 +554,12 @@ MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint
     context.task = NewTaskToken();
 }
 
-MapThreading::ScopedColourPass::~ScopedColourPass()
+Acore::MapThreading::ScopedColourPass::~ScopedColourPass()
 {
     CurrentContext = _previous;
 }
 
-std::string MapThreading::TakeViolationSummary(Map const* map)
+std::string Acore::MapThreading::TakeViolationSummary(Map const* map)
 {
     uint32 const mapId = map ? map->GetId() : 0;
     std::vector<std::pair<std::string, uint64>> counts;
@@ -592,14 +594,14 @@ std::string MapThreading::TakeViolationSummary(Map const* map)
     return summary;
 }
 
-void MapThreading::ParkedAdds::Park(WorldObject* obj, bool checkTransport)
+void Acore::MapThreading::ParkedAdds::Park(WorldObject* obj, bool checkTransport)
 {
     ASSERT(CurrentContext.task, "only a grid task of a colour pass parks an add");
     obj->SetParkedByTask(CurrentContext.task);
     _entries.push_back({ obj, checkTransport });
 }
 
-bool MapThreading::ParkedAdds::Forget(WorldObject* obj)
+bool Acore::MapThreading::ParkedAdds::Forget(WorldObject* obj)
 {
     auto itr = std::find_if(_entries.begin(), _entries.end(),
         [obj](Entry const& entry) { return entry.object == obj; });
@@ -611,13 +613,13 @@ bool MapThreading::ParkedAdds::Forget(WorldObject* obj)
     return true;
 }
 
-void MapThreading::ParkedAdds::Append(ParkedAdds const& other, std::size_t begin, std::size_t end)
+void Acore::MapThreading::ParkedAdds::Append(ParkedAdds const& other, std::size_t begin, std::size_t end)
 {
     _entries.insert(_entries.end(), other._entries.begin() + std::ptrdiff_t(begin),
         other._entries.begin() + std::ptrdiff_t(end));
 }
 
-void MapThreading::ParkedAdds::Drain(std::function<void(WorldObject* obj, bool checkTransport)> const& add)
+void Acore::MapThreading::ParkedAdds::Drain(std::function<void(WorldObject* obj, bool checkTransport)> const& add)
 {
     // Taken out first, so the list is empty while the adds run
     std::vector<Entry> entries;
@@ -630,7 +632,7 @@ void MapThreading::ParkedAdds::Drain(std::function<void(WorldObject* obj, bool c
     }
 }
 
-void MapThreading::RetireList::Append(RetireList& other)
+void Acore::MapThreading::RetireList::Append(RetireList& other)
 {
     if (_objects.empty())
     {
@@ -642,7 +644,7 @@ void MapThreading::RetireList::Append(RetireList& other)
     other._objects.clear();
 }
 
-void MapThreading::RetireList::UnlinkAll()
+void Acore::MapThreading::RetireList::UnlinkAll()
 {
     // By index: the entries are copied out, so the list itself is never read across an Unlink() call
     for (std::size_t i = 0; i < _objects.size(); ++i)
@@ -653,7 +655,7 @@ void MapThreading::RetireList::UnlinkAll()
     }
 }
 
-void MapThreading::RetireList::FreeAll()
+void Acore::MapThreading::RetireList::FreeAll()
 {
     bool const wasInFreeStep = InFreeStep;
     InFreeStep = true;
@@ -668,28 +670,28 @@ void MapThreading::RetireList::FreeAll()
     InFreeStep = wasInFreeStep;
 }
 
-void MapThreading::BeginMapUpdate()
+void Acore::MapThreading::BeginMapUpdate()
 {
     MapUpdatesRunning.fetch_add(1, std::memory_order_acq_rel);
 }
 
-void MapThreading::EndMapUpdate()
+void Acore::MapThreading::EndMapUpdate()
 {
     [[maybe_unused]] uint32 const previous = MapUpdatesRunning.fetch_sub(1, std::memory_order_acq_rel);
     ASSERT(previous > 0, "EndMapUpdate without a matching BeginMapUpdate");
 }
 
-bool MapThreading::IsMapUpdateRunning()
+bool Acore::MapThreading::IsMapUpdateRunning()
 {
     return MapUpdatesRunning.load(std::memory_order_acquire) != 0;
 }
 
-bool MapThreading::InDrainFreeStep()
+bool Acore::MapThreading::InDrainFreeStep()
 {
     return InFreeStep;
 }
 
-void MapThreading::ReleaseRetired(RetireList& list)
+void Acore::MapThreading::ReleaseRetired(RetireList& list)
 {
     if (list.IsEmpty())
         return;
@@ -703,7 +705,7 @@ void MapThreading::ReleaseRetired(RetireList& list)
     sMapMgr->RetireToWorldDrain(list);
 }
 
-void MapThreading::Detail::Retire(RetiredObject const& retired, Map* ownMap, bool toWorldDrain)
+void Acore::MapThreading::Detail::Retire(RetiredObject const& retired, Map* ownMap, bool toWorldDrain)
 {
     ASSERT(!InFreeStep, "DeferDelete called by a destructor that a drain's free step runs. A destructor frees only "
         "its own memory and private sub-objects; free other objects in the type's Unlink(), which runs first. "
@@ -732,7 +734,7 @@ void MapThreading::Detail::Retire(RetiredObject const& retired, Map* ownMap, boo
     sMapMgr->RetireToWorldDrain(retired);
 }
 
-char const* MapThreading::GetRetiredKindName(RetiredKind kind)
+char const* Acore::MapThreading::GetRetiredKindName(RetiredKind kind)
 {
     switch (kind)
     {
@@ -753,7 +755,7 @@ char const* MapThreading::GetRetiredKindName(RetiredKind kind)
     }
 }
 
-char const* MapThreading::GetQueuedKindName(QueuedKind kind)
+char const* Acore::MapThreading::GetQueuedKindName(QueuedKind kind)
 {
     switch (kind)
     {
@@ -770,7 +772,7 @@ char const* MapThreading::GetQueuedKindName(QueuedKind kind)
     }
 }
 
-void MapThreading::ClassifierCounts::Add(ClassifierCounts const& other)
+void Acore::MapThreading::ClassifierCounts::Add(ClassifierCounts const& other)
 {
     for (std::size_t i = 0; i < queued.size(); ++i)
         queued[i] += other.queued[i];
@@ -780,7 +782,7 @@ void MapThreading::ClassifierCounts::Add(ClassifierCounts const& other)
         freed[i] += other.freed[i];
 }
 
-MapThreading::ViolationCounts MapThreading::TakeViolationCounts(Map const* map)
+Acore::MapThreading::ViolationCounts Acore::MapThreading::TakeViolationCounts(Map const* map)
 {
     uint32 const mapId = map ? map->GetId() : 0;
     std::vector<std::pair<std::string, uint64>> sites;
@@ -853,7 +855,7 @@ namespace
     TickEndTotals TickEndStats;
 }
 
-void MapThreading::RegisterQueueDepthProvider(std::string name, std::function<std::size_t()> depth)
+void Acore::MapThreading::RegisterQueueDepthProvider(std::string name, std::function<std::size_t()> depth)
 {
     if (!depth)
         return;
@@ -862,7 +864,7 @@ void MapThreading::RegisterQueueDepthProvider(std::string name, std::function<st
     QueueDepthProviders.push_back({ std::move(name), std::move(depth) });
 }
 
-void MapThreading::RecordTickEnd(std::size_t tickEndOps, double tickEndMs, double drainMs, uint32 diff)
+void Acore::MapThreading::RecordTickEnd(std::size_t tickEndOps, double tickEndMs, double drainMs, uint32 diff)
 {
     TickEndTotals& totals = TickEndStats;
     ++totals.ticks;

@@ -94,7 +94,7 @@ public:
 
 private:
     // Guards the maps' CreatureGroupHolder and group creation/deletion: members of one group can be added and
-    // removed by different grid tasks of a parallel map phase
+    // removed by different grid tasks during a colour pass
     Acore::SpinLock _holderLock;
 };
 

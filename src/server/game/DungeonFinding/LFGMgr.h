@@ -447,7 +447,7 @@ namespace lfg
         // World.cpp
         /// Finish the dungeon for the given group. All check are performed using internal lfg data.
         /// LFG state is world-thread-only: during a tick of maps updated in colour passes
-        /// (MapThreading::IsMapUpdateRunning) the group finishes on the world thread at the end of the tick.
+        /// (Acore::MapThreading::IsMapUpdateRunning) the group finishes on the world thread at the end of the tick.
         void FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map const* currMap);
         /// Loads rewards for random dungeons
         void LoadRewards();

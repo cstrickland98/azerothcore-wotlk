@@ -3,7 +3,7 @@
 #   python apps/codestyle/mt-check.py --quick --all --update-baseline
 MT002	src/server/game/Entities/Player/Player.cpp	u->RemovePlayerFromVision(this);
 MT002	src/server/game/Entities/Unit/Unit.cpp	Map* playerMap = p->FindMap();
-MT002	src/server/game/Entities/Unit/Unit.cpp	if (!playerMap || playerMap->CanWriteNow(p))
+MT002	src/server/game/Entities/Unit/Unit.cpp	if (!playerMap || Acore::MapThreading::CanChange(p))
 MT002	src/server/game/Entities/Unit/Unit.cpp	if (Player* player = target->ToPlayer())
 MT002	src/server/game/Entities/Unit/Unit.cpp	playerMap->RunOnOwner(p, [unitKey = this](WorldObject* target)
 MT002	src/server/game/Entities/Vehicle/Vehicle.cpp	LOG_FATAL("vehicles", "Vehicle(), unit: {}, entry: {}, typeid: {}, this_entry: {}, this_typeid: {}!", unit->GetName(), unit->GetEntry(), unit->GetTypeId(), _me ? _me->GetEntry() : 0, _me ? _me->GetTypeId() : 0);
@@ -313,7 +313,7 @@ MT010	src/server/game/Maps/Map.h	std::unordered_map<ObjectGuid::LowType /*dbGUID
 MT010	src/server/game/Maps/Map.h	std::unordered_map<uint32, uint32> _zonePlayerCountMap;
 MT010	src/server/game/Maps/Map.h	std::unordered_map<uint32/*gridId*/, std::unordered_set<Corpse*>> _corpsesByGrid;
 MT010	src/server/game/Maps/Map.h	std::unordered_set<Corpse*> _corpseBones;
-MT010	src/server/game/Maps/Map.h	std::unordered_set<Object*> _updateObjects; // guarded by _updateObjectsLock outside phases
+MT010	src/server/game/Maps/Map.h	std::unordered_set<Object*> _updateObjects; // guarded by _updateObjectsLock outside colour passes
 MT010	src/server/game/Maps/Map.h	std::unordered_set<ObjectGuid::LowType> _forcedCreatureRespawns;
 MT010	src/server/game/Maps/Map.h	std::unordered_set<Unit*> i_objectsForDelayedVisibility;
 MT010	src/server/game/Maps/Map.h	std::unordered_set<WorldObject*> i_objectsToRemove;
@@ -397,17 +397,17 @@ MT010	src/server/game/Warden/WardenCheckMgr.h	std::vector<WardenCheck> CheckStor
 MT010	src/server/game/Warden/WardenCheckMgr.h	std::vector<uint16> CheckIdPool[MAX_WARDEN_CHECK_TYPES];
 MT010	src/server/game/World/WorldState.h	WorldStatesMap _worldstates;
 MT030	src/server/game/Entities/Creature/TemporarySummon.cpp	GetMap()->RunOnOwner(owner, [this](WorldObject* target)
-MT030	src/server/game/Entities/Player/Player.cpp	map->DeferToPhaseEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
+MT030	src/server/game/Entities/Player/Player.cpp	map->AtPassEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
 MT030	src/server/game/Entities/Unit/Unit.cpp	charmMap->RunOnOwner(charmer, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](WorldObject* target)
 MT030	src/server/game/Entities/Unit/Unit.cpp	map->RunOnOwner(ownerGuid, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
 MT030	src/server/game/Entities/Unit/Unit.cpp	playerMap->RunOnOwner(p, [unitKey = this](WorldObject* target)
 MT030	src/server/game/Handlers/CharacterHandler.cpp	.WithChainingPreparedCallback([this, createInfo](QueryCallback& queryCallback, PreparedQueryResult result)
 MT030	src/server/game/Handlers/CharacterHandler.cpp	.WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
 MT030	src/server/game/Handlers/CharacterHandler.cpp	.WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
-MT030	src/server/game/Maps/Map.cpp	DeferToPhaseEnd([this, unit]() { i_objectsForDelayedVisibility.erase(unit); });
-MT030	src/server/game/Spells/Auras/SpellAuras.cpp	map->DeferToPhaseEnd([this]() { --m_pendingRemoteUnapplies; });
+MT030	src/server/game/Maps/Map.cpp	AtPassEnd([this, unit]() { i_objectsForDelayedVisibility.erase(unit); });
+MT030	src/server/game/Spells/Auras/SpellAuras.cpp	map->AtPassEnd([this]() { --m_pendingRemoteUnapplies; });
 MT030	src/server/game/Spells/Auras/SpellAuras.cpp	map->RunOnOwner(target, [this, aurApp, removeMode](WorldObject* obj)
-MT030	src/server/game/Spells/Spell.cpp	m_caster->GetMap()->DeferToPhaseEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
+MT030	src/server/game/Spells/Spell.cpp	m_caster->GetMap()->AtPassEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
 MT031	src/server/game/Combat/CombatManager.cpp	Unit* owner = ObjectAccessor::GetUnit(*target, ownerGuid);
 MT031	src/server/game/Combat/CombatManager.cpp	Unit* whoUnit = ObjectAccessor::GetUnit(*target, whoGuid);
 MT031	src/server/game/Combat/ThreatManager.cpp	Unit* assistantUnit = ObjectAccessor::GetUnit(*target, assistantGuid);

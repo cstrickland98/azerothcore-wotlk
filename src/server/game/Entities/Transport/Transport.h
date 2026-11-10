@@ -44,9 +44,10 @@ public:
     void SetPathProgress(uint32 val) { m_goValue.Transport.PathProgress = val; }
 
 protected:
-    // Boarding and leaving change the transport, which runs only in the serial steps (MapThreading::LANE_TRANSPORT):
-    // from a colour pass they run on the transport's owner at the end of the pass, with the passenger found again by
-    // GUID (also one that left the world meanwhile, so it still leaves). Returns whether the change was queued.
+    // Boarding and leaving change the transport, which runs only in the serial steps
+    // (Acore::MapThreading::LANE_TRANSPORT): from a colour pass they run on the transport's owner at the end of the
+    // pass, with the passenger found again by GUID (also one that left the world meanwhile, so it still leaves).
+    // Returns whether the change was queued.
     bool QueuePassengerChange(WorldObject* passenger, bool withAll, bool add);
 
     PassengerSet _passengers;

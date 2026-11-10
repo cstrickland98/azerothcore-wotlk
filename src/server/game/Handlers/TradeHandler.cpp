@@ -538,7 +538,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                     stmt->SetData(0, myItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
 
-                    MapThreading::DeferDelete(myItems[i]);
+                    Acore::MapThreading::DeferDelete(myItems[i]);
 
                     myItems[i] = newItem;
                 }
@@ -571,7 +571,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                     stmt->SetData(0, hisItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
 
-                    MapThreading::DeferDelete(hisItems[i]);
+                    Acore::MapThreading::DeferDelete(hisItems[i]);
 
                     hisItems[i] = newItem;
                 }

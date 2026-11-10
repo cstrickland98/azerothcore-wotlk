@@ -129,7 +129,7 @@ Group::~Group()
 {
     sScriptMgr->OnDestructGroup(this);
 
-    // A group freed through MapThreading::DeferDelete was unlinked at the call, and this does nothing
+    // A group freed through Acore::MapThreading::DeferDelete was unlinked at the call, and this does nothing
     UnlinkBattlegroundRaid();
 
     Rolls::iterator itr;
@@ -968,7 +968,7 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
 
     sGroupMgr->RemoveGroup(this);
     guard.unlock();
-    MapThreading::DeferDelete(this);
+    Acore::MapThreading::DeferDelete(this);
 }
 
 void Group::Disband(bool hideDestroy /* = false */)

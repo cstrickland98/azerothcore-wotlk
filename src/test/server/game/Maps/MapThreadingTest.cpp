@@ -104,7 +104,7 @@ protected:
     // Whether the running task may write a point at the given grid units
     static bool PositionWritable(float gridUnitsX, float gridUnitsY)
     {
-        return MapThreading::IsPositionWritable(WorldCoord(gridUnitsX), WorldCoord(gridUnitsY));
+        return Acore::MapThreading::IsPositionWritable(WorldCoord(gridUnitsX), WorldCoord(gridUnitsY));
     }
 
     std::unique_ptr<IWorld> _previousWorld;
@@ -125,56 +125,57 @@ TEST_F(MapThreadingTest, WorldCoord_MatchesComputeGridCoord)
 
 TEST_F(MapThreadingTest, OutsideColourPass_EverythingWritable)
 {
-    ASSERT_FALSE(MapThreading::InParallelPhase());
+    ASSERT_FALSE(Acore::MapThreading::InColourPassTask());
 
     EXPECT_TRUE(PositionWritable(TASK_X + 0.5f, TASK_Y + 0.5f));
     EXPECT_TRUE(PositionWritable(TASK_X + 10.5f, TASK_Y - 10.5f));
-    EXPECT_TRUE(MapThreading::IsPositionWritable(0.0f, 0.0f));
+    EXPECT_TRUE(Acore::MapThreading::IsPositionWritable(0.0f, 0.0f));
 
     TestCreature* farCreature = MakeCreature(_map, TASK_X + 5.5f, TASK_Y + 0.5f);
-    EXPECT_TRUE(MapThreading::IsWritable(farCreature));
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(farCreature));
 }
 
 TEST_F(MapThreadingTest, ScopedColourPass_SetsAndRestoresContext)
 {
     {
-        MapThreading::ScopedColourPass outer(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-        EXPECT_TRUE(MapThreading::InParallelPhase());
-        EXPECT_EQ(MapThreading::Current().map, _map);
-        EXPECT_EQ(MapThreading::Current().gridX, TASK_X);
-        EXPECT_EQ(MapThreading::Current().gridY, TASK_Y);
+        Acore::MapThreading::ScopedColourPass outer(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        EXPECT_TRUE(Acore::MapThreading::InColourPassTask());
+        EXPECT_EQ(Acore::MapThreading::Current().map, _map);
+        EXPECT_EQ(Acore::MapThreading::Current().gridX, TASK_X);
+        EXPECT_EQ(Acore::MapThreading::Current().gridY, TASK_Y);
 
         {
-            MapThreading::ScopedColourPass inner(_otherMap, ColourOf(10, 11), 10, 11);
-            EXPECT_EQ(MapThreading::Current().map, _otherMap);
-            EXPECT_EQ(MapThreading::Current().gridX, 10);
-            EXPECT_EQ(MapThreading::Current().gridY, 11);
+            Acore::MapThreading::ScopedColourPass inner(_otherMap, ColourOf(10, 11), 10, 11);
+            EXPECT_EQ(Acore::MapThreading::Current().map, _otherMap);
+            EXPECT_EQ(Acore::MapThreading::Current().gridX, 10);
+            EXPECT_EQ(Acore::MapThreading::Current().gridY, 11);
         }
 
-        EXPECT_EQ(MapThreading::Current().map, _map);
-        EXPECT_EQ(MapThreading::Current().gridX, TASK_X);
-        EXPECT_EQ(MapThreading::Current().gridY, TASK_Y);
+        EXPECT_EQ(Acore::MapThreading::Current().map, _map);
+        EXPECT_EQ(Acore::MapThreading::Current().gridX, TASK_X);
+        EXPECT_EQ(Acore::MapThreading::Current().gridY, TASK_Y);
     }
 
-    EXPECT_FALSE(MapThreading::InParallelPhase());
-    EXPECT_EQ(MapThreading::Current().gridX, -1);
-    EXPECT_EQ(MapThreading::Current().gridY, -1);
+    EXPECT_FALSE(Acore::MapThreading::InColourPassTask());
+    EXPECT_EQ(Acore::MapThreading::Current().gridX, -1);
+    EXPECT_EQ(Acore::MapThreading::Current().gridY, -1);
 }
 
-// The seam sets the thread's context only: the map itself is not in a parallel phase, so its own checks pass
-TEST_F(MapThreadingTest, ScopedColourPass_LeavesMapPhaseUnset)
+// The seam sets the thread's context only: the map itself is not in a colour pass, so its own checks pass
+TEST_F(MapThreadingTest, ScopedColourPass_LeavesMapPassUnset)
 {
     TestCreature* farCreature = MakeCreature(_map, TASK_X + 5.5f, TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_FALSE(_map->IsParallelPhase());
-    EXPECT_TRUE(_map->CanWriteNow(farCreature));
-    EXPECT_FALSE(MapThreading::IsWritable(farCreature));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(_map->InColourPass());
+    // The thread-level tests apply all the same
+    EXPECT_FALSE(Acore::MapThreading::CanChange(farCreature));
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(farCreature));
 }
 
 TEST_F(MapThreadingTest, IsPositionWritable_InsideTaskGrid)
 {
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
 
     EXPECT_TRUE(PositionWritable(TASK_X + 0.5f, TASK_Y + 0.5f));
     EXPECT_TRUE(PositionWritable(TASK_X + 0.01f, TASK_Y + 0.01f));
@@ -186,7 +187,7 @@ TEST_F(MapThreadingTest, IsPositionWritable_InsideTaskGrid)
 // The owned area reaches strictly under half a grid past each side of the task's grid
 TEST_F(MapThreadingTest, IsPositionWritable_HalfGridReachOnEachSide)
 {
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
 
     float const under = Yards(HALF_GRID_YARDS - 0.5f);
     float const over = Yards(HALF_GRID_YARDS + 0.5f);
@@ -213,7 +214,7 @@ TEST_F(MapThreadingTest, IsPositionWritable_HalfGridReachOnEachSide)
 // Past a corner the reach is a distance, not a square: 0.4 grid out on both axes is 0.57 grid away
 TEST_F(MapThreadingTest, IsPositionWritable_CornerReachIsRound)
 {
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
 
     EXPECT_TRUE(PositionWritable(TASK_X - 0.3f, TASK_Y - 0.3f));
     EXPECT_FALSE(PositionWritable(TASK_X - 0.4f, TASK_Y - 0.4f));
@@ -242,8 +243,8 @@ TEST_F(MapThreadingTest, Property_AtMostOneTaskOfAColourOwnsAPosition)
             for (int32 taskY = gridY - 2; taskY <= gridY + 2; ++taskY)
             {
                 uint8 const colour = ColourOf(taskX, taskY);
-                MapThreading::ScopedColourPass pass(_map, colour, taskX, taskY);
-                if (!MapThreading::IsPositionWritable(x, y))
+                Acore::MapThreading::ScopedColourPass pass(_map, colour, taskX, taskY);
+                if (!Acore::MapThreading::IsPositionWritable(x, y))
                     continue;
 
                 ++owners[colour];
@@ -268,16 +269,16 @@ TEST_F(MapThreadingTest, IsWritable_ObjectInTaskGrid)
 {
     TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_TRUE(MapThreading::IsWritable(creature));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(creature));
 }
 
 TEST_F(MapThreadingTest, IsWritable_ObjectInFarGrid)
 {
     TestCreature* creature = MakeCreature(_map, TASK_X + 4.5f, TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_FALSE(MapThreading::IsWritable(creature));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(creature));
 }
 
 // A neighbour grid is shared with the next task of the running colour: each owns the half facing it
@@ -286,9 +287,9 @@ TEST_F(MapThreadingTest, IsWritable_NeighbourGridHalfOwned)
     TestCreature* inside = MakeCreature(_map, TASK_X + 1 + Yards(HALF_GRID_YARDS - 0.5f), TASK_Y + 0.5f);
     TestCreature* beyond = MakeCreature(_map, TASK_X + 1 + Yards(HALF_GRID_YARDS + 0.5f), TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_TRUE(MapThreading::IsWritable(inside));
-    EXPECT_FALSE(MapThreading::IsWritable(beyond));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(inside));
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(beyond));
 }
 
 // Another map updates on its own thread: none of its objects is writable from this map's colour pass, wherever
@@ -298,9 +299,9 @@ TEST_F(MapThreadingTest, IsWritable_ObjectOnAnotherMap)
     TestCreature* far = MakeCreature(_otherMap, TASK_X + 4.5f, TASK_Y + 0.5f);
     TestCreature* sameGrid = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_FALSE(MapThreading::IsWritable(far));
-    EXPECT_FALSE(MapThreading::IsWritable(sameGrid));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(far));
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(sameGrid));
 }
 
 // The other map's own task may write them as usual
@@ -308,27 +309,27 @@ TEST_F(MapThreadingTest, IsWritable_ObjectOnAnotherMap_WritableByThatMapsTask)
 {
     TestCreature* creature = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_otherMap, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_TRUE(MapThreading::IsWritable(creature));
+    Acore::MapThreading::ScopedColourPass pass(_otherMap, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(creature));
 }
 
 // Each task gets its own token, never 0, also a later task of the same grid
 TEST_F(MapThreadingTest, ScopedColourPass_GivesEachTaskItsOwnToken)
 {
-    EXPECT_EQ(MapThreading::Current().task, 0);
+    EXPECT_EQ(Acore::MapThreading::Current().task, 0);
 
     uint16 first = 0;
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-        first = MapThreading::Current().task;
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        first = Acore::MapThreading::Current().task;
         EXPECT_NE(first, 0);
     }
 
-    EXPECT_EQ(MapThreading::Current().task, 0);
+    EXPECT_EQ(Acore::MapThreading::Current().task, 0);
 
-    MapThreading::ScopedColourPass again(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_NE(MapThreading::Current().task, 0);
-    EXPECT_NE(MapThreading::Current().task, first);
+    Acore::MapThreading::ScopedColourPass again(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_NE(Acore::MapThreading::Current().task, 0);
+    EXPECT_NE(Acore::MapThreading::Current().task, first);
 }
 
 // A grid whose task owns the world origin, where a new creature stands until it is moved: such a task may make
@@ -343,23 +344,23 @@ TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld_CreatedOutsidePass)
     creature->SetInWorld(false);
     EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), 0);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_FALSE(MapThreading::IsWritable(creature));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(creature));
 }
 
 // The creating task owns an object out of the world wherever it stands: its position says nothing yet
 TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld_OwnedByCreatingTask)
 {
-    MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
     TestCreature* creature = MakeCreature(_map, ORIGIN_X + 4.5f, ORIGIN_Y + 0.5f);
     creature->SetInWorld(false);
 
-    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), MapThreading::Current().task);
-    EXPECT_TRUE(MapThreading::IsWritable(creature));
+    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), Acore::MapThreading::Current().task);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(creature));
 
     // Back in the world, the position decides again
     creature->SetInWorld(true);
-    EXPECT_FALSE(MapThreading::IsWritable(creature));
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(creature));
     creature->SetInWorld(false);
 }
 
@@ -368,18 +369,18 @@ TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld_NotOwnedByOtherTask)
 {
     TestCreature* creature = nullptr;
     {
-        MapThreading::ScopedColourPass creator(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        Acore::MapThreading::ScopedColourPass creator(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
         creature = MakeCreature(_map, ORIGIN_X + 0.5f, ORIGIN_Y + 0.5f);
         creature->SetInWorld(false);
     }
 
     {
-        MapThreading::ScopedColourPass neighbour(_map, ColourOf(ORIGIN_X + 1, ORIGIN_Y), ORIGIN_X + 1, ORIGIN_Y);
-        EXPECT_FALSE(MapThreading::IsWritable(creature));
+        Acore::MapThreading::ScopedColourPass neighbour(_map, ColourOf(ORIGIN_X + 1, ORIGIN_Y), ORIGIN_X + 1, ORIGIN_Y);
+        EXPECT_FALSE(Acore::MapThreading::IsWritable(creature));
     }
 
-    MapThreading::ScopedColourPass sameGrid(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
-    EXPECT_FALSE(MapThreading::IsWritable(creature));
+    Acore::MapThreading::ScopedColourPass sameGrid(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(creature));
 }
 
 // The task that takes an object out of the world owns it from then on
@@ -387,13 +388,13 @@ TEST_F(MapThreadingTest, IsWritable_ObjectRemovedFromWorld_OwnedByRemovingTask)
 {
     TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
     // TestCreature skips the world bookkeeping; the base class records the owner
     creature->WorldObject::RemoveFromWorld();
 
     ASSERT_FALSE(creature->IsInWorld());
-    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), MapThreading::Current().task);
-    EXPECT_TRUE(MapThreading::IsWritable(creature));
+    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), Acore::MapThreading::Current().task);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(creature));
 }
 
 // Taken out of the world in a serial step, it belongs to no task of the next pass
@@ -405,8 +406,8 @@ TEST_F(MapThreadingTest, IsWritable_ObjectRemovedInSerialStep_NoTaskOwnsIt)
     ASSERT_FALSE(creature->IsInWorld());
     EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), 0);
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_FALSE(MapThreading::IsWritable(creature));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(creature));
 }
 
 // A write made under both locks of a visibility link passes the check, wherever the object is; with the locks
@@ -417,35 +418,35 @@ TEST_F(MapThreadingTest, ScopedPairLockedWrite_HeldLocksPassTheCheck)
     TestCreature* otherMap = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
         {
-            MapThreading::ScopedPairLockedWrite skipped(false);
-            EXPECT_FALSE(MapThreading::InPairLockedWrite());
-            EXPECT_FALSE(MapThreading::IsWritable(far));
+            Acore::MapThreading::ScopedPairLockedWrite skipped(false);
+            EXPECT_FALSE(Acore::MapThreading::InPairLockedWrite());
+            EXPECT_FALSE(Acore::MapThreading::IsWritable(far));
         }
 
         {
-            MapThreading::ScopedPairLockedWrite held(true);
-            EXPECT_TRUE(MapThreading::InPairLockedWrite());
-            EXPECT_TRUE(MapThreading::IsWritable(far));
-            EXPECT_TRUE(MapThreading::IsWritable(otherMap));
+            Acore::MapThreading::ScopedPairLockedWrite held(true);
+            EXPECT_TRUE(Acore::MapThreading::InPairLockedWrite());
+            EXPECT_TRUE(Acore::MapThreading::IsWritable(far));
+            EXPECT_TRUE(Acore::MapThreading::IsWritable(otherMap));
 
             // A nested section whose locks were skipped keeps the outer one's answer
-            MapThreading::ScopedPairLockedWrite nested(false);
-            EXPECT_TRUE(MapThreading::IsWritable(far));
+            Acore::MapThreading::ScopedPairLockedWrite nested(false);
+            EXPECT_TRUE(Acore::MapThreading::IsWritable(far));
         }
 
-        EXPECT_FALSE(MapThreading::InPairLockedWrite());
-        EXPECT_FALSE(MapThreading::IsWritable(far));
+        EXPECT_FALSE(Acore::MapThreading::InPairLockedWrite());
+        EXPECT_FALSE(Acore::MapThreading::IsWritable(far));
     }
 
-    MapThreading::ScopedMapUpdate updating(_map);
+    Acore::MapThreading::ScopedMapUpdate updating(_map);
     {
-        MapThreading::ScopedPairLockedWrite held(true);
-        EXPECT_FALSE(MapThreading::IsCrossMapWrite(otherMap));
+        Acore::MapThreading::ScopedPairLockedWrite held(true);
+        EXPECT_FALSE(Acore::MapThreading::IsCrossMapWrite(otherMap));
     }
 
-    EXPECT_TRUE(MapThreading::IsCrossMapWrite(otherMap));
+    EXPECT_TRUE(Acore::MapThreading::IsCrossMapWrite(otherMap));
 }
 
 // Serial steps: a change to another map's object is flagged for the once-per-site log, one on the updating map is not
@@ -454,25 +455,25 @@ TEST_F(MapThreadingTest, IsCrossMapWrite_OnlyInsideAMapUpdate)
     TestCreature* own = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
     TestCreature* other = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
-    EXPECT_FALSE(MapThreading::IsCrossMapWrite(other));
-    EXPECT_FALSE(MapThreading::IsCrossMapWrite(nullptr));
+    EXPECT_FALSE(Acore::MapThreading::IsCrossMapWrite(other));
+    EXPECT_FALSE(Acore::MapThreading::IsCrossMapWrite(nullptr));
 
     {
-        MapThreading::ScopedMapUpdate updating(_map);
-        EXPECT_EQ(MapThreading::Current().updatingMap, _map);
-        EXPECT_TRUE(MapThreading::IsCrossMapWrite(other));
-        EXPECT_FALSE(MapThreading::IsCrossMapWrite(own));
-        EXPECT_FALSE(MapThreading::IsCrossMapWrite(nullptr));
+        Acore::MapThreading::ScopedMapUpdate updating(_map);
+        EXPECT_EQ(Acore::MapThreading::Current().updatingMap, _map);
+        EXPECT_TRUE(Acore::MapThreading::IsCrossMapWrite(other));
+        EXPECT_FALSE(Acore::MapThreading::IsCrossMapWrite(own));
+        EXPECT_FALSE(Acore::MapThreading::IsCrossMapWrite(nullptr));
     }
 
-    EXPECT_EQ(MapThreading::Current().updatingMap, nullptr);
-    EXPECT_FALSE(MapThreading::IsCrossMapWrite(other));
+    EXPECT_EQ(Acore::MapThreading::Current().updatingMap, nullptr);
+    EXPECT_FALSE(Acore::MapThreading::IsCrossMapWrite(other));
 }
 
 TEST_F(MapThreadingTest, IsWritable_NullObject)
 {
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_TRUE(MapThreading::IsWritable(nullptr));
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(nullptr));
 }
 
 } // namespace
@@ -492,10 +493,11 @@ TEST_F(MapThreadingTest, IsInOwnedArea_MatchesIsWritableOfThatTask)
     {
         for (int32 taskY = TASK_Y - 1; taskY <= TASK_Y + 1; ++taskY)
         {
-            MapThreading::ScopedColourPass pass(_map, ColourOf(taskX, taskY), taskX, taskY);
+            Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(taskX, taskY), taskX, taskY);
             for (TestCreature* creature : creatures)
             {
-                EXPECT_EQ(MapThreading::IsInOwnedArea(creature, taskX, taskY), MapThreading::IsWritable(creature))
+                EXPECT_EQ(Acore::MapThreading::IsInOwnedArea(creature, taskX, taskY),
+                    Acore::MapThreading::IsWritable(creature))
                     << "task [" << taskX << "," << taskY << "] creature at (" << creature->GetPositionX() << ", "
                     << creature->GetPositionY() << ")";
             }
@@ -506,8 +508,8 @@ TEST_F(MapThreadingTest, IsInOwnedArea_MatchesIsWritableOfThatTask)
 // Update numbers are never 0 (the stamp of an object never updated) and never repeat
 TEST_F(MapThreadingTest, NewUpdateTick_NeverZeroNeverRepeated)
 {
-    uint32 const first = MapThreading::NewUpdateTick();
-    uint32 const second = MapThreading::NewUpdateTick();
+    uint32 const first = Acore::MapThreading::NewUpdateTick();
+    uint32 const second = Acore::MapThreading::NewUpdateTick();
     EXPECT_NE(first, 0u);
     EXPECT_NE(second, 0u);
     EXPECT_NE(first, second);
@@ -517,30 +519,31 @@ TEST_F(MapThreadingTest, NewUpdateTick_NeverZeroNeverRepeated)
 TEST_F(MapThreadingTest, ClaimUpdate_RunsOncePerTick)
 {
     TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
-    uint32 const tick = MapThreading::NewUpdateTick();
+    uint32 const tick = Acore::MapThreading::NewUpdateTick();
 
-    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Run);
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Run);
     EXPECT_EQ(creature->GetLastUpdateTick(), tick);
-    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Skip);
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Skip);
 
-    EXPECT_EQ(MapThreading::ClaimUpdate(creature, MapThreading::NewUpdateTick()), MapThreading::TaskUpdate::Run);
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, Acore::MapThreading::NewUpdateTick()),
+        Acore::MapThreading::TaskUpdate::Run);
 }
 
 // An object that left the task's owned area goes to the serial epilogue unstamped; the epilogue runs it
 TEST_F(MapThreadingTest, ClaimUpdate_OutsideOwnedArea_GoesToEpilogue)
 {
     TestCreature* creature = MakeCreature(_map, TASK_X + 2.5f, TASK_Y + 0.5f);
-    uint32 const tick = MapThreading::NewUpdateTick();
+    uint32 const tick = Acore::MapThreading::NewUpdateTick();
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-        EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Epilogue);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Epilogue);
         EXPECT_NE(creature->GetLastUpdateTick(), tick);
     }
 
-    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Run);
-    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Skip);
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Run);
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Skip);
 }
 
 // Every object updates exactly once per tick, as with one thread, however objects move between the passes: knocked
@@ -585,7 +588,7 @@ TEST_F(MapThreadingTest, Property_EveryObjectUpdatesOnce)
 
     std::unordered_map<WorldObject*, uint32> updates;
     std::vector<WorldObject*> epilogue;
-    uint32 const tick = MapThreading::NewUpdateTick();
+    uint32 const tick = Acore::MapThreading::NewUpdateTick();
 
     for (uint8 colour = 0; colour < 4; ++colour)
     {
@@ -594,15 +597,15 @@ TEST_F(MapThreadingTest, Property_EveryObjectUpdatesOnce)
             if (ColourOf(task.gridX, task.gridY) != colour)
                 continue;
 
-            MapThreading::ScopedColourPass pass(_map, colour, task.gridX, task.gridY);
+            Acore::MapThreading::ScopedColourPass pass(_map, colour, task.gridX, task.gridY);
             for (TestCreature* creature : task.objects)
             {
-                switch (MapThreading::ClaimUpdate(creature, tick))
+                switch (Acore::MapThreading::ClaimUpdate(creature, tick))
                 {
-                    case MapThreading::TaskUpdate::Run:
+                    case Acore::MapThreading::TaskUpdate::Run:
                         ++updates[creature];
                         break;
-                    case MapThreading::TaskUpdate::Epilogue:
+                    case Acore::MapThreading::TaskUpdate::Epilogue:
                         epilogue.push_back(creature);
                         break;
                     default:
@@ -625,7 +628,7 @@ TEST_F(MapThreadingTest, Property_EveryObjectUpdatesOnce)
 
     // The serial epilogue, outside every colour pass
     for (WorldObject* obj : epilogue)
-        if (MapThreading::ClaimUpdate(obj, tick) == MapThreading::TaskUpdate::Run)
+        if (Acore::MapThreading::ClaimUpdate(obj, tick) == Acore::MapThreading::TaskUpdate::Run)
             ++updates[obj];
 
     for (TestCreature* creature : creatures)
@@ -644,14 +647,14 @@ TEST_F(MapThreadingTest, MultiGuardianSummon_ProducesEveryGuardian)
     float const casterX = ORIGIN_X + 1 + Yards(HALF_GRID_YARDS - RING_YARDS / 2.0f);
     float const casterY = ORIGIN_Y + 0.5f;
 
-    MapThreading::ParkedAdds parked;
+    Acore::MapThreading::ParkedAdds parked;
     std::vector<TestCreature*> guardians;
     std::vector<TestCreature*> parkedGuardians;
     uint16 task = 0;
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
-        task = MapThreading::Current().task;
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        task = Acore::MapThreading::Current().task;
 
         for (uint32 i = 0; i < GUARDIANS; ++i)
         {
@@ -661,7 +664,7 @@ TEST_F(MapThreadingTest, MultiGuardianSummon_ProducesEveryGuardian)
             guardian->SetInWorld(false);
 
             // Map::AddToMap: outside the owned area the guardian is parked, then enters the world either way
-            if (!MapThreading::IsPositionWritable(guardian->GetPositionX(), guardian->GetPositionY()))
+            if (!Acore::MapThreading::IsPositionWritable(guardian->GetPositionX(), guardian->GetPositionY()))
             {
                 parked.Park(guardian, false);
                 parkedGuardians.push_back(guardian);
@@ -671,7 +674,7 @@ TEST_F(MapThreadingTest, MultiGuardianSummon_ProducesEveryGuardian)
             guardians.push_back(guardian);
 
             // The caller's setup: the parking task owns every guardian it produced
-            EXPECT_TRUE(MapThreading::IsWritable(guardian));
+            EXPECT_TRUE(Acore::MapThreading::IsWritable(guardian));
         }
     }
 
@@ -684,8 +687,8 @@ TEST_F(MapThreadingTest, MultiGuardianSummon_ProducesEveryGuardian)
         EXPECT_EQ(guardian->GetParkedByTask(), task);
 
         // No other task reaches a parked guardian, also not the one owning the grid it stands in
-        MapThreading::ScopedColourPass other(_map, ColourOf(ORIGIN_X + 1, ORIGIN_Y), ORIGIN_X + 1, ORIGIN_Y);
-        EXPECT_FALSE(MapThreading::IsWritable(guardian));
+        Acore::MapThreading::ScopedColourPass other(_map, ColourOf(ORIGIN_X + 1, ORIGIN_Y), ORIGIN_X + 1, ORIGIN_Y);
+        EXPECT_FALSE(Acore::MapThreading::IsWritable(guardian));
     }
 
     // End of the pass, outside every task: each parked guardian is added once
@@ -701,21 +704,21 @@ TEST_F(MapThreadingTest, MultiGuardianSummon_ProducesEveryGuardian)
 
         // In the world, the position decides again: the task of the grid it stands in owns it
         GridCoord const grid = Acore::ComputeGridCoord(guardian->GetPositionX(), guardian->GetPositionY());
-        MapThreading::ScopedColourPass own(_map, ColourOf(int32(grid.x_coord), int32(grid.y_coord)),
+        Acore::MapThreading::ScopedColourPass own(_map, ColourOf(int32(grid.x_coord), int32(grid.y_coord)),
             int32(grid.x_coord), int32(grid.y_coord));
-        EXPECT_TRUE(MapThreading::IsWritable(guardian));
+        EXPECT_TRUE(Acore::MapThreading::IsWritable(guardian));
     }
 }
 
 // A parked object taken out of the map before the end of the pass is not added, and its parking ends
 TEST_F(MapThreadingTest, ParkedAdds_ForgottenObjectIsNotAdded)
 {
-    MapThreading::ParkedAdds parked;
+    Acore::MapThreading::ParkedAdds parked;
     TestCreature* kept = nullptr;
     TestCreature* removed = nullptr;
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
         kept = MakeCreature(_map, ORIGIN_X + 2.5f, ORIGIN_Y + 0.5f);
         removed = MakeCreature(_map, ORIGIN_X + 2.5f, ORIGIN_Y + 0.5f);
         parked.Park(kept, true);
@@ -738,11 +741,11 @@ TEST_F(MapThreadingTest, ParkedAdds_ForgottenObjectIsNotAdded)
 // order asked for, still parked, and the worker's list is emptied without ending the parking
 TEST_F(MapThreadingTest, ParkedAdds_AppendRanges_InMergeOrder)
 {
-    MapThreading::ParkedAdds worker;
+    Acore::MapThreading::ParkedAdds worker;
     std::vector<TestCreature*> creatures;
 
     {
-        MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
         for (uint32 i = 0; i < 4; ++i)
         {
             creatures.push_back(MakeCreature(_map, ORIGIN_X + 2.5f, ORIGIN_Y + 0.5f));
@@ -751,7 +754,7 @@ TEST_F(MapThreadingTest, ParkedAdds_AppendRanges_InMergeOrder)
     }
 
     // Two tasks of this worker: [0, 2) and [2, 4), the second one first in grid order
-    MapThreading::ParkedAdds merged;
+    Acore::MapThreading::ParkedAdds merged;
     merged.Append(worker, 2, worker.Size());
     merged.Append(worker, 0, 2);
     worker.Clear();
