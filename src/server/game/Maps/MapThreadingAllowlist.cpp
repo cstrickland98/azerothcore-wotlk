@@ -36,8 +36,11 @@
 #include "ServerScript.h"
 #include "SessionScript.h"
 #include "SmartAI.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "UnitScript.h"
 #include "WorldObjectScript.h"
+#include <algorithm>
 #include <array>
 #include <string_view>
 
@@ -1462,6 +1465,52 @@ namespace
     static_assert(IsValidNamedScriptTable(),
         "named script allowlist: a duplicate, or a missing name/reason/evidence/commit");
 
+    // Spells a spell triggers are followed this deep
+    constexpr uint32 TRIGGERED_SPELL_DEPTH = 2;
+
+    // Whether casting the spell may search for targets farther than a grid task owns: a nearest-target search over
+    // its range, or an area or cone search over its radius, wider than WidestSearchInOwnedArea, in the spell or in a
+    // spell it triggers. Such a search reads grids other tasks change, and a cast with a cast time finishes from the
+    // caster's own update, where it cannot be moved out of the pass.
+    bool SearchesBeyondOwnedArea(uint32 spellId, uint32 depth)
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!spellInfo)
+            return false;
+
+        float const widest = Acore::MapThreading::WidestSearchInOwnedArea();
+        float const range = std::max(spellInfo->GetMaxRange(false), spellInfo->GetMaxRange(true));
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            if (!effect.IsEffect())
+                continue;
+
+            for (SpellImplicitTargetInfo const* target : { &effect.TargetA, &effect.TargetB })
+            {
+                switch (target->GetSelectionCategory())
+                {
+                    case TARGET_SELECT_CATEGORY_NEARBY:
+                        if (range > widest)
+                            return true;
+                        break;
+                    case TARGET_SELECT_CATEGORY_AREA:
+                    case TARGET_SELECT_CATEGORY_CONE:
+                        if (effect.CalcRadius() > widest)
+                            return true;
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            if (effect.TriggerSpell && depth < TRIGGERED_SPELL_DEPTH &&
+                SearchesBeyondOwnedArea(effect.TriggerSpell, depth + 1))
+                return true;
+        }
+
+        return false;
+    }
+
     // Timed action lists started by certified rows are followed this deep
     constexpr uint32 TIMED_ACTION_LIST_DEPTH = 2;
 
@@ -1491,6 +1540,15 @@ namespace
 
             switch (row.GetActionType())
             {
+                case SMART_ACTION_CAST:
+                case SMART_ACTION_INVOKER_CAST:
+                    if (SearchesBeyondOwnedArea(row.action.cast.spell, 0))
+                        return false;
+                    break;
+                case SMART_ACTION_CROSS_CAST:
+                    if (SearchesBeyondOwnedArea(row.action.crossCast.spell, 0))
+                        return false;
+                    break;
                 case SMART_ACTION_CALL_TIMED_ACTIONLIST:
                     if (!isListCertified(row.action.timedActionList.id))
                         return false;
@@ -1546,6 +1604,11 @@ uint8 Acore::MapThreading::GetScriptLaneReasons(Creature* creature, bool scripte
     bool const scripted = scriptedAI || (!creature->IsPet() && creature->GetScriptId());
     if (scripted && !IsNamedScriptCertified(NamedScriptKind::Creature, creature->GetScriptName()))
         reasons |= LANE_SCRIPTED;
+
+    // The generic AIs cast the creature's template spells
+    for (uint32 const spellId : creature->m_spells)
+        if (spellId && SearchesBeyondOwnedArea(spellId, 0))
+            reasons |= LANE_SCRIPTED;
 
     // Every other AI is one of the core's generic classes (NullCreatureAI, AggressorAI, PetAI, TotemAI, CombatAI,
     // ...); SmartAI is generic only as far as its rows are

@@ -200,12 +200,13 @@ namespace Acore::MapThreading
     // Whether the script is listed for its kind, certified at a commit and not World scope
     bool IsNamedScriptCertified(NamedScriptKind kind, std::string_view scriptName);
 
-    // Whether every row may run inside a colour pass: its event, action and target types are certified, and so are the
-    // rows of the timed action lists it starts, followed two lists deep (a deeper list counts as not certified)
+    // Whether every row may run inside a colour pass: its event, action and target types are certified, it casts no
+    // spell that searches farther than a grid task owns, and so are the rows of the timed action lists it starts,
+    // followed two lists deep (a deeper list counts as not certified)
     bool AreSmartRowsCertified(SmartAIEventList const& rows);
 
     // The lane reasons a creature's or gameobject's scripts give it (LANE_SCRIPTED, LANE_SMART_ROWS), worked out once
-    // its AI is set up. scriptedAI: the AI came from a script (ScriptName, an AllCreatureScript or
+    // its AI is set up. A creature template spell that searches farther than a grid task owns counts as LANE_SCRIPTED. scriptedAI: the AI came from a script (ScriptName, an AllCreatureScript or
     // AllGameObjectScript, or the caller of AIM_Initialize), not from the core's generic AI factories.
     uint8 GetScriptLaneReasons(Creature* creature, bool scriptedAI);
     uint8 GetScriptLaneReasons(GameObject* go, bool scriptedAI);

@@ -107,8 +107,10 @@ namespace Acore::MapThreading
     // and changes, never reads: a serial-lane object inside a task's owned area is frozen while the pass runs.
     enum LaneReason : uint8
     {
-        LANE_SCRIPTED           = 0x01,     // a C++ AI or ScriptName that is not on the allowlist
-        LANE_SMART_ROWS         = 0x02,     // SmartAI rows outside the allowlist
+        // A C++ AI or ScriptName that is not on the allowlist, or a template spell that searches farther than a grid
+        // task owns
+        LANE_SCRIPTED           = 0x01,
+        LANE_SMART_ROWS         = 0x02,     // SmartAI rows outside the allowlist, or casting such a spell
         // A player with a client (not a headless session). Its session and update run first, in the serial
         // prologue, in the same order as with one thread: its packets reach every handler as they always did.
         LANE_REAL_PLAYER        = 0x04,
@@ -186,6 +188,8 @@ namespace Acore::MapThreading
     // colour pass, which is a bot (real players update in the serial prologue): it tracks far-visible objects up to
     // that distance instead of VISIBILITY_DISTANCE_GIGANTIC.
     float CapSearchRadius(Map const& map, float x, float y, float radius);
+    // About 187 yd: the widest search that stays in the running task's owned area from anywhere in the task's grid
+    float WidestSearchInOwnedArea();
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
     // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; true when obj has no
     // valid grid.

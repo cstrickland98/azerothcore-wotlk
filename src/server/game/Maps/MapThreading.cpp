@@ -282,9 +282,14 @@ float Acore::MapThreading::CapSearchRadius(Map const& map, float x, float y, flo
     if (!InCheckedPass() || IsSearchInOwnedArea(map, x, y, radius))
         return radius;
 
+    return std::min(radius, WidestSearchInOwnedArea());
+}
+
+float Acore::MapThreading::WidestSearchInOwnedArea()
+{
     // The owned area is rounded at the corners: from anywhere in the task's grid, a box stays in it while its
     // corners are under half a grid away, so its half-width is under half a grid divided by sqrt(2)
-    return std::min(radius, SIZE_OF_GRIDS / 2.0f * 0.7f);
+    return SIZE_OF_GRIDS / 2.0f * 0.7f;
 }
 
 void Acore::MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius)

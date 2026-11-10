@@ -385,7 +385,10 @@ Searches that already leave the pass this way:
   delayed relocation event of such a unit, of one that shares its vision, or of one that left the task's grid;
 - a creature text heard further than the reach (a yell): sent at the end of the pass;
 - a bot's far-visible pass (`VisitFarVisibleObjects`) is capped by `CapSearchRadius`: in a colour pass a bot tracks
-  far-visible objects up to about 187 yd instead of 400 yd. Real players update in the serial prologue and keep 400.
+  far-visible objects up to about 187 yd instead of 400 yd. Real players update in the serial prologue and keep 400;
+- a spell whose nearest-target search (over its range) or area search (over its radius) is wider than about 187 yd,
+  itself or in a spell it triggers: a creature with such a template spell, or SmartAI rows that cast one, runs in the
+  serial lane (`LANE_SCRIPTED`, `LANE_SMART_ROWS`), worked out once when its AI is set up.
 
 ### MT-R08
 
