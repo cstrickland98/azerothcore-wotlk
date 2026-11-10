@@ -37,9 +37,15 @@ class Aura;
 class DynamicObject;
 class AuraScript;
 
+namespace MapThreading::Detail
+{
+    struct Deleter;
+}
+
 class AuraApplication
 {
     friend class Aura; // Aura::UpdateTargetMap manages paladin aura effect suppression
+    friend struct MapThreading::Detail::Deleter; // freed through MapThreading::DeferDelete or with its aura
     friend void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask);
     friend void Unit::_UnapplyAura(AuraApplicationMap::iterator& i, AuraRemoveMode removeMode);
     friend void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex);
@@ -59,6 +65,9 @@ private:
 
     explicit AuraApplication(Unit* target, Unit* caster, Aura* base, uint8 effMask);
     void _Remove();
+protected:
+    // Not public: an application removed from its target may still be held by another thread of a map update
+    ~AuraApplication() = default;
 private:
     void _InitFlags(Unit* caster, uint8 effMask);
     void _HandleEffect(uint8 effIndex, bool apply);
@@ -91,6 +100,7 @@ public:
 class Aura
 {
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
+    friend struct MapThreading::Detail::Deleter; // freed through MapThreading::DeferDelete or with its owner
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
 
@@ -126,7 +136,6 @@ public:
     static Aura* Create(SpellInfo const* spellproto, uint8 effMask, WorldObject* owner, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, ObjectGuid itemGUID = ObjectGuid::Empty);
     explicit Aura(SpellInfo const* spellproto, WorldObject* owner, Unit* caster, Item* castItem, ObjectGuid casterGUID, ObjectGuid itemGUID = ObjectGuid::Empty);
     void _InitEffects(uint8 effMask, Unit* caster, int32* baseAmount);
-    virtual ~Aura();
 
     SpellInfo const* GetSpellInfo() const { return m_spellInfo; }
     uint32 GetId() const;
@@ -303,9 +312,16 @@ public:
     SpellInfo const* GetTriggeredByAuraSpellInfo() const;
 
 private:
-    void _DeleteRemovedApplications();
+    // Frees the applications removed from their targets. A target in another grid task may still hold one during
+    // the running pass, so they go through MapThreading::DeferDelete; from the destructor (ownerDestroyed) they are
+    // the aura's private sub-objects and are freed at once.
+    void _DeleteRemovedApplications(bool ownerDestroyed = false);
 
 protected:
+    // Not public: a removed aura may still be held by another thread of a map update. Freed through
+    // MapThreading::DeferDelete, or by its owner's destructor (MapThreading::FreeWithOwner).
+    virtual ~Aura();
+
     SpellInfo const* const m_spellInfo;
     ObjectGuid const m_casterGuid;
     ObjectGuid const m_castItemGuid;                    // it is NOT safe to keep a pointer to the item because it may get deleted

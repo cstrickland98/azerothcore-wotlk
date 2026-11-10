@@ -2220,7 +2220,8 @@ protected:
     void BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target) override;
 
     void _UpdateSpells(uint32 time);
-    void _DeleteRemovedAuras();
+    // Frees the removed auras through MapThreading::DeferDelete; from the destructor (ownerDestroyed) at once
+    void _DeleteRemovedAuras(bool ownerDestroyed = false);
 
     void _UpdateAutoRepeatSpell();
 

@@ -479,7 +479,7 @@ Unit::~Unit()
             m_currentSpells[i] = nullptr;
         }
 
-    _DeleteRemovedAuras();
+    _DeleteRemovedAuras(true);
 
     delete i_motionMaster;
     delete m_charmInfo;
@@ -3887,7 +3887,7 @@ void Unit::_RemoveAuraFromUpdateList(Aura* aura)
     }
 }
 
-void Unit::_DeleteRemovedAuras()
+void Unit::_DeleteRemovedAuras(bool ownerDestroyed)
 {
     // An aura whose removal had to queue the unapply of a far target's application to the map
     // phase's serial step (Aura::QueueRemoteUnapply) is still referenced by that op: keep it
@@ -3900,7 +3900,13 @@ void Unit::_DeleteRemovedAuras()
             continue;
         }
 
-        delete *itr;
+        // A target in another grid task may still hold the aura during the running pass; from the destructor the
+        // removed auras are this unit's private sub-objects
+        if (ownerDestroyed)
+            MapThreading::FreeWithOwner(*itr);
+        else
+            MapThreading::DeferDelete(*itr, FindMap());
+
         itr = m_removedAuras.erase(itr);
     }
 }

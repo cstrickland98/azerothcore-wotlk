@@ -22,6 +22,7 @@
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -414,7 +415,7 @@ Aura::~Aura()
 
     ASSERT(m_applications.empty());
     ASSERT(!m_pendingRemoteUnapplies);
-    _DeleteRemovedApplications();
+    _DeleteRemovedApplications(true);
 }
 
 uint32 Aura::GetId() const
@@ -2686,7 +2687,7 @@ void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
     }
 }
 
-void Aura::_DeleteRemovedApplications()
+void Aura::_DeleteRemovedApplications(bool ownerDestroyed)
 {
     Unit::AuraApplicationList removed;
     {
@@ -2694,8 +2695,17 @@ void Aura::_DeleteRemovedApplications()
         removed.swap(m_removedApplications);
     }
 
-    for (AuraApplication* aurApp : removed)
-        delete aurApp;
+    if (ownerDestroyed)
+    {
+        for (AuraApplication* aurApp : removed)
+            MapThreading::FreeWithOwner(aurApp);
+    }
+    else
+    {
+        Map* const map = m_owner->FindMap();
+        for (AuraApplication* aurApp : removed)
+            MapThreading::DeferDelete(aurApp, map);
+    }
 
     InvalidateStaticOnOwner();
 }

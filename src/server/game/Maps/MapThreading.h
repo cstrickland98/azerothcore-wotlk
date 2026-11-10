@@ -290,6 +290,17 @@ namespace MapThreading
 
         Detail::Retire(retired, ownMap, RetiresToWorldDrain<T>::value);
     }
+
+    // Frees obj at once, from its owner's destructor only: an owner another thread can reach is freed through
+    // DeferDelete after every such thread has moved on, so what it still holds (an aura's removed applications, a
+    // unit's removed auras) is its private sub-object by then. Callable during a drain's free step, unlike
+    // DeferDelete.
+    template<class T>
+    void FreeWithOwner(T* obj)
+    {
+        if (obj)
+            Detail::Deleter::Free<T>(obj);
+    }
 }
 
 // In a colour pass: reports a change the running task may not make. In a serial step of a map update: logs, once per

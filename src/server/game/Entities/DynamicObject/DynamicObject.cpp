@@ -17,6 +17,7 @@
 
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
@@ -39,7 +40,7 @@ DynamicObject::~DynamicObject()
     ASSERT(!_aura);
     ASSERT(!_caster);
     ASSERT(!_isViewpoint);
-    delete _removedAura;
+    MapThreading::FreeWithOwner(_removedAura);
 }
 
 void DynamicObject::CleanupsBeforeDelete(bool finalCleanup /* = true */)
