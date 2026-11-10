@@ -22,13 +22,40 @@
 #include "LFGScripts.h"
 #include "Group.h"
 #include "LFGMgr.h"
+#include "Map.h"
+#include "MapMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 
+namespace
+{
+    // The LFG manager's data and groups are shared by every map. In a colour pass (a grid task of a continent
+    // updated by several threads) the LFG work of a player hook is queued for the world thread at the end of the
+    // tick and finds the player again by GUID; outside a colour pass it runs at once, as with one thread per map.
+    bool InColourPass(Player const* player)
+    {
+        Map const* map = player->FindMap();
+        return map && map->IsParallelPhase();
+    }
+
+    void InitializeLockedDungeonsAtTickEnd(Player const* player)
+    {
+        sMapMgr->AtTickEnd([guid = player->GetGUID()]()
+        {
+            // mt-check: allow MT031 world thread at the end of the tick, the player may have changed maps
+            if (Player* found = ObjectAccessor::FindConnectedPlayer(guid))
+                sLFGMgr->InitializeLockedDungeons(found, found->GetGroup());
+        });
+    }
+}
+
 namespace lfg
 {
+    // OnPlayerMapChanged's work, run at once or at the end of the tick
+    static void HandlePlayerMapChanged(Player* player);
+
     LFGPlayerScript::LFGPlayerScript() :
         PlayerScript("LFGPlayerScript",
         {
@@ -45,6 +72,12 @@ namespace lfg
     {
         if (!sLFGMgr->isOptionEnabled(LFG_OPTION_ENABLE_DUNGEON_FINDER | LFG_OPTION_ENABLE_RAID_BROWSER | LFG_OPTION_ENABLE_SEASONAL_BOSSES))
             return;
+
+        if (InColourPass(player))
+        {
+            InitializeLockedDungeonsAtTickEnd(player);
+            return;
+        }
 
         sLFGMgr->InitializeLockedDungeons(player, player->GetGroup());
     }
@@ -97,10 +130,36 @@ namespace lfg
     {
         MapEntry const* mapEntry = sMapStore.LookupEntry(mapId);
         if (mapEntry->IsDungeon() && difficulty > DUNGEON_DIFFICULTY_NORMAL)
+        {
+            if (InColourPass(player))
+            {
+                InitializeLockedDungeonsAtTickEnd(player);
+                return;
+            }
+
             sLFGMgr->InitializeLockedDungeons(player, player->GetGroup());
+        }
     }
 
     void LFGPlayerScript::OnPlayerMapChanged(Player* player)
+    {
+        if (InColourPass(player))
+        {
+            // Run at the end of the tick, for the player still in the world on the map it entered
+            sMapMgr->AtTickEnd([guid = player->GetGUID(), mapId = player->GetMapId()]()
+            {
+                // mt-check: allow MT031 world thread at the end of the tick, the player may have changed maps
+                Player* found = ObjectAccessor::FindConnectedPlayer(guid);
+                if (found && found->IsInWorld() && found->GetMapId() == mapId)
+                    HandlePlayerMapChanged(found);
+            });
+            return;
+        }
+
+        HandlePlayerMapChanged(player);
+    }
+
+    static void HandlePlayerMapChanged(Player* player)
     {
         Map const* map = player->GetMap();
 

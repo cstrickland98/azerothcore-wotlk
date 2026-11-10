@@ -16,15 +16,28 @@
  */
 
 #include "MapThreadingAllowlist.h"
+#include "AchievementScript.h"
 #include "AllCreatureScript.h"
 #include "AllMapScript.h"
 #include "AllSpellScript.h"
 #include "Creature.h"
+#include "FormulaScript.h"
 #include "GameObject.h"
+#include "GlobalScript.h"
+#include "GroupScript.h"
+#include "LootScript.h"
+#include "MailScript.h"
 #include "MapThreading.h"
+#include "MiscScript.h"
+#include "MovementHandlerScript.h"
 #include "ObjectMgr.h"
+#include "PetScript.h"
 #include "PlayerScript.h"
+#include "ServerScript.h"
+#include "SessionScript.h"
 #include "SmartAI.h"
+#include "UnitScript.h"
+#include "WorldObjectScript.h"
 #include <array>
 #include <string_view>
 
@@ -729,6 +742,10 @@ namespace
     constexpr HookWhy NoDispatch { HookPass::WorldThread,
         "nothing raises it: no ScriptMgr function dispatches this hook",
         "review:no CALL_ENABLED_HOOKS for it in PlayerScript.cpp", "86149f855" };
+    constexpr HookWhy PlayerChatOpcode { HookPass::Serial,
+        "fires only from the chat opcode handler, which runs on the world thread or in a serial step",
+        "review:raised only in HandleMessagechatOpcode; CMSG_MESSAGECHAT is PROCESS_THREADUNSAFE and no code outside "
+            "Handlers calls the handler", "cc95d312a" };
 
     constexpr HookEntry PlayerHookEntries[] =
     {
@@ -763,7 +780,7 @@ namespace
         HOOK(PLAYERHOOK_ON_DUEL_REQUEST, PlayerCombat),
         HOOK(PLAYERHOOK_ON_DUEL_START, PlayerUpdate),
         HOOK(PLAYERHOOK_ON_DUEL_END, PlayerCombat),
-        HOOK(PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE, PlayerChatOpcode),
         HOOK(PLAYERHOOK_CAN_SPEAK_UNLEARNED_LANGUAGE, PlayerOpcode),
         HOOK(PLAYERHOOK_ON_EMOTE, PlayerOpcode),
         HOOK(PLAYERHOOK_ON_TEXT_EMOTE, PlayerOpcode),
@@ -893,9 +910,9 @@ namespace
         HOOK(PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD, PlayerState),
         HOOK(PLAYERHOOK_CAN_PLAYER_USE_CHAT, PlayerOpcode),
         HOOK(PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT, PlayerOpcode),
-        HOOK(PLAYERHOOK_CAN_PLAYER_USE_GROUP_CHAT, PlayerOpcode),
-        HOOK(PLAYERHOOK_CAN_PLAYER_USE_GUILD_CHAT, PlayerOpcode),
-        HOOK(PLAYERHOOK_CAN_PLAYER_USE_CHANNEL_CHAT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_GROUP_CHAT, PlayerChatOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_GUILD_CHAT, PlayerChatOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_CHANNEL_CHAT, PlayerChatOpcode),
         HOOK(PLAYERHOOK_ON_PLAYER_LEARN_TALENTS, PlayerState),
         HOOK(PLAYERHOOK_ON_PLAYER_ENTER_COMBAT, PlayerCombat),
         HOOK(PLAYERHOOK_ON_PLAYER_LEAVE_COMBAT, PlayerCombat),
@@ -932,6 +949,260 @@ namespace
         HOOK(PLAYERHOOK_CAN_UPDATE_OWN_VISIBILITY_ON_RELOCATION, PlayerUpdate),
     };
 
+    constexpr HookWhy ServerNetwork { HookPass::WorldThread,
+        "fires on the network threads or at network start and stop, never inside a map update",
+        "review:raised only in WorldSocketMgr", "cc95d312a" };
+    constexpr HookWhy ServerPacketSend { HookPass::ColourPass,
+        "fires for every packet sent to a session, and grid tasks send packets",
+        "review:WorldSession::SendPacket raises it", "cc95d312a" };
+    constexpr HookWhy ServerPacketReceive { HookPass::Serial,
+        "fires while a session with a socket handles a received packet: the world's session update, or a real "
+            "player's session in the serial prologue; bot sessions have no socket",
+        "review:WorldSession::Update raises it inside its m_Socket receive loop; Map::UpdateParallel updates real "
+            "players' sessions in the prologue", "cc95d312a" };
+
+    constexpr HookEntry ServerHookEntries[] =
+    {
+        HOOK(SERVERHOOK_ON_NETWORK_START, ServerNetwork),
+        HOOK(SERVERHOOK_ON_NETWORK_STOP, ServerNetwork),
+        HOOK(SERVERHOOK_ON_SOCKET_OPEN, ServerNetwork),
+        HOOK(SERVERHOOK_ON_SOCKET_CLOSE, ServerNetwork),
+        HOOK(SERVERHOOK_CAN_PACKET_SEND, ServerPacketSend),
+        HOOK(SERVERHOOK_CAN_PACKET_RECEIVE, ServerPacketReceive),
+        HOOK(SERVERHOOK_ON_PACKET_SENT, ServerPacketSend),
+    };
+
+    constexpr HookWhy GroupChange { HookPass::Serial,
+        "fires when a group changes: group opcodes and logout on the world thread, battleground and arena maps, "
+            "battlefield zone hooks at the end of a pass; bot AI queues its group changes for the world thread",
+        "review:callers of Group::Create, AddInvite, AddMember, RemoveMember, ChangeLeader, Disband and "
+            "CanJoinBattlegroundQueue; group opcodes are PROCESS_THREADUNSAFE; Player::UpdateZone defers zone hooks",
+        "cc95d312a" };
+
+    constexpr HookEntry GroupHookEntries[] =
+    {
+        HOOK(GROUPHOOK_ON_ADD_MEMBER, GroupChange),
+        HOOK(GROUPHOOK_ON_INVITE_MEMBER, GroupChange),
+        HOOK(GROUPHOOK_ON_REMOVE_MEMBER, GroupChange),
+        HOOK(GROUPHOOK_ON_CHANGE_LEADER, GroupChange),
+        HOOK(GROUPHOOK_ON_DISBAND, GroupChange),
+        HOOK(GROUPHOOK_CAN_GROUP_JOIN_BATTLEGROUND_QUEUE, GroupChange),
+        HOOK(GROUPHOOK_ON_CREATE, GroupChange),
+    };
+
+    constexpr HookWhy MiscObjectCode { HookPass::ColourPass,
+        "fires from object, item, spell, loot, phase or instance-save code that grid tasks can run",
+        "review:MiscScript callers in Object, Item, Spell, LootMgr and Player code", "cc95d312a" };
+    constexpr HookWhy MiscPlayerLifetime { HookPass::WorldThread,
+        "fires when a Player object is made or freed: login, logout and character creation on the world thread",
+        "review:raised by Player::Player and Player::~Player; players are made and freed only by login, logout and "
+            "the character screen", "cc95d312a" };
+
+    constexpr HookEntry MiscHookEntries[] =
+    {
+        HOOK(MISCHOOK_ON_CONSTRUCT_OBJECT, MiscObjectCode),
+        HOOK(MISCHOOK_ON_DESTRUCT_OBJECT, MiscObjectCode),
+        HOOK(MISCHOOK_ON_CONSTRUCT_PLAYER, MiscPlayerLifetime),
+        HOOK(MISCHOOK_ON_DESTRUCT_PLAYER, MiscPlayerLifetime),
+        HOOK(MISCHOOK_ON_CONSTRUCT_GROUP, MiscObjectCode),
+        HOOK(MISCHOOK_ON_DESTRUCT_GROUP, MiscObjectCode),
+        HOOK(MISCHOOK_ON_CONSTRUCT_INSTANCE_SAVE, MiscObjectCode),
+        HOOK(MISCHOOK_ON_DESTRUCT_INSTANCE_SAVE, MiscObjectCode),
+        HOOK(MISCHOOK_ON_ITEM_CREATE, MiscObjectCode),
+        HOOK(MISCHOOK_CAN_APPLY_SOULBOUND_FLAG, MiscObjectCode),
+        HOOK(MISCHOOK_CAN_ITEM_APPLY_EQUIP_SPELL, MiscObjectCode),
+        HOOK(MISCHOOK_CAN_SEND_AUCTIONHELLO, MiscObjectCode),
+        HOOK(MISCHOOK_VALIDATE_SPELL_AT_CAST_SPELL, MiscObjectCode),
+        HOOK(MISCHOOK_VALIDATE_SPELL_AT_CAST_SPELL_RESULT, MiscObjectCode),
+        HOOK(MISCHOOK_ON_AFTER_LOOT_TEMPLATE_PROCESS, MiscObjectCode),
+        HOOK(MISCHOOK_ON_PLAYER_SET_PHASE, MiscObjectCode),
+        HOOK(MISCHOOK_ON_INSTANCE_SAVE, MiscObjectCode),
+        HOOK(MISCHOOK_GET_DIALOG_STATUS, MiscObjectCode),
+    };
+
+    constexpr HookWhy GlobalGameCode { HookPass::ColourPass,
+        "fires from item, loot, spell, phase or instance code that grid tasks can run",
+        "review:GlobalScript callers in Item, LootMgr, Spell, Unit, WorldObject and InstanceScript code; not shown "
+            "to stay outside colour passes", "cc95d312a" };
+    constexpr HookWhy GlobalLfgProposal { HookPass::WorldThread,
+        "fires while the LFG queue looks for groups: the world thread, or the LFG task of the map updater, never "
+            "a grid task",
+        "review:raised in LFGQueue::FindNewGroups from LFGMgr::Update, called by World::Update and MapUpdater",
+        "cc95d312a" };
+
+    constexpr HookEntry GlobalHookEntries[] =
+    {
+        HOOK(GLOBALHOOK_ON_ITEM_DEL_FROM_DB, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_MIRRORIMAGE_DISPLAY_ITEM, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_AFTER_REF_COUNT, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_AFTER_CALCULATE_LOOT_GROUP_AMOUNT, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_BEFORE_DROP_ADD_ITEM, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_ITEM_ROLL, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_BEFORE_LOOT_EQUAL_CHANCED, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_INITIALIZE_LOCKED_DUNGEONS, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_AFTER_INITIALIZE_LOCKED_DUNGEONS, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_BEFORE_UPDATE_ARENA_POINTS, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_ARENA_WEEK_RESET, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_AFTER_UPDATE_ENCOUNTER_STATE, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_BEFORE_WORLDOBJECT_SET_PHASEMASK, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_IS_AFFECTED_BY_SPELL_MOD_CHECK, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_SPELL_HEALING_BONUS_TAKEN_NEGATIVE_MODIFIERS, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_LOAD_SPELL_CUSTOM_ATTR, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_ALLOWED_FOR_PLAYER_LOOT_CHECK, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_ALLOWED_TO_LOOT_CONTAINER_CHECK, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_INSTANCEID_REMOVED, GlobalGameCode),
+        HOOK(GLOBALHOOK_ON_BEFORE_SET_BOSS_STATE, GlobalGameCode),
+        HOOK(GLOBALHOOK_AFTER_INSTANCE_GAME_OBJECT_CREATE, GlobalGameCode),
+        HOOK(GLOBALHOOK_CAN_CREATE_LFG_PROPOSAL, GlobalLfgProposal),
+        HOOK(GLOBALHOOK_CAN_LOOT_OTHER_FACTION_ITEM, GlobalGameCode),
+    };
+
+    constexpr HookWhy SessionUpdate { HookPass::WorldThread,
+        "fires in the thread-unsafe part of a session's update, which only the world's session update runs",
+        "review:WorldSession::Update raises it under updater.ProcessUnsafe(), false for MapSessionFilter",
+        "cc95d312a" };
+    constexpr HookWhy SessionWarden { HookPass::ColourPass,
+        "fires from warden checks of a session; not shown to stay outside colour passes",
+        "review:raised by the warden check code", "cc95d312a" };
+
+    constexpr HookEntry SessionHookEntries[] =
+    {
+        HOOK(SESSIONHOOK_ON_UPDATE, SessionUpdate),
+        HOOK(SESSIONHOOK_ON_WARDEN_CHECK_EXPECTED_RESULT, SessionWarden),
+    };
+
+    constexpr HookWhy UnitCode { HookPass::ColourPass,
+        "fires from unit update, combat, damage, healing, aura or update-field code, which runs in grid tasks",
+        "review:UnitScript callers in Unit, Creature, Player and SpellAuras code", "cc95d312a" };
+
+    constexpr HookEntry UnitHookEntries[] =
+    {
+        HOOK(UNITHOOK_ON_HEAL, UnitCode),
+        HOOK(UNITHOOK_ON_DAMAGE, UnitCode),
+        HOOK(UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK, UnitCode),
+        HOOK(UNITHOOK_MODIFY_MELEE_DAMAGE, UnitCode),
+        HOOK(UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UnitCode),
+        HOOK(UNITHOOK_MODIFY_HEAL_RECEIVED, UnitCode),
+        HOOK(UNITHOOK_ON_BEFORE_ROLL_MELEE_OUTCOME_AGAINST, UnitCode),
+        HOOK(UNITHOOK_ON_AURA_APPLY, UnitCode),
+        HOOK(UNITHOOK_ON_AURA_REMOVE, UnitCode),
+        HOOK(UNITHOOK_IF_NORMAL_REACTION, UnitCode),
+        HOOK(UNITHOOK_CAN_SET_PHASE_MASK, UnitCode),
+        HOOK(UNITHOOK_IS_CUSTOM_BUILD_VALUES_UPDATE, UnitCode),
+        HOOK(UNITHOOK_SHOULD_TRACK_VALUES_UPDATE_POS_BY_INDEX, UnitCode),
+        HOOK(UNITHOOK_ON_PATCH_VALUES_UPDATE, UnitCode),
+        HOOK(UNITHOOK_ON_UNIT_UPDATE, UnitCode),
+        HOOK(UNITHOOK_ON_DISPLAYID_CHANGE, UnitCode),
+        HOOK(UNITHOOK_ON_UNIT_ENTER_EVADE_MODE, UnitCode),
+        HOOK(UNITHOOK_ON_UNIT_ENTER_COMBAT, UnitCode),
+        HOOK(UNITHOOK_ON_UNIT_EXIT_COMBAT, UnitCode),
+        HOOK(UNITHOOK_ON_UNIT_DEATH, UnitCode),
+        HOOK(UNITHOOK_ON_UNIT_SET_SHAPESHIFT_FORM, UnitCode),
+    };
+
+    constexpr HookWhy WorldObjectCode { HookPass::ColourPass,
+        "fires when a world object is made, freed, placed on a map or updated, which grid tasks do",
+        "review:WorldObjectScript callers in WorldObject code", "cc95d312a" };
+
+    constexpr HookEntry WorldObjectHookEntries[] =
+    {
+        HOOK(WORLDOBJECTHOOK_ON_WORLD_OBJECT_DESTROY, WorldObjectCode),
+        HOOK(WORLDOBJECTHOOK_ON_WORLD_OBJECT_CREATE, WorldObjectCode),
+        HOOK(WORLDOBJECTHOOK_ON_WORLD_OBJECT_SET_MAP, WorldObjectCode),
+        HOOK(WORLDOBJECTHOOK_ON_WORLD_OBJECT_RESET_MAP, WorldObjectCode),
+        HOOK(WORLDOBJECTHOOK_ON_WORLD_OBJECT_UPDATE, WorldObjectCode),
+    };
+
+    constexpr HookWhy FormulaCode { HookPass::ColourPass,
+        "fires from experience, honor and rating formulas, which kills and quests in grid tasks use",
+        "review:FormulaScript callers in Formulas.h, KillRewarder and Player code", "cc95d312a" };
+
+    constexpr HookEntry FormulaHookEntries[] =
+    {
+        HOOK(FORMULAHOOK_ON_HONOR_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_GRAY_LEVEL_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_COLOR_CODE_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_ZERO_DIFFERENCE_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_BASE_GAIN_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_GAIN_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_GROUP_RATE_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_AFTER_ARENA_RATING_CALCULATION, FormulaCode),
+        HOOK(FORMULAHOOK_ON_BEFORE_UPDATING_PERSONAL_RATING, FormulaCode),
+    };
+
+    constexpr HookWhy PetCode { HookPass::ColourPass,
+        "fires from pet stats, talents, spells and summons, which grid tasks run",
+        "review:PetScript callers in Pet and Player code", "cc95d312a" };
+
+    constexpr HookEntry PetHookEntries[] =
+    {
+        HOOK(PETHOOK_ON_INIT_STATS_FOR_LEVEL, PetCode),
+        HOOK(PETHOOK_ON_CALCULATE_MAX_TALENT_POINTS_FOR_LEVEL, PetCode),
+        HOOK(PETHOOK_CAN_UNLEARN_SPELL_SET, PetCode),
+        HOOK(PETHOOK_CAN_UNLEARN_SPELL_DEFAULT, PetCode),
+        HOOK(PETHOOK_CAN_RESET_TALENTS, PetCode),
+        HOOK(PETHOOK_ON_PET_ADD_TO_WORLD, PetCode),
+    };
+
+    constexpr HookWhy MovementCode { HookPass::ColourPass,
+        "fires from the movement opcode handler, which bot AI reaches from its own update",
+        "review:raised in MovementHandler; not shown to stay outside colour passes", "cc95d312a" };
+    constexpr HookWhy LootCode { HookPass::ColourPass,
+        "fires when a player loots money, which bot AI does from its own update",
+        "review:raised in the loot money handler; not shown to stay outside colour passes", "cc95d312a" };
+    constexpr HookWhy AchievementCode { HookPass::ColourPass,
+        "fires from achievement criteria updates, which kills, quests and spells in grid tasks make",
+        "review:AchievementScript callers in AchievementMgr", "cc95d312a" };
+    constexpr HookWhy MailCode { HookPass::ColourPass,
+        "fires when a mail is sent, which quest and item code in grid tasks can do",
+        "review:raised by MailDraft::SendMailTo", "cc95d312a" };
+
+    constexpr HookEntry MovementHookEntries[] =
+    {
+        HOOK(MOVEMENTHOOK_ON_PLAYER_MOVE, MovementCode),
+    };
+
+    constexpr HookEntry LootHookEntries[] =
+    {
+        HOOK(LOOTHOOK_ON_LOOT_MONEY, LootCode),
+    };
+
+    constexpr HookEntry AchievementHookEntries[] =
+    {
+        HOOK(ACHIEVEMENTHOOK_SET_REALM_COMPLETED, AchievementCode),
+        HOOK(ACHIEVEMENTHOOK_IS_COMPLETED_CRITERIA, AchievementCode),
+        HOOK(ACHIEVEMENTHOOK_IS_REALM_COMPLETED, AchievementCode),
+        HOOK(ACHIEVEMENTHOOK_ON_BEFORE_CHECK_CRITERIA, AchievementCode),
+        HOOK(ACHIEVEMENTHOOK_CAN_CHECK_CRITERIA, AchievementCode),
+    };
+
+    constexpr HookEntry MailHookEntries[] =
+    {
+        HOOK(MAILHOOK_ON_BEFORE_MAIL_DRAFT_SEND_MAIL_TO, MailCode),
+    };
+
+    constexpr HookWhy GameObjectCode { HookPass::ColourPass,
+        "fires from gameobject update, use, loot and state code, which runs in grid tasks",
+        "review:ScriptMgr::OnGameObject* callers in GameObject code", "cc95d312a" };
+    constexpr HookWhy DynamicObjectCode { HookPass::ColourPass,
+        "fires from each dynamic object's update, in the grid task that owns it",
+        "review:DynamicObject::Update calls ScriptMgr::OnDynamicObjectUpdate", "cc95d312a" };
+
+    constexpr char const* AllGameObjectHooksName = "every AllGameObjectScript hook";
+    constexpr char const* DynamicObjectHooksName = "every DynamicObjectScript hook";
+
+    constexpr HookEntry AllGameObjectHookEntries[] =
+    {
+        { MapThreading::ALL_SCRIPT_HOOKS, AllGameObjectHooksName, GameObjectCode.pass, GameObjectCode.reason,
+            GameObjectCode.evidence, GameObjectCode.classifiedAt },
+    };
+
+    constexpr HookEntry DynamicObjectHookEntries[] =
+    {
+        { MapThreading::ALL_SCRIPT_HOOKS, DynamicObjectHooksName, DynamicObjectCode.pass, DynamicObjectCode.reason,
+            DynamicObjectCode.evidence, DynamicObjectCode.classifiedAt },
+    };
+
 #undef HOOK
 
     // Each table lists its whole enum in enum order, so a table's index is the hook value
@@ -955,14 +1226,41 @@ namespace
         "AllSpellHook table: add a row for each new hook");
     static_assert(std::size(AllMapHookEntries) == ALLMAPHOOK_END, "AllMapHook table: add a row for each new hook");
     static_assert(std::size(PlayerHookEntries) == PLAYERHOOK_END, "PlayerHook table: add a row for each new hook");
-    static_assert(std::size(AllItemHookEntries) == MapThreading::ALL_ITEM_SCRIPT_HOOKS + 1,
+    static_assert(std::size(AllItemHookEntries) == MapThreading::ALL_SCRIPT_HOOKS + 1,
         "AllItemScript table: one row for every hook");
+    static_assert(std::size(ServerHookEntries) == SERVERHOOK_END, "ServerHook table: add a row for each new hook");
+    static_assert(std::size(GroupHookEntries) == GROUPHOOK_END, "GroupHook table: add a row for each new hook");
+    static_assert(std::size(MiscHookEntries) == MISCHOOK_END, "MiscHook table: add a row for each new hook");
+    static_assert(std::size(GlobalHookEntries) == GLOBALHOOK_END, "GlobalHook table: add a row for each new hook");
+    static_assert(std::size(SessionHookEntries) == SESSIONHOOK_END, "SessionHook table: add a row for each new hook");
+    static_assert(std::size(UnitHookEntries) == UNITHOOK_END, "UnitHook table: add a row for each new hook");
+    static_assert(std::size(WorldObjectHookEntries) == WORLDOBJECTHOOK_END,
+        "WorldObjectHook table: add a row for each new hook");
+    static_assert(std::size(FormulaHookEntries) == FORMULAHOOK_END, "FormulaHook table: add a row for each new hook");
+    static_assert(std::size(PetHookEntries) == PETHOOK_END, "PetHook table: add a row for each new hook");
+    static_assert(std::size(MovementHookEntries) == MOVEMENTHOOK_END,
+        "MovementHook table: add a row for each new hook");
+    static_assert(std::size(LootHookEntries) == LOOTHOOK_END, "LootHook table: add a row for each new hook");
+    static_assert(std::size(AchievementHookEntries) == ACHIEVEMENTHOOK_END,
+        "AchievementHook table: add a row for each new hook");
+    static_assert(std::size(MailHookEntries) == MAILHOOK_END, "MailHook table: add a row for each new hook");
+    static_assert(std::size(AllGameObjectHookEntries) == MapThreading::ALL_SCRIPT_HOOKS + 1 &&
+        std::size(DynamicObjectHookEntries) == MapThreading::ALL_SCRIPT_HOOKS + 1,
+        "AllGameObjectScript and DynamicObjectScript tables: one row for every hook");
 
     static_assert(IsValidHookTable(AllCreatureHookEntries) && IsValidHookTable(AllSpellHookEntries) &&
         IsValidHookTable(AllMapHookEntries) && IsValidHookTable(AllItemHookEntries) &&
-        IsValidHookTable(PlayerHookEntries),
+        IsValidHookTable(PlayerHookEntries) && IsValidHookTable(ServerHookEntries) &&
+        IsValidHookTable(GroupHookEntries) && IsValidHookTable(MiscHookEntries) &&
+        IsValidHookTable(GlobalHookEntries) && IsValidHookTable(SessionHookEntries) &&
+        IsValidHookTable(UnitHookEntries) && IsValidHookTable(WorldObjectHookEntries) &&
+        IsValidHookTable(FormulaHookEntries) && IsValidHookTable(PetHookEntries) &&
+        IsValidHookTable(MovementHookEntries) && IsValidHookTable(LootHookEntries) &&
+        IsValidHookTable(AchievementHookEntries) && IsValidHookTable(MailHookEntries) &&
+        IsValidHookTable(AllGameObjectHookEntries) && IsValidHookTable(DynamicObjectHookEntries),
         "hook tables: a row out of enum order, or a missing name, reason, evidence or commit");
 
+    // In ScriptHookKind order
     constexpr MapThreading::HookTable HookTables[] =
     {
         { AllCreatureHookEntries, std::size(AllCreatureHookEntries) },
@@ -970,6 +1268,21 @@ namespace
         { AllMapHookEntries, std::size(AllMapHookEntries) },
         { AllItemHookEntries, std::size(AllItemHookEntries) },
         { PlayerHookEntries, std::size(PlayerHookEntries) },
+        { ServerHookEntries, std::size(ServerHookEntries) },
+        { GroupHookEntries, std::size(GroupHookEntries) },
+        { MiscHookEntries, std::size(MiscHookEntries) },
+        { GlobalHookEntries, std::size(GlobalHookEntries) },
+        { SessionHookEntries, std::size(SessionHookEntries) },
+        { UnitHookEntries, std::size(UnitHookEntries) },
+        { WorldObjectHookEntries, std::size(WorldObjectHookEntries) },
+        { FormulaHookEntries, std::size(FormulaHookEntries) },
+        { PetHookEntries, std::size(PetHookEntries) },
+        { MovementHookEntries, std::size(MovementHookEntries) },
+        { LootHookEntries, std::size(LootHookEntries) },
+        { AchievementHookEntries, std::size(AchievementHookEntries) },
+        { MailHookEntries, std::size(MailHookEntries) },
+        { AllGameObjectHookEntries, std::size(AllGameObjectHookEntries) },
+        { DynamicObjectHookEntries, std::size(DynamicObjectHookEntries) },
     };
 
     static_assert(std::size(HookTables) == static_cast<std::size_t>(ScriptHookKind::Max),
@@ -979,19 +1292,31 @@ namespace
     // startup report can say it; a script without a certified row for a colour-pass hook it enables is reported.
     constexpr ScriptAllowEntry ScriptEntries[] =
     {
-        { "LFGPlayerScript", ScriptHookKind::Player, MapThreading::ANY_HOOK, MapThreading::AllowScope::World,
-            "refused: changes the LFG manager's queues and player states, shared by every map",
-            "review:LFGPlayerScript hooks call sLFGMgr setters", MapThreading::UNCERTIFIED },
-        { "MidsummerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_UPDATE_ZONE, MapThreading::AllowScope::World,
-            "refused: reads the holiday state and the bonfire table, which game events and bonfire AI change",
-            "review:OnPlayerUpdateZone reads BonfireStateStore and IsHolidayActive", MapThreading::UNCERTIFIED },
-        { "ChatLogScript", ScriptHookKind::Player, MapThreading::ANY_HOOK, MapThreading::AllowScope::AnyDistance,
-            "not reviewed: logs the line; reads the receiver's name, the group leader's name and the guild name",
-            "review:OnPlayerCanUseChat overloads read other objects' names", MapThreading::UNCERTIFIED },
+        { "LFGPlayerScript", ScriptHookKind::Player, MapThreading::ANY_HOOK, MapThreading::AllowScope::Self,
+            "in a colour pass the level, bind and map-change hooks queue their LFG manager and group work for the "
+                "world thread at the end of the tick, finding the player again by GUID; at once otherwise",
+            "review:LFGScripts.cpp gates on Map::IsParallelPhase and queues with MapMgr::AtTickEnd; the map-change "
+                "work is skipped unless the player is still in the world on the map it entered", "87af97f5c" },
+        { "MidsummerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_UPDATE_ZONE, MapThreading::AllowScope::Self,
+            "casts or removes Bonfire's Blessing on the player itself; besides the player it reads the holiday state, "
+                "which changes only on the world thread outside map updates, and the bonfire flags, which are atomic",
+            "review:OnPlayerUpdateZone changes only the player; BonfireStateStore is const and points at "
+                "std::atomic flags; GameEventMgr::StartEvent and StopEvent queue AtTickEnd during a map update",
+            "cc95d312a" },
+        { "ChatLogScript", ScriptHookKind::Player, PLAYERHOOK_CAN_PLAYER_USE_CHAT, MapThreading::AllowScope::Self,
+            "logs a say, yell or emote line of the player; reads the player's name and a config flag",
+            "review:OnPlayerCanUseChat base overload; the chat log is a thread-safe logger", "cc95d312a" },
+        { "ChatLogScript", ScriptHookKind::Player, PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT,
+            MapThreading::AllowScope::AnyDistance,
+            "logs a whisper; besides the speaker it reads only the name of the receiver Player::Whisper already holds, "
+                "which does not change while that player is online",
+            "review:OnPlayerCanUseChat receiver overload; Player::Whisper passes the target it found", "cc95d312a" },
         { "QuestApprenticeAnglerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST,
             MapThreading::AllowScope::Self,
-            "not reviewed: pays the player, updates its achievement criteria and saves it to the database",
-            "review:OnPlayerCompleteQuest calls ModifyMoney and SaveToDB on the player", MapThreading::UNCERTIFIED },
+            "pays the player, updates its own achievement criteria, saves it and sends it a packet, as the core's "
+                "own quest reward and autosave do in the player's update",
+            "review:OnPlayerCompleteQuest calls ModifyMoney, UpdateAchievementCriteria, SaveToDB and SendDirectMessage "
+                "on the player only", "cc95d312a" },
     };
 
     constexpr bool IsValidScriptTable()
@@ -1059,6 +1384,36 @@ char const* MapThreading::GetScriptHookKindName(ScriptHookKind kind)
             return "AllItemScript";
         case ScriptHookKind::Player:
             return "PlayerScript";
+        case ScriptHookKind::Server:
+            return "ServerScript";
+        case ScriptHookKind::Group:
+            return "GroupScript";
+        case ScriptHookKind::Misc:
+            return "MiscScript";
+        case ScriptHookKind::Global:
+            return "GlobalScript";
+        case ScriptHookKind::Session:
+            return "SessionScript";
+        case ScriptHookKind::Unit:
+            return "UnitScript";
+        case ScriptHookKind::WorldObject:
+            return "WorldObjectScript";
+        case ScriptHookKind::Formula:
+            return "FormulaScript";
+        case ScriptHookKind::Pet:
+            return "PetScript";
+        case ScriptHookKind::MovementHandler:
+            return "MovementHandlerScript";
+        case ScriptHookKind::Loot:
+            return "LootScript";
+        case ScriptHookKind::Achievement:
+            return "AchievementScript";
+        case ScriptHookKind::Mail:
+            return "MailScript";
+        case ScriptHookKind::AllGameObject:
+            return "AllGameObjectScript";
+        case ScriptHookKind::DynamicObject:
+            return "DynamicObjectScript";
         default:
             return "unknown script type";
     }

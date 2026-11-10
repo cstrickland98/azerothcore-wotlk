@@ -146,6 +146,20 @@ namespace
         }
     }
 
+    // Scripts of a type without a hook enum, which get every hook: one row (ALL_SCRIPT_HOOKS) covers them all
+    template <class TScript, class IsCertified>
+    void CollectUncertifiedScripts(MapThreading::ScriptHookKind kind, IsCertified const& isCertified,
+        std::vector<UncertifiedScript>& found)
+    {
+        if (!MapThreading::CanFireInColourPass(kind, MapThreading::ALL_SCRIPT_HOOKS))
+            return;
+
+        MapThreading::HookEntry const* entry = MapThreading::FindHook(kind, MapThreading::ALL_SCRIPT_HOOKS);
+        for (auto const& [scriptId, script] : ScriptRegistry<TScript>::ScriptPointerList)
+            if (!isCertified(script->GetName(), kind, MapThreading::ALL_SCRIPT_HOOKS))
+                AddUncertifiedHook(found, script, kind, entry ? entry->name : "an unclassified hook");
+    }
+
     template <class TScript>
     bool IsScriptNameLoaded(std::string_view name)
     {
@@ -158,18 +172,49 @@ namespace
 
     bool IsScriptNameLoaded(MapThreading::ScriptHookKind kind, std::string_view name)
     {
+        using Kind = MapThreading::ScriptHookKind;
         switch (kind)
         {
-            case MapThreading::ScriptHookKind::AllCreature:
+            case Kind::AllCreature:
                 return IsScriptNameLoaded<AllCreatureScript>(name);
-            case MapThreading::ScriptHookKind::AllSpell:
+            case Kind::AllSpell:
                 return IsScriptNameLoaded<AllSpellScript>(name);
-            case MapThreading::ScriptHookKind::AllMap:
+            case Kind::AllMap:
                 return IsScriptNameLoaded<AllMapScript>(name);
-            case MapThreading::ScriptHookKind::AllItem:
+            case Kind::AllItem:
                 return IsScriptNameLoaded<AllItemScript>(name);
-            case MapThreading::ScriptHookKind::Player:
+            case Kind::Player:
                 return IsScriptNameLoaded<PlayerScript>(name);
+            case Kind::Server:
+                return IsScriptNameLoaded<ServerScript>(name);
+            case Kind::Group:
+                return IsScriptNameLoaded<GroupScript>(name);
+            case Kind::Misc:
+                return IsScriptNameLoaded<MiscScript>(name);
+            case Kind::Global:
+                return IsScriptNameLoaded<GlobalScript>(name);
+            case Kind::Session:
+                return IsScriptNameLoaded<SessionScript>(name);
+            case Kind::Unit:
+                return IsScriptNameLoaded<UnitScript>(name);
+            case Kind::WorldObject:
+                return IsScriptNameLoaded<WorldObjectScript>(name);
+            case Kind::Formula:
+                return IsScriptNameLoaded<FormulaScript>(name);
+            case Kind::Pet:
+                return IsScriptNameLoaded<PetScript>(name);
+            case Kind::MovementHandler:
+                return IsScriptNameLoaded<MovementHandlerScript>(name);
+            case Kind::Loot:
+                return IsScriptNameLoaded<LootScript>(name);
+            case Kind::Achievement:
+                return IsScriptNameLoaded<AchievementScript>(name);
+            case Kind::Mail:
+                return IsScriptNameLoaded<MailScript>(name);
+            case Kind::AllGameObject:
+                return IsScriptNameLoaded<AllGameObjectScript>(name);
+            case Kind::DynamicObject:
+                return IsScriptNameLoaded<DynamicObjectScript>(name);
             default:
                 return false;
         }
@@ -284,22 +329,30 @@ void ScriptMgr::CheckMapThreadingScripts()
         return false;
     };
 
+    using Kind = MapThreading::ScriptHookKind;
     std::vector<UncertifiedScript> found;
-    CollectUncertifiedHooks<AllCreatureScript>(MapThreading::ScriptHookKind::AllCreature, isCertified, found);
-    CollectUncertifiedHooks<AllSpellScript>(MapThreading::ScriptHookKind::AllSpell, isCertified, found);
-    CollectUncertifiedHooks<AllMapScript>(MapThreading::ScriptHookKind::AllMap, isCertified, found);
-    CollectUncertifiedHooks<PlayerScript>(MapThreading::ScriptHookKind::Player, isCertified, found);
+    CollectUncertifiedHooks<AllCreatureScript>(Kind::AllCreature, isCertified, found);
+    CollectUncertifiedHooks<AllSpellScript>(Kind::AllSpell, isCertified, found);
+    CollectUncertifiedHooks<AllMapScript>(Kind::AllMap, isCertified, found);
+    CollectUncertifiedHooks<PlayerScript>(Kind::Player, isCertified, found);
+    CollectUncertifiedHooks<ServerScript>(Kind::Server, isCertified, found);
+    CollectUncertifiedHooks<GroupScript>(Kind::Group, isCertified, found);
+    CollectUncertifiedHooks<MiscScript>(Kind::Misc, isCertified, found);
+    CollectUncertifiedHooks<GlobalScript>(Kind::Global, isCertified, found);
+    CollectUncertifiedHooks<SessionScript>(Kind::Session, isCertified, found);
+    CollectUncertifiedHooks<UnitScript>(Kind::Unit, isCertified, found);
+    CollectUncertifiedHooks<WorldObjectScript>(Kind::WorldObject, isCertified, found);
+    CollectUncertifiedHooks<FormulaScript>(Kind::Formula, isCertified, found);
+    CollectUncertifiedHooks<PetScript>(Kind::Pet, isCertified, found);
+    CollectUncertifiedHooks<MovementHandlerScript>(Kind::MovementHandler, isCertified, found);
+    CollectUncertifiedHooks<LootScript>(Kind::Loot, isCertified, found);
+    CollectUncertifiedHooks<AchievementScript>(Kind::Achievement, isCertified, found);
+    CollectUncertifiedHooks<MailScript>(Kind::Mail, isCertified, found);
 
-    // AllItemScript has no hook enum: every AllItemScript gets every hook
-    MapThreading::ScriptHookKind const itemKind = MapThreading::ScriptHookKind::AllItem;
-    if (MapThreading::CanFireInColourPass(itemKind, MapThreading::ALL_ITEM_SCRIPT_HOOKS))
-    {
-        MapThreading::HookEntry const* itemHooks =
-            MapThreading::FindHook(itemKind, MapThreading::ALL_ITEM_SCRIPT_HOOKS);
-        for (auto const& [scriptId, script] : ScriptRegistry<AllItemScript>::ScriptPointerList)
-            if (!isCertified(script->GetName(), itemKind, MapThreading::ALL_ITEM_SCRIPT_HOOKS))
-                AddUncertifiedHook(found, script, itemKind, itemHooks ? itemHooks->name : "an unclassified hook");
-    }
+    // Types without a hook enum: every script of the type gets every hook
+    CollectUncertifiedScripts<AllItemScript>(Kind::AllItem, isCertified, found);
+    CollectUncertifiedScripts<AllGameObjectScript>(Kind::AllGameObject, isCertified, found);
+    CollectUncertifiedScripts<DynamicObjectScript>(Kind::DynamicObject, isCertified, found);
 
     _uncertifiedColourPassScripts.clear();
     for (UncertifiedScript const& entry : found)

@@ -79,33 +79,53 @@ namespace MapThreading
     AllowTable GetSmartEventTable();
     AllowTable GetSmartTargetTable();
 
-    // Script types whose hooks can fire inside a map update. The hooks of every other script type are not classified
-    // yet.
+    // Script types whose hooks can fire inside a map update. The other script types are not classified: their hooks
+    // fire on the world thread (world, database, game event, guild, auction, arena team, ticket, command, account),
+    // only on instance maps (battleground, arena), or from code that already leaves the colour pass (battlefield and
+    // outdoor PvP zone hooks), or the type is attached by name to one object and handled by its lane.
     enum class ScriptHookKind : uint8
     {
-        AllCreature,    // AllCreatureHook
-        AllSpell,       // AllSpellHook
-        AllMap,         // AllMapHook
-        AllItem,        // AllItemScript has no hook enum, see ALL_ITEM_SCRIPT_HOOKS
-        Player,         // PlayerHook
+        AllCreature,        // AllCreatureHook
+        AllSpell,           // AllSpellHook
+        AllMap,             // AllMapHook
+        AllItem,            // AllItemScript has no hook enum, see ALL_SCRIPT_HOOKS
+        Player,             // PlayerHook
+        Server,             // ServerHook
+        Group,              // GroupHook
+        Misc,               // MiscHook
+        Global,             // GlobalHook
+        Session,            // SessionHook
+        Unit,               // UnitHook
+        WorldObject,        // WorldObjectHook
+        Formula,            // FormulaHook
+        Pet,                // PetHook
+        MovementHandler,    // MovementHook
+        Loot,               // LootHook
+        Achievement,        // AchievementHook
+        Mail,               // MailHook
+        AllGameObject,      // AllGameObjectScript has no hook enum, see ALL_SCRIPT_HOOKS
+        DynamicObject,      // DynamicObjectScript has no hook enum, see ALL_SCRIPT_HOOKS
         Max
     };
 
-    // AllItemScript has no hook enum and every AllItemScript gets every hook, so its table has this one entry
-    constexpr uint16 ALL_ITEM_SCRIPT_HOOKS = 0;
+    // AllItemScript, AllGameObjectScript and DynamicObjectScript have no hook enum and every script of those types
+    // gets every hook, so their tables have this one entry
+    constexpr uint16 ALL_SCRIPT_HOOKS = 0;
+    constexpr uint16 ALL_ITEM_SCRIPT_HOOKS = ALL_SCRIPT_HOOKS;
 
     // Where a hook can fire
     enum class HookPass : uint8
     {
         ColourPass,     // inside a colour pass: a script that enables it needs a certified script entry below
         Serial,         // inside a map update, but only in its serial part, or only on maps without colour passes
-        WorldThread     // only outside map updates: startup, the world thread's session update, the character screen
+        WorldThread     // only outside map updates: startup, the world thread's session update, the character
+                        // screen, network threads, the LFG queue update
     };
 
     // One hook of a script type; each table lists every hook of its enum, in enum order
     struct HookEntry
     {
-        uint16 hook;                // the enum value (ALLCREATUREHOOK_*, ALLSPELLHOOK_*, ALLMAPHOOK_*, PLAYERHOOK_*)
+        uint16 hook;                // the enum value (ALLCREATUREHOOK_*, PLAYERHOOK_*, SERVERHOOK_*, ...)
         char const* name;           // the enumerator's name, for reports
         HookPass pass;
         char const* reason;         // one line: where the hook fires
@@ -128,7 +148,7 @@ namespace MapThreading
     // Whether the hook can fire inside a colour pass; a value without an entry counts as yes
     bool CanFireInColourPass(ScriptHookKind kind, uint16 hook);
 
-    // "AllCreatureScript", "AllSpellScript", ...
+    // "AllCreatureScript", "AllSpellScript", "ServerScript", ...
     char const* GetScriptHookKindName(ScriptHookKind kind);
 
     // A script entry with this hook covers every hook the script enables
