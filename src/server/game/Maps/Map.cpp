@@ -30,6 +30,7 @@
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
+#include "MapMgr.h"
 #include "MapWorkerPool.h"
 #include "Metric.h"
 #include "MiscPackets.h"
@@ -473,6 +474,10 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
+    // Lets checked builds log changes this update makes to another map's objects (MT_ASSERT_WRITABLE); one
+    // thread-local store and restore per update
+    MapThreading::ScopedMapUpdate updating(this);
+
     // Before anything else touches objects: the previous tick ended on every thread, so none still holds them
     FreeRetiredObjects();
 
@@ -699,6 +704,20 @@ void Map::RunOnOwner(WorldObject* target, std::function<void(WorldObject*)> fn)
     if (!scratch || MapThreading::IsWritable(target))
     {
         fn(target);
+        return;
+    }
+
+    // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
+    // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
+    if (Map* targetMap = target->FindMap(); targetMap && targetMap != this)
+    {
+        sMapMgr->AtTickEnd([targetMapId = targetMap->GetId(), targetInstanceId = targetMap->GetInstanceId(),
+            targetGuid = target->GetGUID(), fn = std::move(fn)]()
+        {
+            Map* map = sMapMgr->FindMap(targetMapId, targetInstanceId);
+            if (WorldObject* obj = map ? map->FindObjectForDeferredOp(targetGuid) : nullptr)
+                fn(obj);
+        });
         return;
     }
 
@@ -936,6 +955,7 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         context.workerIndex = workerIndex;
         context.gridX = int32(task.x);
         context.gridY = int32(task.y);
+        context.task = MapThreading::NewTaskToken();
         _scratch[workerIndex].currentTask.store(int32(task.y * MAX_NUMBER_OF_GRIDS + task.x),
             std::memory_order_relaxed);
     }
@@ -1012,6 +1032,7 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         context.workerIndex = 0;
         context.gridX = -1;
         context.gridY = -1;
+        context.task = 0;
         _scratch[workerIndex].currentTask.store(-1, std::memory_order_relaxed);
 
         double const ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();

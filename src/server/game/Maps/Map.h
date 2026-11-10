@@ -295,8 +295,9 @@ public:
     {
         return !IsParallelPhase() || MapThreading::IsWritable(obj);
     }
-    // Runs fn(target) now when the current thread may write target, otherwise at the end of the running phase
-    // (target resolved again by GUID, skipped if gone). fn must capture values and GUIDs, never object pointers.
+    // Runs fn(target) now when the current thread may write target, otherwise at the end of the running phase, or at
+    // the end of the tick on the world thread for a target on another map (target resolved again by GUID, skipped if
+    // gone). fn must capture values and GUIDs, never object pointers.
     void RunOnOwner(WorldObject* target, std::function<void(WorldObject*)> fn);
     void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn);
     // Runs fn in the serial step after the running phase when called from a worker of this map, otherwise now

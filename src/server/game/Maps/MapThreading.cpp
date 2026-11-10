@@ -48,6 +48,7 @@ namespace
     struct ViolationSite
     {
         uint64 logged = 0;
+        bool serialLogged = false;      // a serial-step cross-map change at this site was logged (logged once)
         std::unordered_map<uint32 /*mapId*/, uint64> sinceLastSummary;
     };
 
@@ -79,6 +80,17 @@ namespace
 
     std::atomic<uint32> MapUpdatesRunning{0};       // see MapThreading::IsMapUpdateRunning
     thread_local bool InFreeStep = false;           // see MapThreading::InDrainFreeStep
+    std::atomic<uint16> LastTaskToken{0};           // see MapThreading::NewTaskToken
+
+    // Whether obj is on a map, and not on map: objects of another map are changed through MapMgr::AtTickEnd
+    bool IsOnOtherMap(WorldObject const* obj, Map const* map)
+    {
+        if (!obj || !map)
+            return false;
+
+        Map const* const objectMap = obj->FindMap();
+        return objectMap && objectMap != map;
+    }
 
     MapThreading::ViolationMode GetViolationMode()
     {
@@ -104,8 +116,9 @@ namespace
         return dx * dx + dy * dy;
     }
 
+    // The object's grid and distance are left unset for an object on another map, where they mean nothing
     MapThreading::ViolationInfo MakeViolationInfo(MapThreading::Context const& context, char const* rule,
-        char const* site, uint32 mapId, MapThreading::ViolationMode mode, WorldObject const* obj)
+        char const* site, uint32 mapId, MapThreading::ViolationMode mode, WorldObject const* obj, bool otherMap)
     {
         MapThreading::ViolationInfo info;
         info.rule = rule;
@@ -114,7 +127,7 @@ namespace
         info.taskGridX = context.gridX;
         info.taskGridY = context.gridY;
         info.mode = mode;
-        if (obj)
+        if (obj && !otherMap)
         {
             Map::GetObjectGridCoord(obj, info.objectGridX, info.objectGridY);
             info.distance = std::sqrt(SquaredGridUnitsFromTaskGrid(context, obj->GetPositionX(),
@@ -150,13 +163,16 @@ bool MapThreading::IsWritable(WorldObject const* obj)
     if (!context.map || !obj)
         return true;
 
-    if (obj->FindMap() != context.map)
-        return true;
+    // Another map updates on its own thread, maybe at this moment. An object with no map yet is being created: the
+    // rule for objects outside the world below decides
+    if (IsOnOtherMap(obj, context.map))
+        return false;
 
-    // An object outside the world (being created, or already removed this tick) is reachable only through whoever
-    // holds its pointer; its position says nothing about which task may write it
+    // An object outside the world (being created, or already removed this tick) has no position that says which task
+    // owns it: it belongs to the task that created it or took it out of the world, and to no other. AddToWorld clears
+    // the owner, and a task token is never 0, so an object that left the world in a serial step belongs to no task.
     if (!obj->IsInWorld())
-        return true;
+        return context.task && obj->GetOutOfWorldOwnerTask() == context.task;
 
     int32 gridX = 0;
     int32 gridY = 0;
@@ -188,7 +204,8 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
     Context const& context = CurrentContext;
     uint32 const mapId = context.map ? context.map->GetId() : 0;
     ViolationMode const mode = GetViolationMode();
-    char const* const rule = RULE_WRITE_NOT_OWNED;
+    bool const otherMap = IsOnOtherMap(obj, context.map);
+    char const* const rule = otherMap ? RULE_CROSS_MAP_WRITE : RULE_WRITE_NOT_OWNED;
 
     if (!site)
         site = "?";
@@ -218,7 +235,7 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
             return;
     }
 
-    ViolationInfo const info = MakeViolationInfo(context, rule, site, mapId, mode, obj);
+    ViolationInfo const info = MakeViolationInfo(context, rule, site, mapId, mode, obj, otherMap);
     if (sink)
     {
         sink(info);
@@ -228,13 +245,22 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
     std::string const object = obj ? Acore::StringFormat("'{}' ({})", obj->GetName(), obj->GetGUID().ToString())
         : std::string("<null>");
 
+    // Where the object is: another map, or a grid and how far it is from the task's
+    std::string where;
+    if (otherMap)
+        where = Acore::StringFormat("on map {} instance {}, which updates on its own thread", obj->FindMap()->GetId(),
+            obj->FindMap()->GetInstanceId());
+    else
+        where = Acore::StringFormat("in grid [{},{}]{}, {:.1f} yd from the task's grid (reach {:.1f} yd)",
+            info.objectGridX, info.objectGridY, obj && !obj->IsInWorld() ? " (not in the world, owned by another task)"
+            : "", info.distance, SIZE_OF_GRIDS / 2.0f);
+
     std::string const message = Acore::StringFormat("{}: map {}, colour pass {}, grid task [{},{}], rev {}: {} "
-        "changed {} in grid [{},{}], {:.1f} yd from the task's grid (reach {:.1f} yd).\n"
+        "changed {} {}.\n"
         "  This is a missing map-threading rule (a fork feature), not a script bug. See doc/MapThreading.md.\n"
         "  To keep the server up: MapUpdate.ThreadsPerMap.OnViolation = Degrade, or MapUpdate.ThreadsPerMap = 1.",
         info.rule, info.mapId, ColourOf(info.taskGridX, info.taskGridY), info.taskGridX, info.taskGridY,
-        GitRevision::GetHash(), info.site, object, info.objectGridX, info.objectGridY, info.distance,
-        SIZE_OF_GRIDS / 2.0f);
+        GitRevision::GetHash(), info.site, object, where);
 
     switch (info.mode)
     {
@@ -251,10 +277,75 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
     }
 }
 
+uint16 MapThreading::NewTaskToken()
+{
+    // Relaxed: the token only has to differ from the other running tasks' tokens, which fetch_add alone ensures
+    uint16 token = 0;
+    while (!token)
+        token = uint16(LastTaskToken.fetch_add(1, std::memory_order_relaxed) + 1);
+
+    return token;
+}
+
+bool MapThreading::IsCrossMapWrite(WorldObject const* obj)
+{
+    return IsOnOtherMap(obj, CurrentContext.updatingMap);
+}
+
+void MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObject const* obj)
+{
+    Context const& context = CurrentContext;
+    uint32 const mapId = context.updatingMap ? context.updatingMap->GetId() : 0;
+    char const* const rule = RULE_CROSS_MAP_WRITE;
+
+    if (!site)
+        site = "?";
+
+    ViolationSink sink;
+    bool log = false;
+    {
+        std::lock_guard<std::mutex> guard(ViolationLock);
+        ViolationSite& entry = ViolationSites[Acore::StringFormat("{} {}", rule, site)];
+        ++entry.sinceLastSummary[mapId];
+        if (CurrentViolationSink)
+            sink = CurrentViolationSink;
+        else if (!entry.serialLogged)
+        {
+            entry.serialLogged = true;
+            log = true;
+        }
+    }
+
+    if (sink)
+    {
+        sink(MakeViolationInfo(context, rule, site, mapId, ViolationMode::Report, obj, true));
+        return;
+    }
+
+    Map const* const objectMap = obj ? obj->FindMap() : nullptr;
+    if (!log || !objectMap)
+        return;
+
+    LOG_WARN("maps.threading", "{}: map {} serial step, rev {}: {} changed '{}' ({}) on map {} instance {}. The "
+        "change was made; this site is logged once.\n  Change another map's objects through MapMgr::AtTickEnd. See "
+        "doc/MapThreading.md.\n  Stack{}", rule, mapId, GitRevision::GetHash(), site, obj->GetName(),
+        obj->GetGUID().ToString(), objectMap->GetId(), objectMap->GetInstanceId(), CaptureStackOffsets());
+}
+
 void MapThreading::SetViolationSink(ViolationSink sink)
 {
     std::lock_guard<std::mutex> guard(ViolationLock);
     CurrentViolationSink = std::move(sink);
+}
+
+MapThreading::ScopedMapUpdate::ScopedMapUpdate(Map* map) : _previous(CurrentContext.updatingMap)
+{
+    CurrentContext.updatingMap = map;
+}
+
+MapThreading::ScopedMapUpdate::~ScopedMapUpdate()
+{
+    CurrentContext.updatingMap = _previous;
 }
 
 MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint8 colour, int32 gridX, int32 gridY)
@@ -269,6 +360,7 @@ MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint
     context.workerIndex = 0;
     context.gridX = gridX;
     context.gridY = gridY;
+    context.task = NewTaskToken();
 }
 
 MapThreading::ScopedColourPass::~ScopedColourPass()

@@ -500,6 +500,12 @@ public:
 #endif
     }
 
+    // While the object is out of the world: the token of the colour-pass task that created it or took it out of the
+    // world (MapThreading::Context::task), the only task that may change it until it enters the world again; 0 when
+    // that happened outside a colour pass. Read only while the object is out of the world. See
+    // MapThreading::IsWritable.
+    [[nodiscard]] uint16 GetOutOfWorldOwnerTask() const { return _outOfWorldOwnerTask; }
+
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint(WorldObject const* searcher, float& x, float& y, float& z, float searcher_size, float distance2d, float absAngle, float controlZ = 0, Position const* startPos = nullptr) const;
@@ -836,6 +842,12 @@ private:
 
     uint16 m_notifyflags;
     uint16 m_executed_notifies;
+
+    // See GetOutOfWorldOwnerTask. A plain field: only the task that owns the object writes it (constructor,
+    // WorldObject::AddToWorld, which clears it, and RemoveFromWorld), and a task that reads it while another writes it
+    // is already changing an object it does not own: it reads the old or the new token, neither of which is its own,
+    // and the check reports it. Placed after the two notify fields, it takes padding that was already there.
+    uint16 _outOfWorldOwnerTask;
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 

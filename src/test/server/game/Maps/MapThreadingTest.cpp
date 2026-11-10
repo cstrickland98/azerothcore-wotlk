@@ -289,23 +289,143 @@ TEST_F(MapThreadingTest, IsWritable_NeighbourGridHalfOwned)
     EXPECT_FALSE(MapThreading::IsWritable(beyond));
 }
 
-// Another map's objects are that map's business; this check does not judge them
+// Another map updates on its own thread: none of its objects is writable from this map's colour pass, wherever
+// they stand
 TEST_F(MapThreadingTest, IsWritable_ObjectOnAnotherMap)
 {
-    TestCreature* creature = MakeCreature(_otherMap, TASK_X + 4.5f, TASK_Y + 0.5f);
+    TestCreature* far = MakeCreature(_otherMap, TASK_X + 4.5f, TASK_Y + 0.5f);
+    TestCreature* sameGrid = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
     MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(MapThreading::IsWritable(far));
+    EXPECT_FALSE(MapThreading::IsWritable(sameGrid));
+}
+
+// The other map's own task may write them as usual
+TEST_F(MapThreadingTest, IsWritable_ObjectOnAnotherMap_WritableByThatMapsTask)
+{
+    TestCreature* creature = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
+
+    MapThreading::ScopedColourPass pass(_otherMap, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
     EXPECT_TRUE(MapThreading::IsWritable(creature));
 }
 
-// An object outside the world is reachable only through whoever holds its pointer
-TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld)
+// Each task gets its own token, never 0, also a later task of the same grid
+TEST_F(MapThreadingTest, ScopedColourPass_GivesEachTaskItsOwnToken)
 {
-    TestCreature* creature = MakeCreature(_map, TASK_X + 4.5f, TASK_Y + 0.5f);
+    EXPECT_EQ(MapThreading::Current().task, 0);
+
+    uint16 first = 0;
+    {
+        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        first = MapThreading::Current().task;
+        EXPECT_NE(first, 0);
+    }
+
+    EXPECT_EQ(MapThreading::Current().task, 0);
+
+    MapThreading::ScopedColourPass again(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_NE(MapThreading::Current().task, 0);
+    EXPECT_NE(MapThreading::Current().task, first);
+}
+
+// A grid whose task owns the world origin, where a new creature stands until it is moved: such a task may make
+// the setup writes of MakeCreature
+constexpr int32 ORIGIN_X = 32;
+constexpr int32 ORIGIN_Y = 32;
+
+// An object created outside a colour pass and out of the world belongs to no task
+TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld_CreatedOutsidePass)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
     creature->SetInWorld(false);
+    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), 0);
 
     MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(MapThreading::IsWritable(creature));
+}
+
+// The creating task owns an object out of the world wherever it stands: its position says nothing yet
+TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld_OwnedByCreatingTask)
+{
+    MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+    TestCreature* creature = MakeCreature(_map, ORIGIN_X + 4.5f, ORIGIN_Y + 0.5f);
+    creature->SetInWorld(false);
+
+    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), MapThreading::Current().task);
     EXPECT_TRUE(MapThreading::IsWritable(creature));
+
+    // Back in the world, the position decides again
+    creature->SetInWorld(true);
+    EXPECT_FALSE(MapThreading::IsWritable(creature));
+    creature->SetInWorld(false);
+}
+
+// No other task owns it, also not a later task of the same grid
+TEST_F(MapThreadingTest, IsWritable_ObjectNotInWorld_NotOwnedByOtherTask)
+{
+    TestCreature* creature = nullptr;
+    {
+        MapThreading::ScopedColourPass creator(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        creature = MakeCreature(_map, ORIGIN_X + 0.5f, ORIGIN_Y + 0.5f);
+        creature->SetInWorld(false);
+    }
+
+    {
+        MapThreading::ScopedColourPass neighbour(_map, ColourOf(ORIGIN_X + 1, ORIGIN_Y), ORIGIN_X + 1, ORIGIN_Y);
+        EXPECT_FALSE(MapThreading::IsWritable(creature));
+    }
+
+    MapThreading::ScopedColourPass sameGrid(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+    EXPECT_FALSE(MapThreading::IsWritable(creature));
+}
+
+// The task that takes an object out of the world owns it from then on
+TEST_F(MapThreadingTest, IsWritable_ObjectRemovedFromWorld_OwnedByRemovingTask)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+
+    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    // TestCreature skips the world bookkeeping; the base class records the owner
+    creature->WorldObject::RemoveFromWorld();
+
+    ASSERT_FALSE(creature->IsInWorld());
+    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), MapThreading::Current().task);
+    EXPECT_TRUE(MapThreading::IsWritable(creature));
+}
+
+// Taken out of the world in a serial step, it belongs to no task of the next pass
+TEST_F(MapThreadingTest, IsWritable_ObjectRemovedInSerialStep_NoTaskOwnsIt)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    creature->WorldObject::RemoveFromWorld();
+
+    ASSERT_FALSE(creature->IsInWorld());
+    EXPECT_EQ(creature->GetOutOfWorldOwnerTask(), 0);
+
+    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_FALSE(MapThreading::IsWritable(creature));
+}
+
+// Serial steps: a change to another map's object is flagged for the once-per-site log, one on the updating map is not
+TEST_F(MapThreadingTest, IsCrossMapWrite_OnlyInsideAMapUpdate)
+{
+    TestCreature* own = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    TestCreature* other = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
+
+    EXPECT_FALSE(MapThreading::IsCrossMapWrite(other));
+    EXPECT_FALSE(MapThreading::IsCrossMapWrite(nullptr));
+
+    {
+        MapThreading::ScopedMapUpdate updating(_map);
+        EXPECT_EQ(MapThreading::Current().updatingMap, _map);
+        EXPECT_TRUE(MapThreading::IsCrossMapWrite(other));
+        EXPECT_FALSE(MapThreading::IsCrossMapWrite(own));
+        EXPECT_FALSE(MapThreading::IsCrossMapWrite(nullptr));
+    }
+
+    EXPECT_EQ(MapThreading::Current().updatingMap, nullptr);
+    EXPECT_FALSE(MapThreading::IsCrossMapWrite(other));
 }
 
 TEST_F(MapThreadingTest, IsWritable_NullObject)

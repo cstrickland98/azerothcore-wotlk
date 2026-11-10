@@ -64,13 +64,14 @@
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
 
-// Items are Objects but not WorldObjects and have no grid; only world objects are checked.
+// Items are Objects but not WorldObjects and have no grid; only world objects are checked. Checked in colour passes,
+// and in the serial steps of a map update for changes to another map's objects.
 #ifdef ACORE_MAP_THREAD_CHECKS
 #define MT_ASSERT_FIELDS_WRITABLE() \
     do \
     { \
-        if (MapThreading::InParallelPhase() && isType(TYPEMASK_UNIT | TYPEMASK_PLAYER | TYPEMASK_GAMEOBJECT | \
-            TYPEMASK_DYNAMICOBJECT | TYPEMASK_CORPSE)) \
+        if ((MapThreading::InParallelPhase() || MapThreading::Current().updatingMap) && \
+            isType(TYPEMASK_UNIT | TYPEMASK_PLAYER | TYPEMASK_GAMEOBJECT | TYPEMASK_DYNAMICOBJECT | TYPEMASK_CORPSE)) \
             MT_ASSERT_WRITABLE(static_cast<WorldObject const*>(this)); \
     } while (0)
 #else
@@ -1112,7 +1113,8 @@ WorldObject::WorldObject() : WorldLocation(),
     LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), m_zoneScript(nullptr),
     _zoneId(0), _areaId(0), _floorZ(INVALID_HEIGHT), _outdoors(false), _liquidData(), _updatePositionData(false), m_transport(nullptr),
     m_currMap(nullptr), _heartbeatTimer(HEARTBEAT_INTERVAL), m_InstanceId(0), m_phaseMask(PHASEMASK_NORMAL), m_useCombinedPhases(true),
-    m_notifyflags(0), m_executed_notifies(0), _objectVisibilityContainer(this)
+    m_notifyflags(0), m_executed_notifies(0), _outOfWorldOwnerTask(MapThreading::Current().task),
+    _objectVisibilityContainer(this)
 {
     m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE | GHOST_VISIBILITY_GHOST);
     m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
@@ -1269,6 +1271,9 @@ void WorldObject::ProcessPositionDataChanged(PositionFullTerrainStatus const& da
 void WorldObject::AddToWorld()
 {
     Object::AddToWorld();
+    // In the world the position decides who owns it. Cleared after Object::AddToWorld, so the adding task still owns
+    // the object up to the moment it is in the world
+    _outOfWorldOwnerTask = 0;
 #ifdef ACORE_DRAIN_BACKSTOP
     _enteredWorld = true;
 #endif
@@ -1284,6 +1289,10 @@ void WorldObject::RemoveFromWorld()
 {
     if (!IsInWorld())
         return;
+
+    // Out of the world the object belongs to the task removing it (none in a serial step). Set while it is still in
+    // the world, so there is no moment out of the world with a stale owner
+    _outOfWorldOwnerTask = MapThreading::Current().task;
 
     RemoveFromMapVisibilityOverrideContainers();
 

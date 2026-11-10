@@ -50,6 +50,8 @@ namespace MapThreading
         uint32 workerIndex = 0;     // slot into the map's per-worker scratch; 0 is the map's own update thread
         int32 gridX = -1;           // grid of the task being run; -1 outside a task
         int32 gridY = -1;
+        uint16 task = 0;            // token of the task being run (NewTaskToken); 0 outside a task
+        Map* updatingMap = nullptr; // map whose Update this thread runs, serial steps included; nullptr outside one
     };
 
     // What a broken threading rule does (MapUpdate.ThreadsPerMap.OnViolation)
@@ -62,6 +64,7 @@ namespace MapThreading
 
     // Rule IDs, named in every message so a hit can be looked up in doc/MapThreading.md
     constexpr char const* RULE_WRITE_NOT_OWNED = "MT-R01";   // a task changed an object it does not own
+    constexpr char const* RULE_CROSS_MAP_WRITE = "MT-R03";   // a map update changed an object on another map
 
     // One broken rule, as ReportViolation logs it or hands it to the sink
     struct ViolationInfo
@@ -81,11 +84,28 @@ namespace MapThreading
 
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr
+    // Whether the running task may change obj. True outside a phase. In a phase:
+    // - an object on another map never is: that map updates on its own thread (change it through MapMgr::AtTickEnd);
+    // - an object not in the world is the task's only if the task created it or took it out of the world
+    //   (WorldObject::GetOutOfWorldOwnerTask): whoever holds its pointer otherwise may be running at the same time;
+    // - an object in the world is the task's when it is in the task's grid or the half of a neighbour grid facing it.
     bool IsWritable(WorldObject const* obj);
     // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a phase.
     bool IsPositionWritable(float x, float y);
-    // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it
+    // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it. The rule
+    // is RULE_CROSS_MAP_WRITE when obj is on another map than the running task's, otherwise RULE_WRITE_NOT_OWNED.
     void ReportViolation(char const* site, WorldObject const* obj);
+
+    // A token for a grid task about to run, never 0. Tokens wrap after 65535 tasks, so tasks running at the same time
+    // (one pass of every map) never share one.
+    uint16 NewTaskToken();
+
+    // Whether obj is on another map than the one whose update this thread runs outside a colour pass (a serial step).
+    // Such a change is performed as before, and logged once per site through ReportSerialCrossMapWrite.
+    bool IsCrossMapWrite(WorldObject const* obj);
+    // Logs a serial-step change of an object on another map once per site (RULE_CROSS_MAP_WRITE) and counts it for
+    // the summary. Never degrades or stops: the change is performed, as with MapUpdate.Threads > 1 upstream.
+    void ReportSerialCrossMapWrite(char const* site, WorldObject const* obj);
     std::string TakeViolationSummary(Map const* map);                 // "site=count, ..." for this map since the last call, busiest first
 
     // Test seam: while a sink is set, ReportViolation counts each hit for the summary and hands it to the sink
@@ -93,8 +113,24 @@ namespace MapThreading
     // normal handling. The sink runs on the reporting thread; set it while no map runs colour passes.
     void SetViolationSink(ViolationSink sink);
 
+    // Marks the current thread as running map's update (Context::updatingMap) for its scope, restoring the previous
+    // value after. Map::Update holds one; tests use it as a seam for the serial-step checks.
+    class ScopedMapUpdate
+    {
+    public:
+        explicit ScopedMapUpdate(Map* map);
+        ~ScopedMapUpdate();
+
+        ScopedMapUpdate(ScopedMapUpdate const&) = delete;
+        ScopedMapUpdate& operator=(ScopedMapUpdate const&) = delete;
+
+    private:
+        Map* _previous;
+    };
+
     // Test seam: makes the current thread look like the grid task of (gridX, gridY) in a colour pass of map, for the
-    // checks above, and restores the previous context when it goes out of scope. It sets the thread's context only:
+    // checks above, and restores the previous context when it goes out of scope. The task gets a new token, so an
+    // object constructed in the scope belongs to it. It sets the thread's context only:
     // map->IsParallelPhase() stays false, so Map::CanWriteNow, RunOnOwner and DeferToPhaseEnd behave as outside a
     // phase. colour must be the grid's own, (gridX & 1) | ((gridY & 1) << 1); it is asserted, not stored.
     class ScopedColourPass
@@ -218,9 +254,20 @@ namespace MapThreading
     }
 }
 
+// In a colour pass: reports a change the running task may not make. In a serial step of a map update: logs, once per
+// site, a change of an object on another map, and lets it happen.
 #ifdef ACORE_MAP_THREAD_CHECKS
 #define MT_ASSERT_WRITABLE(obj) \
-    do { if (MapThreading::InParallelPhase() && !MapThreading::IsWritable(obj)) MapThreading::ReportViolation(__FUNCTION__, obj); } while (0)
+    do \
+    { \
+        if (MapThreading::InParallelPhase()) \
+        { \
+            if (!MapThreading::IsWritable(obj)) \
+                MapThreading::ReportViolation(__FUNCTION__, obj); \
+        } \
+        else if (MapThreading::IsCrossMapWrite(obj)) \
+            MapThreading::ReportSerialCrossMapWrite(__FUNCTION__, obj); \
+    } while (0)
 #else
 #define MT_ASSERT_WRITABLE(obj) ((void)0)
 #endif
