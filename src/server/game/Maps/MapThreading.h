@@ -94,6 +94,27 @@ namespace MapThreading
     bool IsWritable(WorldObject const* obj);
     // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a phase.
     bool IsPositionWritable(float x, float y);
+    // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
+    // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; true when obj has no
+    // valid grid.
+    bool IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY);
+
+    // A number for one update of a map that runs colour passes: never 0, and different for every update of every map,
+    // so an object that changes maps cannot match its new map's number by chance (it wraps after 2^32 updates)
+    uint32 NewUpdateTick();
+
+    // What a grid task does with an object of its list, see ClaimUpdate
+    enum class TaskUpdate : uint8
+    {
+        Run,        // update it now; the object is stamped with the tick
+        Skip,       // it was already updated this tick
+        Epilogue    // it left the running task's owned area before the task reached it: the serial epilogue updates it
+    };
+
+    // Claims obj's update in tick for the running task, so every object updates exactly once per tick, as with one
+    // thread: a task skips an object already stamped with this tick, and hands one it may no longer change to the
+    // serial epilogue. Outside a colour pass (the epilogue) every object not yet stamped runs.
+    TaskUpdate ClaimUpdate(WorldObject* obj, uint32 tick);
     // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it. The rule
     // is RULE_CROSS_MAP_WRITE when obj is on another map than the running task's, otherwise RULE_WRITE_NOT_OWNED.
     void ReportViolation(char const* site, WorldObject const* obj);

@@ -83,6 +83,7 @@ namespace
     std::atomic<uint32> MapUpdatesRunning{0};       // see MapThreading::IsMapUpdateRunning
     thread_local bool InFreeStep = false;           // see MapThreading::InDrainFreeStep
     std::atomic<uint16> LastTaskToken{0};           // see MapThreading::NewTaskToken
+    std::atomic<uint32> LastUpdateTick{0};          // see MapThreading::NewUpdateTick
     thread_local bool PairLockedWrite = false;      // see MapThreading::ScopedPairLockedWrite
 
     // Whether obj is on a map, and not on map: objects of another map are changed through MapMgr::AtTickEnd
@@ -107,16 +108,21 @@ namespace
         return MapThreading::ViolationMode::Report;
     }
 
-    // Squared distance from the running task's grid to the position, in grid units; grid g spans [g, g + 1) the
-    // way Acore::ComputeGridCoord lays them out
-    float SquaredGridUnitsFromTaskGrid(MapThreading::Context const& context, float x, float y)
+    // Squared distance from grid (gridX, gridY) to the position, in grid units; grid g spans [g, g + 1) the way
+    // Acore::ComputeGridCoord lays them out
+    float SquaredGridUnitsFromGrid(int32 gridX, int32 gridY, float x, float y)
     {
         float const gridUnitsX = float(CENTER_GRID_ID) - x / SIZE_OF_GRIDS;
         float const gridUnitsY = float(CENTER_GRID_ID) - y / SIZE_OF_GRIDS;
 
-        float const dx = std::max({ float(context.gridX) - gridUnitsX, 0.0f, gridUnitsX - float(context.gridX + 1) });
-        float const dy = std::max({ float(context.gridY) - gridUnitsY, 0.0f, gridUnitsY - float(context.gridY + 1) });
+        float const dx = std::max({ float(gridX) - gridUnitsX, 0.0f, gridUnitsX - float(gridX + 1) });
+        float const dy = std::max({ float(gridY) - gridUnitsY, 0.0f, gridUnitsY - float(gridY + 1) });
         return dx * dx + dy * dy;
+    }
+
+    float SquaredGridUnitsFromTaskGrid(MapThreading::Context const& context, float x, float y)
+    {
+        return SquaredGridUnitsFromGrid(context.gridX, context.gridY, x, y);
     }
 
     // The object's grid and distance are left unset for an object on another map, where they mean nothing
@@ -196,19 +202,7 @@ bool MapThreading::IsWritable(WorldObject const* obj)
     if (!obj->IsInWorld())
         return context.task && obj->GetOutOfWorldOwnerTask() == context.task;
 
-    int32 gridX = 0;
-    int32 gridY = 0;
-    if (!Map::GetObjectGridCoord(obj, gridX, gridY))
-        return true;
-
-    if (gridX == context.gridX && gridY == context.gridY)
-        return true;
-
-    if (std::abs(gridX - context.gridX) > 1 || std::abs(gridY - context.gridY) > 1)
-        return false;
-
-    // A neighbour grid can touch two tasks of the running colour: each owns the half facing it
-    return IsPositionWritable(obj->GetPositionX(), obj->GetPositionY());
+    return IsInOwnedArea(obj, context.gridX, context.gridY);
 }
 
 bool MapThreading::IsPositionWritable(float x, float y)
@@ -219,6 +213,45 @@ bool MapThreading::IsPositionWritable(float x, float y)
 
     // Strictly under half a grid: two tasks of one colour are a full grid apart, their halves never meet
     return SquaredGridUnitsFromTaskGrid(context, x, y) < 0.25f;
+}
+
+bool MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY)
+{
+    int32 objectGridX = 0;
+    int32 objectGridY = 0;
+    if (!Map::GetObjectGridCoord(obj, objectGridX, objectGridY))
+        return true;
+
+    if (objectGridX == gridX && objectGridY == gridY)
+        return true;
+
+    if (std::abs(objectGridX - gridX) > 1 || std::abs(objectGridY - gridY) > 1)
+        return false;
+
+    // A neighbour grid can touch two tasks of one colour: each owns the half facing it, strictly under half a grid
+    return SquaredGridUnitsFromGrid(gridX, gridY, obj->GetPositionX(), obj->GetPositionY()) < 0.25f;
+}
+
+uint32 MapThreading::NewUpdateTick()
+{
+    // Relaxed: the number only has to differ from every other update's, which fetch_add alone ensures
+    uint32 tick = 0;
+    while (!tick)
+        tick = LastUpdateTick.fetch_add(1, std::memory_order_relaxed) + 1;
+
+    return tick;
+}
+
+MapThreading::TaskUpdate MapThreading::ClaimUpdate(WorldObject* obj, uint32 tick)
+{
+    if (obj->GetLastUpdateTick() == tick)
+        return TaskUpdate::Skip;
+
+    if (!IsWritable(obj))
+        return TaskUpdate::Epilogue;
+
+    obj->SetLastUpdateTick(tick);
+    return TaskUpdate::Run;
 }
 
 void MapThreading::ReportViolation(char const* site, WorldObject const* obj)

@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace testing;
@@ -474,3 +475,159 @@ TEST_F(MapThreadingTest, IsWritable_NullObject)
 }
 
 } // namespace
+
+// The owned area of a grid task, asked for any grid, gives the answer IsWritable gives inside that grid's task
+TEST_F(MapThreadingTest, IsInOwnedArea_MatchesIsWritableOfThatTask)
+{
+    std::vector<TestCreature*> creatures = {
+        MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f),
+        MakeCreature(_map, TASK_X + 1 + Yards(HALF_GRID_YARDS - 0.5f), TASK_Y + 0.5f),
+        MakeCreature(_map, TASK_X + 1 + Yards(HALF_GRID_YARDS + 0.5f), TASK_Y + 0.5f),
+        MakeCreature(_map, TASK_X - Yards(HALF_GRID_YARDS - 0.5f), TASK_Y - Yards(HALF_GRID_YARDS - 0.5f)),
+        MakeCreature(_map, TASK_X + 4.5f, TASK_Y + 0.5f)
+    };
+
+    for (int32 taskX = TASK_X - 1; taskX <= TASK_X + 1; ++taskX)
+    {
+        for (int32 taskY = TASK_Y - 1; taskY <= TASK_Y + 1; ++taskY)
+        {
+            MapThreading::ScopedColourPass pass(_map, ColourOf(taskX, taskY), taskX, taskY);
+            for (TestCreature* creature : creatures)
+            {
+                EXPECT_EQ(MapThreading::IsInOwnedArea(creature, taskX, taskY), MapThreading::IsWritable(creature))
+                    << "task [" << taskX << "," << taskY << "] creature at (" << creature->GetPositionX() << ", "
+                    << creature->GetPositionY() << ")";
+            }
+        }
+    }
+}
+
+// Update numbers are never 0 (the stamp of an object never updated) and never repeat
+TEST_F(MapThreadingTest, NewUpdateTick_NeverZeroNeverRepeated)
+{
+    uint32 const first = MapThreading::NewUpdateTick();
+    uint32 const second = MapThreading::NewUpdateTick();
+    EXPECT_NE(first, 0u);
+    EXPECT_NE(second, 0u);
+    EXPECT_NE(first, second);
+}
+
+// A task runs an object in its owned area once per tick, and runs it again in the next tick
+TEST_F(MapThreadingTest, ClaimUpdate_RunsOncePerTick)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    uint32 const tick = MapThreading::NewUpdateTick();
+
+    MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Run);
+    EXPECT_EQ(creature->GetLastUpdateTick(), tick);
+    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Skip);
+
+    EXPECT_EQ(MapThreading::ClaimUpdate(creature, MapThreading::NewUpdateTick()), MapThreading::TaskUpdate::Run);
+}
+
+// An object that left the task's owned area goes to the serial epilogue unstamped; the epilogue runs it
+TEST_F(MapThreadingTest, ClaimUpdate_OutsideOwnedArea_GoesToEpilogue)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 2.5f, TASK_Y + 0.5f);
+    uint32 const tick = MapThreading::NewUpdateTick();
+
+    {
+        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Epilogue);
+        EXPECT_NE(creature->GetLastUpdateTick(), tick);
+    }
+
+    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Run);
+    EXPECT_EQ(MapThreading::ClaimUpdate(creature, tick), MapThreading::TaskUpdate::Skip);
+}
+
+// Every object updates exactly once per tick, as with one thread, however objects move between the passes: knocked
+// out of their grid before their task ran, into an earlier or a later colour's grid, or listed by two tasks
+TEST_F(MapThreadingTest, Property_EveryObjectUpdatesOnce)
+{
+    // A 4x4 block of grids, each grid task listing the creatures that stand in its grid when the tasks are built
+    constexpr int32 FIRST_X = TASK_X - 1;
+    constexpr int32 FIRST_Y = TASK_Y - 1;
+    constexpr int32 BLOCK = 4;
+    constexpr std::array<std::array<float, 2>, 4> OFFSETS = { { { 0.5f, 0.5f }, { 0.1f, 0.9f }, { 0.95f, 0.2f },
+        { 0.6f, 0.02f } } };
+
+    struct GridTask
+    {
+        int32 gridX = 0;
+        int32 gridY = 0;
+        std::vector<TestCreature*> objects;
+    };
+
+    std::vector<GridTask> tasks;
+    std::vector<TestCreature*> creatures;
+    for (int32 gridX = FIRST_X; gridX < FIRST_X + BLOCK; ++gridX)
+    {
+        for (int32 gridY = FIRST_Y; gridY < FIRST_Y + BLOCK; ++gridY)
+        {
+            GridTask& task = tasks.emplace_back();
+            task.gridX = gridX;
+            task.gridY = gridY;
+            for (std::array<float, 2> const& offset : OFFSETS)
+            {
+                TestCreature* creature = MakeCreature(_map, gridX + offset[0], gridY + offset[1]);
+                task.objects.push_back(creature);
+                creatures.push_back(creature);
+            }
+        }
+    }
+
+    // Some creatures listed by a second task too, as if a controller group root's task had taken them
+    for (std::size_t i = 0; i < tasks.size(); i += 3)
+        tasks[(i + 1) % tasks.size()].objects.push_back(tasks[i].objects.front());
+
+    std::unordered_map<WorldObject*, uint32> updates;
+    std::vector<WorldObject*> epilogue;
+    uint32 const tick = MapThreading::NewUpdateTick();
+
+    for (uint8 colour = 0; colour < 4; ++colour)
+    {
+        for (GridTask& task : tasks)
+        {
+            if (ColourOf(task.gridX, task.gridY) != colour)
+                continue;
+
+            MapThreading::ScopedColourPass pass(_map, colour, task.gridX, task.gridY);
+            for (TestCreature* creature : task.objects)
+            {
+                switch (MapThreading::ClaimUpdate(creature, tick))
+                {
+                    case MapThreading::TaskUpdate::Run:
+                        ++updates[creature];
+                        break;
+                    case MapThreading::TaskUpdate::Epilogue:
+                        epilogue.push_back(creature);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        // End of the pass: knock a few creatures two grids away, so they leave the owned area of the task that
+        // lists them, whether it ran already or not
+        for (std::size_t i = colour; i < creatures.size(); i += 5)
+        {
+            GridCoord const grid = Acore::ComputeGridCoord(creatures[i]->GetPositionX(),
+                creatures[i]->GetPositionY());
+            int32 const gridX = FIRST_X + (int32(grid.x_coord) - FIRST_X + 2) % BLOCK;
+            int32 const gridY = FIRST_Y + (int32(grid.y_coord) - FIRST_Y + 1) % BLOCK;
+            creatures[i]->Relocate(WorldCoord(gridX + 0.5f), WorldCoord(gridY + 0.5f), 0.0f);
+        }
+    }
+
+    // The serial epilogue, outside every colour pass
+    for (WorldObject* obj : epilogue)
+        if (MapThreading::ClaimUpdate(obj, tick) == MapThreading::TaskUpdate::Run)
+            ++updates[obj];
+
+    for (TestCreature* creature : creatures)
+        EXPECT_EQ(updates[creature], 1u) << "creature at (" << creature->GetPositionX() << ", "
+            << creature->GetPositionY() << ")";
+}

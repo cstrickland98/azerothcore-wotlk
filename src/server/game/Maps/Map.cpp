@@ -873,6 +873,78 @@ Map::MapGridTask* Map::GetOrCreateGridTask(int32 gridX, int32 gridY)
     return &_gridTasks[index];
 }
 
+namespace
+{
+    // Longest chain followed from a unit to its controller group root; a longer one stops at the last unit reached
+    constexpr uint32 MaxControllerChain = 4;
+
+    // The unit one step up unit's controller group: its charmer, else its owner, else its summoner. nullptr for a
+    // root: a vehicle base and a vehicle passenger are their own roots, and a unit not on unit's map ends the chain.
+    Unit* NextControllerUp(Unit const* unit)
+    {
+        if (unit->GetVehicleKit() || unit->GetVehicle())
+            return nullptr;
+
+        ObjectGuid guid = unit->GetCharmerGUID();
+        if (!guid)
+            guid = unit->GetOwnerGUID();
+
+        if (!guid)
+            if (TempSummon const* summon = unit->ToTempSummon())
+                guid = summon->GetSummonerGUID();
+
+        if (!guid || !guid.IsUnit() || guid == unit->GetGUID())
+            return nullptr;
+
+        Unit* next = ObjectAccessor::GetUnit(*unit, guid);
+        return next && next->IsInWorld() ? next : nullptr;
+    }
+
+    // The root of obj's controller group, nullptr when obj is its own root or not a unit
+    Unit const* FindControllerRoot(WorldObject const* obj)
+    {
+        Unit const* const unit = obj->ToUnit();
+        if (!unit)
+            return nullptr;
+
+        Unit const* root = nullptr;
+        Unit const* current = unit;
+        for (uint32 step = 0; step < MaxControllerChain; ++step)
+        {
+            Unit const* const next = NextControllerUp(current);
+            if (!next || next == unit)
+                break;
+
+            root = next;
+            current = next;
+        }
+
+        return root;
+    }
+}
+
+Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj)
+{
+    int32 gridX = 0;
+    int32 gridY = 0;
+    if (!GetObjectGridCoord(obj, gridX, gridY))
+        return nullptr;
+
+    // A pet, guardian, totem, summon or charmed unit runs with its root, so their writes to each other stay inside
+    // one task. Write permission stays positional: it joins the root's task only when it stands in that task's owned
+    // area, and the task checks that again when it reaches it (MapThreading::ClaimUpdate).
+    if (Unit const* root = FindControllerRoot(obj))
+    {
+        int32 rootX = 0;
+        int32 rootY = 0;
+        if (GetObjectGridCoord(root, rootX, rootY) && (rootX != gridX || rootY != gridY)
+            && MapThreading::IsInOwnedArea(obj, rootX, rootY))
+            return GetOrCreateGridTask(rootX, rootY);
+    }
+
+    return GetOrCreateGridTask(gridX, gridY);
+}
+
 void Map::BuildGridTasks(bool fullTick)
 {
     for (uint32 i = 0; i < _gridTaskCount; ++i)
@@ -901,7 +973,7 @@ void Map::BuildGridTasks(bool fullTick)
         if (!player || !player->IsInWorld())
             continue;
 
-        if (MapGridTask* task = GetObjectGridCoord(player, gridX, gridY) ? GetOrCreateGridTask(gridX, gridY) : nullptr)
+        if (MapGridTask* task = GetUpdateTask(player))
         {
             task->players.push_back(player);
             task->weight += 4;
@@ -924,7 +996,7 @@ void Map::BuildGridTasks(bool fullTick)
                 continue;
             }
 
-            if (MapGridTask* task = GetObjectGridCoord(obj, gridX, gridY) ? GetOrCreateGridTask(gridX, gridY) : nullptr)
+            if (MapGridTask* task = GetUpdateTask(obj))
             {
                 task->objects.push_back(obj);
                 ++task->weight;
@@ -969,6 +1041,25 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
             std::memory_order_relaxed);
     }
 
+    // Claimed before any of them runs, so a player's session and update stay in one task. The loops below skip the
+    // players that are not on this map.
+    std::erase_if(task.players, [this, workerIndex](Player* player)
+    {
+        if (!player->IsInWorld() || player->FindMap() != this)
+            return false;
+
+        switch (MapThreading::ClaimUpdate(player, _updateTick))
+        {
+            case MapThreading::TaskUpdate::Skip:
+                return true;
+            case MapThreading::TaskUpdate::Epilogue:
+                _scratch[workerIndex].epiloguePlayers.push_back(player);
+                return true;
+            default:
+                return false;
+        }
+    });
+
     for (Player* player : task.players)
     {
         if (!player->IsInWorld() || player->FindMap() != this)
@@ -1010,6 +1101,15 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         {
             if (!obj->IsInWorld())
                 continue;
+
+            MapThreading::TaskUpdate const claim = MapThreading::ClaimUpdate(obj, _updateTick);
+            if (claim != MapThreading::TaskUpdate::Run)
+            {
+                if (claim == MapThreading::TaskUpdate::Epilogue)
+                    _scratch[workerIndex].epilogueObjects.push_back(obj);
+
+                continue;
+            }
 
             obj->Update(t_diff);
 
@@ -1104,6 +1204,8 @@ void Map::FinishPhase()
         AppendTo(gridLoads, scratch.gridLoads);
         std::move(scratch.deferred.begin(), scratch.deferred.end(), std::back_inserter(deferred));
         AppendTo(corpsesToDelete, scratch.corpsesToDelete);
+        AppendTo(_serialPlayers, scratch.epiloguePlayers);
+        AppendTo(_serialUpdatables, scratch.epilogueObjects);
 
         if (!scratch.retired.IsEmpty())
         {
@@ -1133,6 +1235,8 @@ void Map::FinishPhase()
         scratch.gridLoads.clear();
         scratch.deferred.clear();
         scratch.corpsesToDelete.clear();
+        scratch.epiloguePlayers.clear();
+        scratch.epilogueObjects.clear();
         scratch.heaviestTaskMs = 0.0;
     }
 
@@ -1188,6 +1292,9 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         LOG_ERROR("maps.threading", "Map {} ({}) now updates on one thread: a threading rule was broken and "
             "MapUpdate.ThreadsPerMap.OnViolation is Degrade (logged above)", GetId(), GetMapName());
     }
+
+    // Every grid task, and the serial epilogue, claims an object's update against this number (ClaimUpdate)
+    _updateTick = MapThreading::NewUpdateTick();
 
     // Seeded per tick, so a run with the same seed and the same load shuffles the same way
     std::optional<std::mt19937> shuffle;
@@ -1327,7 +1434,8 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         _passMetrics.passEndMs += std::chrono::duration<double, std::milli>(Clock::now() - passEndStart).count();
     }
 
-    // Players and objects without a valid grid update alone, outside the phases
+    // Players and objects without a valid grid, and those that left their task's owned area before it ran, update
+    // alone, outside the phases, with this tick's diff
     if (!_serialPlayers.empty() || !_serialUpdatables.empty())
     {
         MapGridTask serialTask;

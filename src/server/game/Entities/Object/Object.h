@@ -515,6 +515,11 @@ public:
     // MapThreading::IsWritable.
     [[nodiscard]] uint16 GetOutOfWorldOwnerTask() const { return _outOfWorldOwnerTask; }
 
+    // The map update (MapThreading::NewUpdateTick) in which a map running colour passes last updated this object, so
+    // no grid task updates it twice in one tick. Only that map's update writes it; 0 before the first such update.
+    [[nodiscard]] uint32 GetLastUpdateTick() const { return m_lastUpdateTick; }
+    void SetLastUpdateTick(uint32 tick) { m_lastUpdateTick = tick; }
+
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint(WorldObject const* searcher, float& x, float& y, float& z, float searcher_size, float distance2d, float absAngle, float controlZ = 0, Position const* startPos = nullptr) const;
@@ -857,6 +862,8 @@ private:
     // is already changing an object it does not own: it reads the old or the new token, neither of which is its own,
     // and the check reports it. Placed after the two notify fields, it takes padding that was already there.
     uint16 _outOfWorldOwnerTask;
+
+    uint32 m_lastUpdateTick{0};                         // see GetLastUpdateTick
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 

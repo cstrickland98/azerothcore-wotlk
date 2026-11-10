@@ -200,6 +200,8 @@ struct MapWorkerScratch
     std::vector<GridCoord> gridLoads;
     std::vector<DeferredOp> deferred;
     std::vector<Corpse*> corpsesToDelete;                   // DeleteCorpse during the phase
+    std::vector<Player*> epiloguePlayers;                   // left their task's owned area before it ran
+    std::vector<WorldObject*> epilogueObjects;              // see MapThreading::ClaimUpdate
     MapThreading::RetireList retired;                       // DeferDelete in this worker's grid tasks
 
     double heaviestTaskMs{0.0};
@@ -740,6 +742,9 @@ private:
 
     void UpdateParallel(uint32 t_diff, uint32 s_diff);
     MapGridTask* GetOrCreateGridTask(int32 gridX, int32 gridY);
+    // The grid task that runs obj's update this tick: its controller group root's (charmer, else owner, else
+    // summoner) when obj stands in that task's owned area, otherwise its own grid's; nullptr without a valid grid
+    MapGridTask* GetUpdateTask(WorldObject const* obj);
     void BuildGridTasks(bool fullTick);
     void RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck);
     void FinishPhase();
@@ -899,6 +904,7 @@ private:
     bool _degraded{false};                                  // read and written by the map's update thread only
     uint32 _shuffleSeed{0};                                 // MapUpdate.ThreadsPerMap.ShuffleSeed; 0 keeps the order
     uint32 _shuffledTicks{0};
+    uint32 _updateTick{0};                                  // this update's MapThreading::NewUpdateTick
     // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel and FinishPhase
     std::vector<uint32> _mergeOrder;                       // order in which FinishPhase merges the workers' scratch
     std::atomic<bool> _parallelPhase{false};
