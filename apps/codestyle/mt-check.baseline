@@ -145,7 +145,6 @@ MT010	src/server/game/Entities/Unit/Unit.h	AttackerSet m_attackers;
 MT010	src/server/game/Entities/Unit/Unit.h	AuraApplicationList m_interruptableAuras; // auras which have interrupt mask applied on unit
 MT010	src/server/game/Entities/Unit/Unit.h	AuraEffectList m_modAuras[TOTAL_AURAS];
 MT010	src/server/game/Entities/Unit/Unit.h	AuraList m_removedAuras;
-MT010	src/server/game/Entities/Unit/Unit.h	AuraList m_scAuras; // casted singlecast auras, guarded by _scAurasLock
 MT010	src/server/game/Entities/Unit/Unit.h	CharmThreatMap _charmThreatInfo;
 MT010	src/server/game/Entities/Unit/Unit.h	ControlSet m_Controlled;
 MT010	src/server/game/Entities/Unit/Unit.h	Diminishing m_Diminishing;

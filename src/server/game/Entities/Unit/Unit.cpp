@@ -5472,8 +5472,8 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
         ObjectGuid ownerGuid;
         uint32 spellId = 0;
         {
-            std::lock_guard<Acore::SpinLock> guard(_scAurasLock);
-            if (std::find(m_scAuras.begin(), m_scAuras.end(), aura) == m_scAuras.end() || !pred(aura))
+            auto scAuras = m_scAuras.Lock();
+            if (std::find(scAuras->begin(), scAuras->end(), aura) == scAuras->end() || !pred(aura))
                 continue;
 
             Unit* owner = aura->GetUnitOwner();
@@ -5485,7 +5485,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
                 // Unregister it now: by the serial step this unit may have left the world (RemoveFromWorld is the
                 // main caller), and Aura::UnregisterSingleTarget cannot find a caster that is out of the world,
                 // which would leave the deleted aura in this list
-                m_scAuras.remove(aura);
+                scAuras->remove(aura);
             }
         }
 

@@ -1504,9 +1504,9 @@ public:
     [[nodiscard]] AuraEffectList const& GetAuraEffectsByType(AuraType type) const { return m_modAuras[type]; }
     // Single-target auras cast by this unit on other units. A target's task unregisters them (expiry, dispel, death of
     // the target), which with intra-map threading may not be ours, so the list is locked: use these helpers.
-    void AddSingleCastAura(Aura* aura) { std::lock_guard<Acore::SpinLock> guard(_scAurasLock); m_scAuras.push_back(aura); }
-    void RemoveSingleCastAura(Aura* aura) { std::lock_guard<Acore::SpinLock> guard(_scAurasLock); m_scAuras.remove(aura); }
-    [[nodiscard]] AuraList CopySingleCastAuras() const { std::lock_guard<Acore::SpinLock> guard(_scAurasLock); return m_scAuras; }
+    void AddSingleCastAura(Aura* aura) { m_scAuras.Lock()->push_back(aura); }
+    void RemoveSingleCastAura(Aura* aura) { m_scAuras.Lock()->remove(aura); }
+    [[nodiscard]] AuraList CopySingleCastAuras() const { return *m_scAuras.Lock(); }
     // Removes every single-target aura of ours that is still registered and matches pred (called under the list lock:
     // it may only read the aura and must not call into other objects). An aura on a unit outside the running task's
     // area is removed on that unit's owner.
@@ -2281,8 +2281,7 @@ protected:
     uint32 m_removedAurasCount;
 
     AuraEffectList m_modAuras[TOTAL_AURAS];
-    AuraList m_scAuras;                        // casted singlecast auras, guarded by _scAurasLock
-    mutable Acore::SpinLock _scAurasLock;
+    Acore::Synchronized<AuraList> m_scAuras;   // casted singlecast auras
     AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
     AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
     uint32 m_interruptMask;
