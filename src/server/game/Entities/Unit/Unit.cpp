@@ -7782,12 +7782,6 @@ void Unit::_removeAttacker(Unit* pAttacker)
     m_attackers.Lock()->erase(pAttacker);
 }
 
-bool Unit::IsLinkLockNeeded() const
-{
-    Map const* map = FindMap();
-    return map && map->IsParallelPhase();
-}
-
 Unit::AttackerSet const& Unit::GetAttackersForIteration(AttackerSet& copy) const
 {
     if (!IsLinkLockNeeded())

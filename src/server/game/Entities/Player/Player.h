@@ -1813,8 +1813,29 @@ public:
     [[nodiscard]] PlayerSpellMap const& GetSpellMap() const { return m_spells; }
     PlayerSpellMap&       GetSpellMap()       { return m_spells; }
 
-    [[nodiscard]] SpellCooldowns const& GetSpellCooldownMap() const { return m_spellCooldowns; }
-    SpellCooldowns&       GetSpellCooldownMap()       { return m_spellCooldowns; }
+    // Runs fn(SpellCooldowns&) on this player's cooldowns and returns its result: under their lock while this
+    // player's map runs a parallel phase (a task updating another area may read them), directly otherwise. fn may
+    // only read or change the cooldowns: no calls into other objects, no packets, no hooks.
+    template<typename Fn>
+    auto WithSpellCooldowns(Fn&& fn)
+    {
+        if (!IsLinkLockNeeded())
+            return fn(m_spellCooldowns.Unguarded());
+
+        auto cooldowns = m_spellCooldowns.Lock();
+        return fn(*cooldowns);
+    }
+    template<typename Fn>
+    auto WithSpellCooldowns(Fn&& fn) const
+    {
+        if (!IsLinkLockNeeded())
+            return fn(m_spellCooldowns.Unguarded());
+
+        auto cooldowns = m_spellCooldowns.Lock();
+        return fn(*cooldowns);
+    }
+    // A copy of the cooldown of spellId, if it has one (expired or not)
+    [[nodiscard]] Optional<SpellCooldown> GetSpellCooldown(uint32 spellId) const;
 
     SkillStatusMap const& GetSkillStatusMap() const { return mSkillStatus; }
     SkillStatusMap& GetSkillStatusMap() { return mSkillStatus; }
@@ -2207,7 +2228,10 @@ public:
 
     //End of PvP System
 
-    [[nodiscard]] inline SpellCooldowns GetSpellCooldowns() const { return m_spellCooldowns; }
+    [[nodiscard]] SpellCooldowns GetSpellCooldowns() const
+    {
+        return WithSpellCooldowns([](SpellCooldowns const& cooldowns) { return cooldowns; });
+    }
 
     void SetDrunkValue(uint8 newDrunkValue, uint32 itemId = 0);
     [[nodiscard]] uint8 GetDrunkValue() const { return GetByteValue(PLAYER_BYTES_3, 1); }
@@ -3081,7 +3105,7 @@ private:
     AchievementMgr* m_achievementMgr;
     ReputationMgr*  m_reputationMgr;
 
-    SpellCooldowns m_spellCooldowns;
+    Acore::Synchronized<SpellCooldowns> m_spellCooldowns;   // through WithSpellCooldowns
 
     uint32 m_ChampioningFaction;
 

@@ -129,7 +129,6 @@ MT010	src/server/game/Entities/Player/Player.h	RewardedQuestSet m_RewardedQuests
 MT010	src/server/game/Entities/Player/Player.h	SeasonalEventQuestMap m_seasonalquests;
 MT010	src/server/game/Entities/Player/Player.h	SkillStatusMap mSkillStatus;
 MT010	src/server/game/Entities/Player/Player.h	Spell* m_spellModTakingSpell;
-MT010	src/server/game/Entities/Player/Player.h	SpellCooldowns m_spellCooldowns;
 MT010	src/server/game/Entities/Player/Player.h	SpellModContainer m_spellMods[MAX_SPELLMOD];
 MT010	src/server/game/Entities/Player/Player.h	WorldObject* m_seer;
 MT010	src/server/game/Entities/Player/Player.h	WorldSession* m_session;

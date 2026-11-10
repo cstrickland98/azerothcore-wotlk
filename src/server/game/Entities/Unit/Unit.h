@@ -929,8 +929,13 @@ public:
     // Use where a far unit may attack or stop attacking this one: copies the set into `copy` under its lock during a
     // parallel map phase and returns it, otherwise returns the set itself
     [[nodiscard]] AttackerSet const& GetAttackersForIteration(AttackerSet& copy) const;
-    // True while this unit's map runs a parallel phase; the attacker set and the threat links then need their locks
-    [[nodiscard]] bool IsLinkLockNeeded() const;
+    // True while this unit's map runs a parallel phase; the attacker set, the threat links and the player's spell
+    // cooldowns then need their locks. Inline: hot cooldown and attacker checks call it on every access.
+    [[nodiscard]] bool IsLinkLockNeeded() const
+    {
+        Map const* map = FindMap();
+        return map && map->IsParallelPhase();
+    }
     std::mutex& GetLinkLock() const { return _linkLock; }
     [[nodiscard]] bool GetMeleeAttackPoint(Unit* attacker, Position& pos);
     [[nodiscard]] bool isAttackingPlayer() const;
