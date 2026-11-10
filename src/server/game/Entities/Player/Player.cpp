@@ -2430,7 +2430,7 @@ void Player::UninviteFromGroup()
         if (group->GetInviteeCount() <= 1)
         {
             group->RemoveAllInvites();
-            delete group;
+            MapThreading::DeferDelete(group);
             group = nullptr;
         }
     }

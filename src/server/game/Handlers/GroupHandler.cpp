@@ -23,6 +23,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "MiscPackets.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -207,12 +208,12 @@ void WorldSession::HandleGroupInviteOpcode(WorldPacket& recvData)
         // new group: if can't add then delete
         if (!group->AddLeaderInvite(invitingPlayer))
         {
-            delete group;
+            MapThreading::DeferDelete(group);
             return;
         }
         if (!group->AddInvite(invitedPlayer))
         {
-            delete group;
+            MapThreading::DeferDelete(group);
             return;
         }
     }

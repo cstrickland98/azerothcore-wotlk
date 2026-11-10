@@ -21,6 +21,14 @@
 namespace
 {
 
+// Group's destructor is not public (groups are freed through MapThreading::DeferDelete); a group on a test's stack
+// needs a public one
+class StackGroup : public Group
+{
+public:
+    ~StackGroup() = default;
+};
+
 class PlayerCharmAIIntegrationTest : public IntegrationTestFixture
 {
 protected:
@@ -59,7 +67,7 @@ protected:
 // cppcheck-suppress syntaxError
 TEST_F(PlayerCharmAIIntegrationTest, CreatureControlledPlayerSelectsHostileGroupMember)
 {
-    Group group;
+    StackGroup group;
     TestPlayer* charmedPlayer = CreateTestPlayer(1, "CharmedPlayer");
     TestPlayer* groupMember = CreateTestPlayer(2, "GroupMember");
 
@@ -77,7 +85,7 @@ TEST_F(PlayerCharmAIIntegrationTest, CreatureControlledPlayerSelectsHostileGroup
 // cppcheck-suppress syntaxError
 TEST_F(PlayerCharmAIIntegrationTest, CreatureControlledPlayerSelectsClosestHostileGroupMember)
 {
-    Group group;
+    StackGroup group;
     TestPlayer* charmedPlayer = CreateTestPlayer(1, "CharmedPlayer");
     TestPlayer* nearbyMember = CreateTestPlayer(2, "NearbyMember");
     TestPlayer* distantMember = CreateTestPlayer(3, "DistantMember");
@@ -99,7 +107,7 @@ TEST_F(PlayerCharmAIIntegrationTest, CreatureControlledPlayerSelectsClosestHosti
 // cppcheck-suppress syntaxError
 TEST_F(PlayerCharmAIIntegrationTest, CreatureControlledPlayerRejectsInvalidGroupMembers)
 {
-    Group group;
+    StackGroup group;
     TestPlayer* charmedPlayer = CreateTestPlayer(1, "CharmedPlayer");
     TestPlayer* friendlyMember = CreateTestPlayer(2, "FriendlyMember");
     TestPlayer* distantMember = CreateTestPlayer(3, "DistantMember");

@@ -28,6 +28,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "MiscPackets.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -128,21 +129,8 @@ Group::~Group()
 {
     sScriptMgr->OnDestructGroup(this);
 
-    if (m_bgGroup)
-    {
-        LOG_DEBUG("bg.battleground", "Group::~Group: battleground group being deleted.");
-
-        if (m_bgGroup->GetBgRaid(TEAM_ALLIANCE) == this)
-        {
-            m_bgGroup->SetBgRaid(TEAM_ALLIANCE, nullptr);
-        }
-        else if (m_bgGroup->GetBgRaid(TEAM_HORDE) == this)
-        {
-            m_bgGroup->SetBgRaid(TEAM_HORDE, nullptr);
-        }
-        else
-            LOG_ERROR("bg.battleground", "Group::~Group: battleground group is not linked to the correct battleground.");
-    }
+    // A group freed through MapThreading::DeferDelete was unlinked at the call, and this does nothing
+    UnlinkBattlegroundRaid();
 
     Rolls::iterator itr;
     while (!RollId.empty())
@@ -155,6 +143,27 @@ Group::~Group()
 
     // Sub group counters clean up
     delete[] m_subGroupsCounts;
+}
+
+void Group::UnlinkBattlegroundRaid()
+{
+    if (!m_bgGroup)
+        return;
+
+    LOG_DEBUG("bg.battleground", "Group::~Group: battleground group being deleted.");
+
+    if (m_bgGroup->GetBgRaid(TEAM_ALLIANCE) == this)
+    {
+        m_bgGroup->SetBgRaid(TEAM_ALLIANCE, nullptr);
+    }
+    else if (m_bgGroup->GetBgRaid(TEAM_HORDE) == this)
+    {
+        m_bgGroup->SetBgRaid(TEAM_HORDE, nullptr);
+    }
+    else
+        LOG_ERROR("bg.battleground", "Group::~Group: battleground group is not linked to the correct battleground.");
+
+    m_bgGroup = nullptr;
 }
 
 bool Group::Create(Player* leader)
@@ -959,7 +968,7 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
 
     sGroupMgr->RemoveGroup(this);
     guard.unlock();
-    delete this;
+    MapThreading::DeferDelete(this);
 }
 
 void Group::Disband(bool hideDestroy /* = false */)

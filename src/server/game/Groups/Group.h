@@ -42,6 +42,11 @@ class WorldPacket;
 class WorldSession;
 class ToCloud9GroupHooks;
 
+namespace MapThreading::Detail
+{
+    struct Deleter;
+}
+
 struct MapEntry;
 
 #define MAXGROUPSIZE 5
@@ -180,6 +185,7 @@ public:
 class Group
 {
     friend class ToCloud9GroupHooks;
+    friend struct MapThreading::Detail::Deleter;
 public:
     struct MemberSlot
     {
@@ -200,7 +206,19 @@ protected:
 
 public:
     Group();
+
+protected:
+    // Not public: a group is reachable from every member's map, so it is freed through MapThreading::DeferDelete
+    // (by the world drain while a map update runs)
     ~Group();
+
+    // Clears the battleground's raid slot that points at this group. Runs once.
+    void UnlinkBattlegroundRaid();
+
+public:
+    // Run by MapThreading::DeferDelete at the call: the battleground stops pointing at the group then, as when the
+    // group was deleted there, and the drain never reaches a battleground that may be gone by then
+    void OnDeferDelete() { UnlinkBattlegroundRaid(); }
 
     // group manipulation methods
     bool   Create(Player* leader);

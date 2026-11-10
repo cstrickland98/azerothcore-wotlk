@@ -20,6 +20,7 @@
 #include "DBCStores.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
+#include "MapThreading.h"
 #include "World.h"
 
 GroupMgr::GroupMgr()
@@ -30,7 +31,7 @@ GroupMgr::GroupMgr()
 GroupMgr::~GroupMgr()
 {
     for (GroupContainer::iterator itr = GroupStore.begin(); itr != GroupStore.end(); ++itr)
-        delete itr->second;
+        MapThreading::DeferDelete(itr->second);
 }
 
 GroupMgr* GroupMgr::instance()
@@ -144,7 +145,7 @@ void GroupMgr::LoadGroups()
                 Group* group = new Group;
                 if (!group->LoadGroupFromDB(fields))
                 {
-                    delete group;
+                    MapThreading::DeferDelete(group);
                     continue;
                 }
                 AddGroup(group);
