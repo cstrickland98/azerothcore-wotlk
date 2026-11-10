@@ -38,3 +38,22 @@ line, not as background reading.
   gh api repos/azerothcore/azerothcore-wotlk/pulls/<N>/reviews --paginate    # review verdicts + bodies
   gh api repos/azerothcore/azerothcore-wotlk/pulls/<N>/comments --paginate   # inline comments
   ```
+
+## Threading
+
+For a diff that touches code that can run inside a map update (entities, spells, AI, movement, combat, maps,
+grids, `Maps/MapThreading*`), check against `.agents/docs/systems/map-threading.md` and `doc/MapThreading.md`:
+
+- One-thread behaviour and cost unchanged: new work is compile-time cheap or gated on a per-map constant or
+  `InColourPass()`.
+- A write to another object either is provably owned (`CanChange`) or goes through `RunOnOwner`, `AtPassEnd` or
+  `AtTickEnd`; a two-object interaction is not half-applied in a colour pass.
+- Queued lambdas capture values and GUIDs only; lookups inside them use `FindObjectForDeferredOp`, not
+  `ObjectAccessor`.
+- No `delete` of a game-object type; destructors touch only their own memory, cross-object cleanup is in `Unlink()`.
+- New containers on shared objects are owner-only (`ACORE_ASSERT_OWNED`) or `Acore::Synchronized<T>`; new statics
+  are synchronized, world-thread-only, or moved into an object.
+- No game code (AI calls, hooks, packets) under a lock; group members walked through `LockedMembers()`.
+- No threading API under `src/server/scripts/`.
+- Every `// mt-check: allow` carries a real reason; a new error ID has its section in `doc/MapThreading.md`.
+- `codestyle-cpp.py` (which runs `mt-check.py --quick` and `mt-error-ids.py`) passes.

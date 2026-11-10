@@ -43,12 +43,15 @@ results = {
     "ItemFlagHelpers check": "Passed",
     "ItemTemplateFlagHelpers check": "Passed",
     "Qualifier alignment check": "Passed",
-    "Map threading check": "Passed"
+    "Map threading check": "Passed",
+    "Map threading error IDs check": "Passed"
 }
 
 # Map threading checker and the git ref its diff mode compares against
 mt_check_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mt-check.py')
 mt_check_base_ref = 'intramap-v2-start'
+# Checks that every map threading error ID in code has a section in doc/MapThreading.md
+mt_error_ids_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mt-error-ids.py')
 
 # Main function to parse all the files of the project
 def parsing_file(directory: str) -> None:
@@ -83,6 +86,7 @@ def parsing_file(directory: str) -> None:
                     sys.exit(1)
     # Whole-tree check, not per file
     map_threading_check(os.path.dirname(directory))
+    map_threading_error_ids_check(os.path.dirname(directory))
     # Output the results
     print("")
     for check, result in results.items():
@@ -324,6 +328,22 @@ def map_threading_check(repo_root: str) -> None:
     if proc.returncode != 0:
         error_handler = True
         results["Map threading check"] = "Failed"
+
+# Map threading error IDs (apps/codestyle/mt-error-ids.py): every RULE_* ID in MapThreading.h has a
+# section in doc/MapThreading.md. Skipped in a tree without that header.
+def map_threading_error_ids_check(repo_root: str) -> None:
+    global error_handler, results
+    header = os.path.join(repo_root, 'src', 'server', 'game', 'Maps', 'MapThreading.h')
+    if not os.path.isfile(mt_error_ids_script) or not os.path.isfile(header):
+        return
+    args = [sys.executable, mt_error_ids_script, '--root', repo_root]
+    proc = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=repo_root)
+    output = (proc.stdout + proc.stderr).strip()
+    if output:
+        print(output)
+    if proc.returncode != 0:
+        error_handler = True
+        results["Map threading error IDs check"] = "Failed"
 
 # Main function
 parsing_file(src_directory)

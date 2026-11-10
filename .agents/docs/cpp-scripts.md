@@ -21,4 +21,17 @@ Then declare and call `AddSC_<name>()` from the regional loader (`Spells/spells_
 - `InstanceScript` object storage (the `ObjectData` tables passed to `LoadObjectData`) maps each listed entry to a `DATA_*` slot holding a single guid: `OnCreatureCreate` overwrites that slot unconditionally and `OnCreatureRemove` erases it when the current holder despawns. Summoning a second creature with an entry in that table redirects every `instance->GetCreature(DATA_X)` to the summon and, once it despawns, leaves the slot empty while the original spawn still lives. Never summon an entry that is in the `ObjectData` table; use a dedicated entry or track the summon through the summoner's `SummonList`/guid member.
 - A spell id missing from Wowhead is inconclusive — check the world DB's `spell_dbc` table (server-side spells) before concluding a sniffed id doesn't exist.
 
+**Map threading:** scripts carry no threading API (`RunOnOwner`, `CanChange`, `AtPassEnd`, `AtTickEnd`,
+`MapThreading::`, `ACORE_ASSERT_OWNED`; checker rule MT080). A C++ script runs in a serial step, as on one thread,
+and the core decides ownership for it. What a script does instead:
+
+- Store `ObjectGuid` across updates, not pointers; capturing `this` in the script's own events and scheduler is fine.
+- A mutable static becomes a member of the AI class (MT020).
+- A far write a script needs (another creature across the zone, another map) belongs in a core helper, not in the
+  script; ask for one instead of reaching for the threading API.
+- A `delete` in a script is only for objects that never entered the world; anything else is despawned or removed
+  through the normal API.
+
+Details: `doc/MapThreading.md`.
+
 Custom (non-upstream) scripts go in `src/server/scripts/Custom/` (gitignored).

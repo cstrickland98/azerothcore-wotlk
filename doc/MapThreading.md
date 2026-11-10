@@ -1,0 +1,320 @@
+# Map threading
+
+How a continent is updated by several threads at once (`MapUpdate.ThreadsPerMap` > 1), what code may do while
+that runs, and what the checks mean. This is a fork feature; upstream AzerothCore updates each map on one thread.
+
+Names: until the rename change lands, the code still uses the v1 names listed in the
+[appendix](#appendix-v1-and-v2-names) (`IsParallelPhase`, `CanWriteNow`, `MT_ASSERT_WRITABLE`, `DeferToPhaseEnd`,
+`_phaseTasks`, namespace `MapThreading`).
+
+Status: this document describes the full design. Some parts are still landing on the branch: published fields and
+`CanReadContainers`, `AtPassEnd`, `Acore::Synchronized<T>`, lanes and the serial prologue, the `.debug threading`
+commands, and the module's `PostToBot` and `RunInSerialLane`. Where code and this document disagree, the code wins
+and this document gets fixed.
+
+## Contents
+
+- [Invariants](#invariants)
+- [Lane order](#lane-order)
+- [The three questions](#the-three-questions)
+- [State-access matrix](#state-access-matrix)
+- [How a tick runs](#how-a-tick-runs)
+- [Who needs to know what](#who-needs-to-know-what)
+- [I want to ... use ...](#i-want-to--use-)
+- [Server owners](#server-owners)
+- [Checked surface](#checked-surface)
+- [Error IDs](#error-ids)
+- [Appendix: v1 and v2 names](#appendix-v1-and-v2-names)
+
+## Invariants
+
+Every rule, check and error ID below cites one of these.
+
+| ID | Invariant |
+|---|---|
+| I1 | With `MapUpdate.ThreadsPerMap = 1` (the default) the server behaves as upstream, and the threading code costs nothing measurable. |
+| I2 | At any moment an object has at most one writer. In a colour pass that is the grid task whose owned area holds the object; serial-only objects are written only in serial steps. |
+| I3 | An interaction between two objects (hit, swing, tick, proc, aura, threat, spawn) runs where both sides may be changed, or the whole interaction is replayed at the end of the pass or in the serial epilogue. Nothing about the target is computed in the colour pass. |
+| I4 | Every object updates exactly once per tick, as at N = 1. |
+| I5 | Reads are free inside the owned area. Beyond it, only published fields are read; containers, strings and sub-object pointers (current spell, movement generator, vehicle kit) are never read across tasks. `CanReadContainers(obj)` is the test. |
+| I6 | No object another thread can reach is freed before every such thread has moved on. Freeing goes through `DeferDelete`; destructors touch only their own memory and private sub-objects. |
+| I7 | Queued work captures values and GUIDs, never object pointers, and resolves the GUIDs when it runs. |
+| I8 | Other maps, and world-thread-only managers, are changed only on the world thread (`AtTickEnd`). |
+| I9 | Shared mutable state (containers on shared objects, statics, singletons) is owner-only, `Acore::Synchronized<T>`, or written only on the world thread outside map updates. |
+| I10 | Locks nest by tier (group, then link, then leaf). No game code runs under a link or leaf lock; the group lock is held only to copy member GUIDs. |
+| I11 | Scripts under `src/server/scripts/` use no threading API. They run in a serial step, as on one thread. |
+| I12 | Queued work runs in grid order, never in the order workers happened to finish. |
+
+## Lane order
+
+Code runs in one of four places. Work moves only to the right (later, and on fewer threads):
+
+```
+colour pass  <  end of pass  <  serial step  <  world thread
+(grid task,     (one thread,    (prologue or     (end of tick, after
+ N at once)      this map)       epilogue, one    every map; also
+                                 thread, this     outside map updates)
+                                 map)
+```
+
+- A colour pass may queue work for the end of its pass (`RunOnOwner`, `AtPassEnd`), for the serial epilogue
+  (replays), or for the world thread (`AtTickEnd`).
+- An end-of-pass or serial-step body may queue for the world thread.
+- Nothing queues back into a colour pass.
+
+## The three questions
+
+A change to core code needs three answers:
+
+1. **Am I in a colour pass?** `map->InColourPass()`. If the code can never run in one (a command handler, a
+   world-thread manager, a script), nothing below applies.
+2. **Is the object in reach?** `map->CanChange(obj)`. If not, use `RunOnOwner`, `AtPassEnd` or `AtTickEnd`
+   ([I want to ...](#i-want-to--use-)). In most code, call `RunOnOwner` and let it decide.
+3. **Am I deleting something, adding a container, or adding a static?** Delete with `DeferDelete`. A new container
+   on a shared object is owner-only (`ACORE_ASSERT_OWNED(this)` in its mutators) or `Acore::Synchronized<T>`. A new
+   static is `Synchronized`, world-thread-only, or moved into an object.
+
+## State-access matrix
+
+"Owned" means the running code may change the object: `CanChange(obj)` is true. Outside a colour pass every object
+of the running map is owned.
+
+| Context | Owned objects: fields | Owned objects: containers | Other objects: published fields | Other objects: containers | Map containers and globals |
+|---|---|---|---|---|---|
+| Colour pass (grid task) | read and write | read and write; mutators carry `ACORE_ASSERT_OWNED` | read with `GetPublished*()` | read only if `CanReadContainers(obj)`; write with `RunOnOwner(obj, fn)` | this map: through its locked or staged accessors; other maps: `AtTickEnd`; globals: `Synchronized`, else `AtTickEnd` |
+| End of pass | read and write, any object of this map | read and write | read | read and write (this map) | this map: direct; other maps and world-thread managers: `AtTickEnd` |
+| Serial step (prologue, epilogue) | read and write, any object of this map | read and write | read | read and write (this map) | as end of pass; a cross-map write here is logged once and performed, as upstream |
+| World thread (end of tick, or no map update running) | anything | anything | anything | anything | anything |
+| Other threads (network, CLI, SOAP, module threads) | none | none | none | none | queue with `AtTickEnd`, or use a `Synchronized` value |
+
+An object that is not in the world (being created, or removed this tick) belongs to the task that created it or
+took it out of the world, and to nobody else. An object on another map is never owned in a colour pass.
+Serial-only objects inside the owned area may be read in a colour pass: everything that writes them runs serially.
+
+## How a tick runs
+
+A continent's loaded grids (533 yd squares) are coloured like a 2x2 checkerboard. Two grids of the same colour are
+always at least one grid apart:
+
+```
+   x:  0   1   2   3
+y=0    A   B   A   B
+y=1    C   D   C   D
+y=2    A   B   A   B
+```
+
+One tick of a continent with N > 1:
+
+```
+ serial prologue      real players' sessions and Player::Update, upstream order        1 thread
+        |
+ colour pass A  ---+  every A grid is a grid task, up to N at once                     N threads
+                   |  a task changes objects in its grid or within half a grid
+                   |  (266.7 yd) of it: its owned area; the A grids' neighbours
+                   |  are B, C or D, idle in this pass
+ end of pass A  <--+  RunOnOwner / AtPassEnd work, moves out of the area, merged      1 thread
+        |             in grid order
+ colour pass B, end of pass B
+ colour pass C, end of pass C
+ colour pass D, end of pass D
+        |
+ serial epilogue      replays with serial-only objects, serial-only creatures,        1 thread
+                      their spells and events
+        |
+ (every map done)
+ end of tick          world thread: AtTickEnd queue, map exits, remove lists,         world thread
+                      world drain (cross-map frees)
+```
+
+Instances, battlegrounds and arenas keep one thread per map. One grid is always one task; a crowded grid is not
+split over threads.
+
+Terms:
+- **N**: threads per map (`MapUpdate.ThreadsPerMap`).
+- **Reach**: half a grid, 266.7 yd.
+- **Serial-only**: code or objects that run only in the serial prologue or epilogue: real players, creatures with a
+  C++ AI or SmartAI rows outside the allowlist, scripted gameobjects, transports, objects a zone script stores.
+- **Parallel-safe**: everything else; it runs in colour passes.
+- **Allowlist**: the C++ tables of SmartAI types, hooks and handlers certified to run in a colour pass
+  (`MapThreadingAllowlist.h`). A missing entry only costs speed.
+
+## Who needs to know what
+
+| Contributor | Needs to know |
+|---|---|
+| Boss or quest script writer | Your script runs in a serial step. Store `ObjectGuid` across updates, not pointers. Capturing `this` in your own events and scheduler is fine. No threading API in scripts (MT080). |
+| SmartAI or DB editor | Nothing. `.debug threading <creature>` shows whether a creature runs in colour passes, and why not. |
+| Spell fixer | Same as script writers. A spell script makes its interactions run serially unless it is on the allowlist. |
+| Core developer | The three questions and the matrix above. Predicates `CanChange`, `CanReadContainers`. Verbs `RunOnOwner`, `AtPassEnd`, `AtTickEnd`, `DeferDelete`. `ACORE_ASSERT_OWNED`, `Acore::Synchronized<T>`, the allowlist. |
+| Bot developer (mod-playerbots) | Read other bots through their bot view and other units through published fields; read another unit's containers only when `CanReadContainers(unit)`. Store `ObjectGuid`, not `Unit*`. Write another bot only through `PostToBot`. World-state changes (logout, LFG, BG, group, guild, trade, loot rolls) go through `PlayerbotWorldThreadProcessor`. A packet handler whose result is used at once goes through `RunInSerialLane`. No synchronous DB queries on map threads. |
+| Server owner | [Server owners](#server-owners). |
+
+## I want to ... use ...
+
+| I want to ... | Use |
+|---|---|
+| change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID |
+| know whether I may change an object now | `map->CanChange(obj)`; prefer `RunOnOwner`, which writes the body once |
+| change two objects with different owners as one operation | `map->AtPassEnd(fn)` |
+| change an object on another map, or call a world-thread-only manager (game events, world states, guilds, LFG, BG queues, mail to another player, group loot rolls) | `sMapMgr->AtTickEnd(fn)` |
+| free a game object, aura, spell, group, item or session | `Acore::MapThreading::DeferDelete(obj)`, never `delete` (MT001) |
+| clean up links to other objects when my object dies | the type's `Unlink()`, which runs before any queued destructor; not the destructor (MT002) |
+| look up a GUID inside queued work | `map->FindObjectForDeferredOp(guid)`, then check `IsInWorld()`; not `ObjectAccessor` (MT031) |
+| keep a reference to an object in queued work | capture its `ObjectGuid` (MT030) |
+| read another unit's position, health, power, flags, target, level or faction | `GetPublished*()` |
+| read another unit's auras, threat list, current spell or other containers | only when `CanReadContainers(unit)`; otherwise a published scalar such as `GetCurrentSpellIdRelaxed()`, or do the work in `RunOnOwner` |
+| add a container or object pointer member to a game object, Map, Group, Guild or manager | owner-only with `ACORE_ASSERT_OWNED(this)` in every mutator, or `Acore::Synchronized<T>` (MT010) |
+| iterate a container that several tasks write | `auto locked = member.Lock();` and iterate `locked`; no game code while it is held |
+| add a static or a `mutable` member of a shared template | `Acore::Synchronized<T>`, written only on the world thread outside map updates, or moved into an object; in scripts, into the AI class (MT020) |
+| walk a group's members | `group->LockedMembers()`, then resolve each GUID; never call game code under `GetLock()` (MT090) |
+| call a `WorldSession::Handle*` handler from outside `Handlers/` | queue the packet for the session, or `RunInSerialLane` in the module (MT050) |
+| change another bot (module) | `PostToBot(guid, fn)` (MT070) |
+| let a SmartAI type, hook or handler run in colour passes | an allowlist entry with a reason, evidence and the commit it was certified at (MT060) |
+| run code as if inside a grid task, in a unit test | `Acore::MapThreading::ScopedColourPass(map, colour, gridX, gridY)`, and `SetViolationSink` to collect hits |
+| reproduce a violation in a debugger | `MapUpdate.ThreadsPerMap.Emulate = 1` with `MapUpdate.ThreadsPerMap.OnViolation = "Stop"` |
+| find code that depends on update order | `MapUpdate.ThreadsPerMap.ShuffleSeed` |
+| keep a server up after a violation | `MapUpdate.ThreadsPerMap.OnViolation = "Degrade"`, or `MapUpdate.ThreadsPerMap = 1` |
+
+## Server owners
+
+Options in `worldserver.conf`:
+
+| Option | Meaning |
+|---|---|
+| `MapUpdate.ThreadsPerMap` | Threads per continent. 1 (the default) is upstream behaviour. Read at startup. |
+| `MapUpdate.ThreadsPerMap.Maps` | Continent ids that use more than one thread, for example `"0,1,530,571"`. Empty means every continent. Read at startup. |
+| `MapUpdate.ThreadsPerMap.OnViolation` | What a broken rule does: `Report` logs the first hits per rule and site and counts the rest; `Degrade` logs at ERROR and runs that map on one thread from its next update (the bad change has already happened and may have corrupted memory); `Stop` stops the server with a crash dump. Reloadable. |
+| `MapUpdate.ThreadsPerMap.Emulate` | Runs the four colour passes and every check on one thread. For developers; slower. Read at startup. |
+| `MapUpdate.ThreadsPerMap.ShuffleSeed` | Shuffles grid and queue order to surface order dependence; 0 keeps the fixed order. For developers. Read at startup. |
+
+At startup, the `maps.threading` log category prints one line per continent with its thread count and the reason
+for any fallback to one thread. Violations, slow passes and the per-map stats line use the same category.
+
+To turn the feature off, set `MapUpdate.ThreadsPerMap = 1` and restart.
+
+## Checked surface
+
+### At runtime
+
+These checks run while a colour pass runs, in builds with map-thread checks (CMake `MAP_THREAD_CHECKS`: `ON`, or
+`DEBUG` for the Debug configuration only, the default). A hit is handled as `OnViolation` says.
+
+- Update-field setters: `Object::Set*Value` and friends on a world object.
+- Container accessors and mutators of units and players: aura maps and applications, attackers, minions, charm,
+  shared vision, spell cooldowns, visibility references, transport passengers.
+- `MotionMaster` (mutate, expire, clean, delete).
+- `CombatManager` and `ThreatManager` references.
+- `Spell::prepare` on a caster the task does not own.
+- The delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor
+  checks it was released through `DeferDelete` or never entered the world.
+
+These land with lanes:
+- AI accessors (`GetAI`, `AI`, `AIM_Initialize`) on a serial-only or unowned object.
+- ScriptMgr hook dispatch and the spell and aura `CallScript*` loops, for scripts not on the allowlist.
+- `EventProcessor::AddEvent` on another object, `Map::DoForAllPlayers`, and `Cell::Visit` boxes that leave the owned
+  area.
+
+Everything else is not checked at runtime. A plain member write on an object the task does not own, outside the
+functions above, is found only by ThreadSanitizer or AddressSanitizer runs, and only for content those runs reach.
+`grep -rn ACORE_ASSERT_OWNED src` lists the checked functions in your tree.
+
+### Statically: mt-check
+
+`apps/codestyle/mt-check.py` runs inside `apps/codestyle/codestyle-cpp.py` (quick tier, regex, no build needed). It
+checks the lines changed since the base ref; existing hits are listed in `apps/codestyle/mt-check.baseline` and
+`mt-statics.baseline`. The full tier (`--full -p <build dir>`) uses libclang over `compile_commands.json`.
+
+```
+python apps/codestyle/mt-check.py --quick --base intramap-v2-start
+python apps/codestyle/mt-check.py --quick --root <module checkout>
+```
+
+| Rule | Tier | Flags | Invariant |
+|---|---|---|---|
+| MT001 | quick, full | `delete` of a game-object type outside `DeferDelete` (core and module; scripts exempt) | I6 |
+| MT002 | quick | a destructor of a game-object type reaching another game object | I6 |
+| MT010 | quick | a new container or raw game-object pointer member in a game-object class, Map, Group, Guild, CreatureGroup, a singleton or a module manager, unless owner-only or `Synchronized` | I9 |
+| MT020 | quick | a new mutable static, or a `mutable` member of a shared template | I9 |
+| MT030 | quick, full | a queued, event or DB-callback lambda capturing a game-object pointer, by reference, or `this` into another object's queue | I7 |
+| MT031 | quick, full | an `ObjectAccessor` lookup inside a queued body | I7 |
+| MT050 | quick | a `WorldSession::Handle*` call outside `src/server/game/Handlers` and `RunInSerialLane` | I2 |
+| MT060 | quick | an allowlist entry without a reason, evidence or certified commit | I2 |
+| MT070 | quick | a use of another bot's `PlayerbotAI` outside the bot view or `PostToBot` (module) | I5 |
+| MT080 | quick | threading API used under `src/server/scripts/` | I11 |
+| MT090 | quick | a walk of a group's member list without the group lock | I10 |
+| MT100 | none yet | a non-const call through another game object's pointer in code reachable from a colour pass | I2 |
+
+Suppress a hit on the same line or the line above, with a reason:
+
+```cpp
+// mt-check: allow MT020 every access holds ViolationLock
+```
+
+`apps/codestyle/mt-error-ids.py` checks that every error ID in the code table has a section below.
+
+## Error IDs
+
+Error IDs are `MT-Rnn`. They are declared in one table in code (the `RULE_*` constants in
+`src/server/game/Maps/MapThreading.h`), and every message names one. Each ID has a section here; the check above
+fails the codestyle run when one is missing.
+
+| ID | What happened | Invariant |
+|---|---|---|
+| [MT-R01](#mt-r01) | A task changed an object it does not own | I2 |
+| [MT-R03](#mt-r03) | A map update changed an object on another map | I8 |
+
+### MT-R01
+
+**A task changed an object it does not own.**
+
+A grid task in a colour pass called a checked function on an object outside its owned area (more than half a
+grid from the task's grid), or on an object of another task. Another thread may be changing the same object at
+the same moment.
+
+The message gives the map, the colour pass, the task's grid, the object's grid, the distance from the task's grid
+against the 266.7 yd reach, the function that made the change, the git revision, and a stack (worldserver offsets
+on Windows; empty where stack capture is not implemented).
+
+This is a missing threading rule, not a script bug. What to do:
+- **Server owner:** set `MapUpdate.ThreadsPerMap.OnViolation = "Degrade"` to keep the server up (the map drops to
+  one thread), or `MapUpdate.ThreadsPerMap = 1`. Report the message with its stack.
+- **Developer:** find the first frame outside the checked function. That code changes another object directly.
+  Route the change through `RunOnOwner` (one object) or `AtPassEnd` (two objects with different owners), or, if it
+  is an interaction, make it replay. Reproduce with `MapUpdate.ThreadsPerMap.Emulate = 1` and
+  `OnViolation = "Stop"`.
+
+### MT-R03
+
+**A map update changed an object on another map.**
+
+Another map updates on its own thread at the same time, so the change races with that map's update.
+
+- **In a colour pass** this is a violation like MT-R01 and is handled as `OnViolation` says (report, degrade or
+  stop).
+- **In a serial step** (end of pass, prologue, epilogue) the change is performed, as upstream does with
+  `MapUpdate.Threads > 1`, and logged once per site in the `maps.threading` category. It never degrades the map or
+  stops the server.
+
+What to do:
+- **Server owner:** nothing is needed for the serial-step log. For a colour-pass hit, as MT-R01.
+- **Developer:** move the change to the world thread with `sMapMgr->AtTickEnd(fn)`, capturing the object's GUID.
+  Reads of another map's objects go through published fields only.
+
+## Appendix: v1 and v2 names
+
+| v1 | v2 |
+|---|---|
+| parallel phase, phase | colour pass |
+| `Map::IsParallelPhase()` | `Map::InColourPass()` |
+| `Map::_phaseTasks` | `Map::_colourTasks` |
+| `Map::CanWriteNow(obj)` | `Map::CanChange(obj)` |
+| `MT_ASSERT_WRITABLE(obj)` | `ACORE_ASSERT_OWNED(obj)` |
+| `Map::DeferToPhaseEnd(fn)` | `Map::AtPassEnd(fn)` (`DeferToPhaseEnd` is removed) |
+| `if (CanWriteNow(obj)) { ... } else RunOnOwner(obj, ...)` | one `RunOnOwner(obj, fn)` call |
+| `RunOnCaster` (aura effects) | `RunOnOwner` |
+| namespace `MapThreading` | namespace `Acore::MapThreading` |
+| serial step after a phase | end of pass |
+| conf.dist "four phases" | four colour passes |
+| K (threads per map) | N |
+| module `CanReadNow(obj)` (read and write guard) | `CanReadContainers(obj)` (read test only) |
+| `Value<Unit*>` in bot values | `Value<ObjectGuid>` |
