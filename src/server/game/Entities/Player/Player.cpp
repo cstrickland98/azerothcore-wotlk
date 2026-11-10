@@ -1425,6 +1425,20 @@ void Player::SendTeleportAckPacket()
 
 bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options /*= 0*/, Unit* target /*= nullptr*/, bool newInstance /*= false*/)
 {
+    // A player in another task's area of a parallel map phase (teleported by another unit's script or spell) is
+    // teleported on its owner, at the end of the pass, with every check made there: true here
+    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
+    {
+        map->RunOnOwner(this, target, [mapid, x, y, z, orientation, options, newInstance](WorldObject* obj,
+            WorldObject* targetObj)
+        {
+            if (Player* player = obj->ToPlayer())
+                player->TeleportTo(mapid, x, y, z, orientation, options, targetObj ? targetObj->ToUnit() : nullptr,
+                    newInstance);
+        });
+        return true;
+    }
+
     if (!MapMgr::IsValidMapCoord(mapid, x, y, z, orientation))
     {
         LOG_ERROR("entities.player", "TeleportTo: invalid map ({}) or invalid coordinates (X: {}, Y: {}, Z: {}, O: {}) given when teleporting player ({}, name: {}, map: {}, X: {}, Y: {}, Z: {}, O: {}).",

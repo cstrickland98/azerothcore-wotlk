@@ -1485,11 +1485,12 @@ SpellCastResult Unit::CastSpell(SpellCastTargets const& targets, SpellInfo const
         originalCaster = triggeredByAura->GetCasterGUID();
     }
 
-    // A triggered cast by a caster in another task's area of a parallel map phase (an aura script reacting on its
-    // far target, a proc on the target's side) would write the caster: it runs on the caster's owner instead,
-    // the serial step after the phase, with the targets resolved again by GUID. The triggering aura effect is
-    // not kept (its owner may delete it in its own update before then); the original caster it implied is.
-    if (Map* map = FindMap(); map && triggerFlags != TRIGGERED_NONE && map->IsParallelPhase() && !map->CanWriteNow(this))
+    // A cast by a caster in another task's area of a parallel map phase (an aura script reacting on its far target,
+    // a proc on the target's side, another unit's AI or script) would write the caster: it is queued on the caster's
+    // owner instead, the end of the pass, with the targets resolved again by GUID, and reported as SPELL_CAST_OK.
+    // The triggering aura effect is not kept (its owner may delete it in its own update before then); the original
+    // caster it implied is. Item use never comes here: it prepares its spell itself, on the player's own task.
+    if (Map* map = FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(this))
     {
         std::optional<CustomSpellValues> values;
         if (value)
@@ -7476,6 +7477,11 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
     if (HasSpiritOfRedemptionAura())
         return false;
 
+    // an attacker in another task's area (told to attack by another unit's AI or script) is not changed from here:
+    // it retries on a later tick, from its own update
+    if (GetMap()->IsParallelPhase() && !GetMap()->CanWriteNow(this))
+        return false;
+
     // remove SPELL_AURA_MOD_UNATTACKABLE at attack (in case non-interruptible spells stun aura applied also that not let attack)
     if (HasUnattackableAura())
         RemoveAurasByType(SPELL_AURA_MOD_UNATTACKABLE);
@@ -7594,6 +7600,17 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
  * @brief Force the unit to stop attacking. This will clear UNIT_STATE_MELEE_ATTACKING,
  * Interrupt current spell, AI assistance, and call SendMeleeAttackStop() to the client
  */
+void Unit::AIAttackStart(Unit* victim)
+{
+    Map::RunOnOwner(FindMap(), this, victim, [](WorldObject* obj, WorldObject* victimObj)
+    {
+        Unit* unit = obj->ToUnit();
+        Unit* deferredVictim = victimObj ? victimObj->ToUnit() : nullptr;
+        if (UnitAI* ai = unit ? unit->GetAI() : nullptr; ai && deferredVictim)
+            ai->AttackStart(deferredVictim);
+    });
+}
+
 bool Unit::AttackStop()
 {
     if (!m_attacking)
@@ -13070,6 +13087,72 @@ void Unit::TriggerAurasProcOnEvent(CalcDamageInfo& damageInfo)
     TriggerAurasProcOnEvent(nullptr, nullptr, damageInfo.target, damageInfo.procAttacker, damageInfo.procVictim, 0, 0, dmgInfo.GetHitMask(), nullptr, &dmgInfo, nullptr);
 }
 
+namespace
+{
+    // The procs of a pet's or totem's spell on its owner's spell-mod auras (Cobra Strikes) when the owner is outside
+    // the running task's area: at the end of the pass, on the auras found again on the owner by spell and caster.
+    // The event keeps copies of the damage and heal, and not the spell, which may have finished by then.
+    void QueueSpellModOwnerProcs(Map* map, Player* modOwner, Unit* actor, Unit* actionTarget, uint32 typeMask,
+        uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell const* spell, DamageInfo const* damageInfo,
+        HealInfo const* healInfo)
+    {
+        std::vector<std::pair<uint32, ObjectGuid>> modAuras;
+        for (Aura const* aura : spell->m_appliedMods)
+            if (aura->GetOwner() == modOwner)
+                modAuras.emplace_back(aura->GetId(), aura->GetCasterGUID());
+
+        if (modAuras.empty())
+            return;
+
+        std::optional<DamageInfo> damageCopy;
+        if (damageInfo)
+            damageCopy.emplace(*damageInfo, nullptr, nullptr);
+        std::optional<HealInfo> healCopy;
+        if (healInfo)
+            healCopy.emplace(*healInfo, nullptr, nullptr);
+
+        map->RunOnOwner(modOwner, actor, [modAuras = std::move(modAuras), actionTargetGuid = actionTarget ?
+            actionTarget->GetGUID() : ObjectGuid::Empty, typeMask, spellTypeMask, spellPhaseMask, hitMask, damageCopy,
+            healCopy](WorldObject* ownerObj, WorldObject* actorObj)
+        {
+            Player* owner = ownerObj->ToPlayer();
+            Unit* procActor = actorObj ? actorObj->ToUnit() : nullptr;
+            if (!owner || !procActor)
+                return;
+
+            Unit* procTarget = nullptr;
+            if (actionTargetGuid)
+            {
+                WorldObject* found = owner->GetMap()->FindObjectForDeferredOp(actionTargetGuid);
+                procTarget = found && found->IsInWorld() ? found->ToUnit() : nullptr;
+                if (!procTarget)
+                    return;
+            }
+
+            std::list<AuraApplication*> procAuras;
+            for (auto const& [spellId, casterGuid] : modAuras)
+                if (AuraApplication* app = owner->GetAuraApplication(spellId, casterGuid); app && !app->GetRemoveMode())
+                    procAuras.push_back(app);
+
+            if (procAuras.empty())
+                return;
+
+            std::optional<DamageInfo> damage;
+            if (damageCopy)
+                damage.emplace(*damageCopy, procActor, procTarget);
+            std::optional<HealInfo> heal;
+            if (healCopy)
+                heal.emplace(*healCopy, procActor, procTarget);
+
+            ProcEventInfo eventInfo(procActor, procTarget, procTarget, typeMask, spellTypeMask, spellPhaseMask, hitMask,
+                nullptr, damage ? &*damage : nullptr, heal ? &*heal : nullptr);
+            Unit::AuraApplicationProcContainer aurasTriggeringProc;
+            owner->GetProcAurasTriggeredOnEvent(aurasTriggeringProc, &procAuras, eventInfo);
+            procActor->TriggerAurasProcOnEvent(eventInfo, aurasTriggeringProc);
+        });
+    }
+}
+
 void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo)
 {
     // prepare data for self trigger
@@ -13080,9 +13163,12 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
     // needed for example for Cobra Strikes, pet does the attack, but aura is on owner
     if (Player* modOwner = GetSpellModOwner())
     {
-        // an owner another map task owns right now cannot have its auras procced (and possibly removed) from here
+        // an owner another map task owns right now has its auras procced (and possibly removed) on its owner
         Map* map = FindMap();
-        if (modOwner != this && spell && (!map || map->CanWriteNow(modOwner)))
+        if (modOwner != this && spell && map && !map->CanWriteNow(modOwner))
+            QueueSpellModOwnerProcs(map, modOwner, this, actionTarget, typeMaskActor, spellTypeMask, spellPhaseMask,
+                hitMask, spell, damageInfo, healInfo);
+        else if (modOwner != this && spell)
         {
             std::list<AuraApplication*> modAuras;
             for (auto itr = modOwner->GetAppliedAuras().begin(); itr != modOwner->GetAppliedAuras().end(); ++itr)
@@ -15594,6 +15680,26 @@ Aura* Unit::AddAura(SpellInfo const* spellInfo, uint8 effMask, Unit* target)
     if (!spellInfo)
         return nullptr;
 
+    // A target in another task's area of a parallel map phase (another unit's AI or script adding it) gets the aura
+    // on its owner, at the end of the pass, if both are still there and the target can still take it: nullptr here
+    if (Map* map = target->FindMap(); map && map->IsParallelPhase() && !map->CanWriteNow(target))
+    {
+        map->RunOnOwner(target, this, [spellInfo, effMask](WorldObject* targetObj, WorldObject* casterObj)
+        {
+            Unit* deferredTarget = targetObj->ToUnit();
+            Unit* caster = casterObj ? casterObj->ToUnit() : nullptr;
+            if (!deferredTarget || !caster)
+                return;
+
+            if (!deferredTarget->IsAlive() && !spellInfo->HasAttribute(SPELL_ATTR0_PASSIVE) &&
+                !spellInfo->HasAttribute(SPELL_ATTR2_ALLOW_DEAD_TARGET))
+                return;
+
+            caster->AddAura(spellInfo, effMask, deferredTarget);
+        });
+        return nullptr;
+    }
+
     if (target->IsImmunedToSpell(spellInfo, effMask, this))
         return nullptr;
 
@@ -15611,6 +15717,15 @@ Aura* Unit::AddAura(SpellInfo const* spellInfo, uint8 effMask, Unit* target)
         return aura;
     }
     return nullptr;
+}
+
+void Unit::RemoveAuraCastOn(Unit* target, uint32 spellId)
+{
+    Map::RunOnOwner(target->FindMap(), target, [spellId, casterGuid = GetGUID()](WorldObject* obj)
+    {
+        if (Unit* unit = obj->ToUnit())
+            unit->RemoveAura(spellId, casterGuid);
+    });
 }
 
 void Unit::SetAuraStack(uint32 spellId, Unit* target, uint32 stack)

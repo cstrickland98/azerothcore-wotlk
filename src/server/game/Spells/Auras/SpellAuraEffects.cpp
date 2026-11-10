@@ -949,10 +949,28 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
                     continue;
 
                 // a target that left the owner's area this tick (teleported out of an area aura) belongs to
-                // another task now: it misses this tick and the next target map update drops it
+                // another task now: its tick runs at the end of the pass, on the application found again there
+                // (the next target map update drops it)
                 Unit* target = aurApp->GetTarget();
                 if (Map* map = target->FindMap(); map && !map->CanWriteNow(target))
+                {
+                    map->RunOnOwner(target, [spellId = GetId(), casterGuid = GetCasterGUID(),
+                        castItemGuid = GetBase()->GetCastItemGUID(), effIndex = GetEffIndex()](WorldObject* obj)
+                    {
+                        Unit* unit = obj->ToUnit();
+                        if (!unit || !unit->IsInWorld())
+                            return;
+
+                        AuraApplication* app = unit->GetAuraApplication(spellId, casterGuid, castItemGuid,
+                            uint8(1 << effIndex));
+                        if (!app || app->GetRemoveMode() || !app->HasEffect(effIndex))
+                            return;
+
+                        if (AuraEffect* aurEff = app->GetBase()->GetEffect(effIndex))
+                            aurEff->PeriodicTick(app, app->GetBase()->GetCaster());
+                    });
                     continue;
+                }
 
                 PeriodicTick(aurApp, caster);
             }
@@ -1150,27 +1168,23 @@ namespace
         return !caster || target->GetMap()->CanWriteNow(caster);
     }
 
-    // Runs fn(caster, target) now when the caster is writable from this thread. Otherwise queues it for the step
-    // after the parallel phase, which re-resolves both units by GUID and drops the call if either is gone.
-    // fn captures values and GUIDs only.
+    // Runs fn(caster, target) on the caster's owner (Map::RunOnOwner): now when the caster is nullptr or may be
+    // changed from this thread, otherwise at the end of the pass with both found again by GUID, dropped if either is
+    // gone. fn captures values and GUIDs only.
     template <class Fn>
     void RunOnCaster(Unit* target, Unit* caster, Fn&& fn)
     {
-        if (CanWriteCaster(target, caster))
+        if (!caster)
         {
             fn(caster, target);
             return;
         }
 
-        target->GetMap()->RunOnOwner(caster,
-            [targetGuid = target->GetGUID(), fn = std::forward<Fn>(fn)](WorldObject* obj) mutable
+        target->GetMap()->RunOnOwner(caster, target, [fn = std::forward<Fn>(fn)](WorldObject* casterObj,
+            WorldObject* targetObj) mutable
         {
-            Unit* deferredCaster = obj->ToUnit();
-            if (!deferredCaster)
-                return;
-
-            if (Unit* deferredTarget = ObjectAccessor::GetUnit(*deferredCaster, targetGuid))
-                fn(deferredCaster, deferredTarget);
+            if (Unit* targetUnit = targetObj ? targetObj->ToUnit() : nullptr)
+                fn(casterObj->ToUnit(), targetUnit);
         });
     }
 

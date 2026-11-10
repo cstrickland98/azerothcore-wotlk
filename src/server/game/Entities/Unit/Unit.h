@@ -919,6 +919,9 @@ public:
     [[nodiscard]] Unit* getAttackerForHelper() const;                 // If someone wants to help, who to give them
 
     bool Attack(Unit* victim, bool meleeAttack);
+    // Tells this unit's AI to start attacking victim (UnitAI::AttackStart), from another unit's update. A unit in
+    // another task's area of a parallel map phase is told at the end of the pass, if both are still there.
+    void AIAttackStart(Unit* victim);
 
     void CastStop(uint32 except_spellid = 0, bool withInstant = true);
     bool AttackStop();
@@ -1434,6 +1437,9 @@ public:
     /*********************************************************/
     Aura* AddAura(uint32 spellId, Unit* target);
     Aura* AddAura(SpellInfo const* spellInfo, uint8 effMask, Unit* target);
+    // Removes the aura spellId this unit cast on target. A target in another task's area of a parallel map phase
+    // loses it at the end of the pass.
+    void RemoveAuraCastOn(Unit* target, uint32 spellId);
 
     void SetAuraStack(uint32 spellId, Unit* target, uint32 stack);
 
