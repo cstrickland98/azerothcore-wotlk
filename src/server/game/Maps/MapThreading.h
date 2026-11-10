@@ -88,6 +88,7 @@ namespace MapThreading
     // Whether the running task may change obj. True outside a phase, and under a visibility pair lock
     // (ScopedPairLockedWrite). In a phase:
     // - an object on another map never is: that map updates on its own thread (change it through MapMgr::AtTickEnd);
+    // - a parked object (ParkedAdds) is the parking task's only;
     // - an object not in the world is the task's only if the task created it or took it out of the world
     //   (WorldObject::GetOutOfWorldOwnerTask): whoever holds its pointer otherwise may be running at the same time;
     // - an object in the world is the task's when it is in the task's grid or the half of a neighbour grid facing it.
@@ -188,6 +189,32 @@ namespace MapThreading
 
     private:
         Context _previous;
+    };
+
+    // Creatures and gameobjects a grid task added to the map outside its owned area (Map::AddToMap). Such an object
+    // enters the world at once, so the caller's setup runs as with one thread, but no grid yet: no other task can
+    // reach it. The end of the pass puts it in its grid. Not thread-safe: each worker keeps its own.
+    class ParkedAdds
+    {
+    public:
+        // Parks obj for the running grid task, which owns it until Drain (WorldObject::GetParkedByTask)
+        void Park(WorldObject* obj, bool checkTransport);
+        // Drops obj, taken out of the map before the end of the pass, and ends its parking; false when it is not here
+        bool Forget(WorldObject* obj);
+        // Moves every object of other to the end of this list
+        void Append(ParkedAdds& other);
+        // Ends the parking of every object, in parking order, and hands each to add, which puts it in its grid
+        void Drain(std::function<void(WorldObject* obj, bool checkTransport)> const& add);
+        [[nodiscard]] bool IsEmpty() const { return _entries.empty(); }
+
+    private:
+        struct Entry
+        {
+            WorldObject* object = nullptr;
+            bool checkTransport = false;
+        };
+
+        std::vector<Entry> _entries;
     };
 
     // Freeing objects that another thread may still reach.

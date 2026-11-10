@@ -16490,9 +16490,9 @@ bool Unit::UpdatePosition(float x, float y, float z, float orientation, bool tel
     bool relocated = (teleport || GetPositionX() != x || GetPositionY() != y || current_z != z);
 
     // A move out of the running task's owned area is made at the end of the pass, the whole call again (a player's
-    // too), so nothing here changes now. A player's near teleport is made here, as its finish
-    // (HandleMoveTeleportAck) goes on with the new position.
-    if (relocated && !(teleport && IsPlayer()))
+    // too), so nothing here changes now. A player's near teleport out of it never gets here in the pass:
+    // HandleMoveTeleportAck already moves its whole finish there.
+    if (relocated)
     {
         if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
         {

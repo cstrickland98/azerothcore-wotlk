@@ -196,6 +196,10 @@ bool MapThreading::IsWritable(WorldObject const* obj)
     if (IsOnOtherMap(obj, context.map))
         return false;
 
+    // In the world but in no grid until the end of the pass: only the task that parked it can reach it
+    if (uint16 const parkedBy = obj->GetParkedByTask())
+        return parkedBy == context.task;
+
     // An object outside the world (being created, or already removed this tick) has no position that says which task
     // owns it: it belongs to the task that created it or took it out of the world, and to no other. AddToWorld clears
     // the owner, and a task token is never 0, so an object that left the world in a serial step belongs to no task.
@@ -471,6 +475,44 @@ std::string MapThreading::TakeViolationSummary(Map const* map)
     }
 
     return summary;
+}
+
+void MapThreading::ParkedAdds::Park(WorldObject* obj, bool checkTransport)
+{
+    ASSERT(CurrentContext.task, "only a grid task of a colour pass parks an add");
+    obj->SetParkedByTask(CurrentContext.task);
+    _entries.push_back({ obj, checkTransport });
+}
+
+bool MapThreading::ParkedAdds::Forget(WorldObject* obj)
+{
+    auto itr = std::find_if(_entries.begin(), _entries.end(),
+        [obj](Entry const& entry) { return entry.object == obj; });
+    if (itr == _entries.end())
+        return false;
+
+    _entries.erase(itr);
+    obj->SetParkedByTask(0);
+    return true;
+}
+
+void MapThreading::ParkedAdds::Append(ParkedAdds& other)
+{
+    _entries.insert(_entries.end(), other._entries.begin(), other._entries.end());
+    other._entries.clear();
+}
+
+void MapThreading::ParkedAdds::Drain(std::function<void(WorldObject* obj, bool checkTransport)> const& add)
+{
+    // Taken out first, so the list is empty while the adds run
+    std::vector<Entry> entries;
+    entries.swap(_entries);
+
+    for (Entry const& entry : entries)
+    {
+        entry.object->SetParkedByTask(0);
+        add(entry.object, entry.checkTransport);
+    }
 }
 
 void MapThreading::RetireList::Append(RetireList& other)

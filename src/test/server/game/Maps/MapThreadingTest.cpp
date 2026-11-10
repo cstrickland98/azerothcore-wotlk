@@ -22,6 +22,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -630,4 +631,105 @@ TEST_F(MapThreadingTest, Property_EveryObjectUpdatesOnce)
     for (TestCreature* creature : creatures)
         EXPECT_EQ(updates[creature], 1u) << "creature at (" << creature->GetPositionX() << ", "
             << creature->GetPositionY() << ")";
+}
+
+// A summon of several guardians around a caster at the edge of its task's owned area, as Spell::SummonGuardian places
+// them (a ring of 5 yd): the ones outside the area are parked instead of being refused, so the caller gets every
+// guardian and sets each one up, and the end of the pass adds every parked one exactly once.
+TEST_F(MapThreadingTest, MultiGuardianSummon_ProducesEveryGuardian)
+{
+    constexpr uint32 GUARDIANS = 8;
+    constexpr float RING_YARDS = 5.0f;
+    constexpr float TWO_PI = 6.28318531f;
+    float const casterX = ORIGIN_X + 1 + Yards(HALF_GRID_YARDS - RING_YARDS / 2.0f);
+    float const casterY = ORIGIN_Y + 0.5f;
+
+    MapThreading::ParkedAdds parked;
+    std::vector<TestCreature*> guardians;
+    std::vector<TestCreature*> parkedGuardians;
+    uint16 task = 0;
+
+    {
+        MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        task = MapThreading::Current().task;
+
+        for (uint32 i = 0; i < GUARDIANS; ++i)
+        {
+            float const angle = float(i) * TWO_PI / float(GUARDIANS);
+            TestCreature* guardian = MakeCreature(_map, casterX + Yards(RING_YARDS * std::cos(angle)),
+                casterY + Yards(RING_YARDS * std::sin(angle)));
+            guardian->SetInWorld(false);
+
+            // Map::AddToMap: outside the owned area the guardian is parked, then enters the world either way
+            if (!MapThreading::IsPositionWritable(guardian->GetPositionX(), guardian->GetPositionY()))
+            {
+                parked.Park(guardian, false);
+                parkedGuardians.push_back(guardian);
+            }
+
+            guardian->SetInWorld(true);
+            guardians.push_back(guardian);
+
+            // The caller's setup: the parking task owns every guardian it produced
+            EXPECT_TRUE(MapThreading::IsWritable(guardian));
+        }
+    }
+
+    ASSERT_EQ(guardians.size(), GUARDIANS);
+    ASSERT_FALSE(parkedGuardians.empty()) << "the ring must reach beyond the owned area";
+    ASSERT_LT(parkedGuardians.size(), guardians.size()) << "the ring must also stay inside the owned area";
+
+    for (TestCreature* guardian : parkedGuardians)
+    {
+        EXPECT_EQ(guardian->GetParkedByTask(), task);
+
+        // No other task reaches a parked guardian, also not the one owning the grid it stands in
+        MapThreading::ScopedColourPass other(_map, ColourOf(ORIGIN_X + 1, ORIGIN_Y), ORIGIN_X + 1, ORIGIN_Y);
+        EXPECT_FALSE(MapThreading::IsWritable(guardian));
+    }
+
+    // End of the pass, outside every task: each parked guardian is added once
+    std::unordered_map<WorldObject*, uint32> added;
+    parked.Drain([&added](WorldObject* obj, bool /*checkTransport*/) { ++added[obj]; });
+
+    EXPECT_TRUE(parked.IsEmpty());
+    EXPECT_EQ(added.size(), parkedGuardians.size());
+    for (TestCreature* guardian : parkedGuardians)
+    {
+        EXPECT_EQ(added[guardian], 1u);
+        EXPECT_EQ(guardian->GetParkedByTask(), 0);
+
+        // In the world, the position decides again: the task of the grid it stands in owns it
+        GridCoord const grid = Acore::ComputeGridCoord(guardian->GetPositionX(), guardian->GetPositionY());
+        MapThreading::ScopedColourPass own(_map, ColourOf(int32(grid.x_coord), int32(grid.y_coord)),
+            int32(grid.x_coord), int32(grid.y_coord));
+        EXPECT_TRUE(MapThreading::IsWritable(guardian));
+    }
+}
+
+// A parked object taken out of the map before the end of the pass is not added, and its parking ends
+TEST_F(MapThreadingTest, ParkedAdds_ForgottenObjectIsNotAdded)
+{
+    MapThreading::ParkedAdds parked;
+    TestCreature* kept = nullptr;
+    TestCreature* removed = nullptr;
+
+    {
+        MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        kept = MakeCreature(_map, ORIGIN_X + 2.5f, ORIGIN_Y + 0.5f);
+        removed = MakeCreature(_map, ORIGIN_X + 2.5f, ORIGIN_Y + 0.5f);
+        parked.Park(kept, true);
+        parked.Park(removed, false);
+
+        EXPECT_TRUE(parked.Forget(removed));
+        EXPECT_FALSE(parked.Forget(removed));
+        EXPECT_EQ(removed->GetParkedByTask(), 0);
+    }
+
+    std::vector<std::pair<WorldObject*, bool>> added;
+    parked.Drain([&added](WorldObject* obj, bool checkTransport) { added.emplace_back(obj, checkTransport); });
+
+    ASSERT_EQ(added.size(), 1u);
+    EXPECT_EQ(added.front().first, kept);
+    EXPECT_TRUE(added.front().second);
 }

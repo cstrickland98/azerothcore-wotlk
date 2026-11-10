@@ -203,6 +203,7 @@ struct MapWorkerScratch
     std::vector<Player*> epiloguePlayers;                   // left their task's owned area before it ran
     std::vector<WorldObject*> epilogueObjects;              // see MapThreading::ClaimUpdate
     MapThreading::RetireList retired;                       // DeferDelete in this worker's grid tasks
+    MapThreading::ParkedAdds parkedAdds;                    // AddToMap outside the task's owned area
 
     double heaviestTaskMs{0.0};
     uint32 heaviestTaskX{0};
@@ -749,6 +750,11 @@ private:
     void RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck);
     void FinishPhase();
     void ForgetRemovedThisTick(WorldObject* obj);
+    // Puts a parked object (MapThreading::ParkedAdds) in its grid and finishes its AddToMap, at the end of the pass
+    void AddParkedToGrid(WorldObject* obj, bool checkTransport);
+    template<class T> void AddParkedObjectToGrid(T* obj, bool checkTransport);
+    // Ends the parking of an object taken out of the map before the end of its pass; it never entered a grid
+    void ForgetParkedAdd(WorldObject* obj);
 
     // Frees a corpse that RemoveCorpse took out of the map. During a phase the task of a neighbour grid can still
     // hold it in a visibility snapshot (VisibleNotifier::SendToSelf), and would read and unlink the freed corpse:
@@ -761,6 +767,8 @@ private:
     void LogPassMetrics(MapThreading::ViolationCounts const& violations);
 
     template<class T> void InitializeObject(T* obj);
+    // The part of AddToMap after the object entered its grid and the world
+    template<class T> void FinishAddToMap(T* obj, bool checkTransport);
     void AddCreatureToMoveList(Creature* c);
     void RemoveCreatureFromMoveList(Creature* c);
     void AddGameObjectToMoveList(GameObject* go);

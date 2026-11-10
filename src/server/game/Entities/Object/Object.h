@@ -520,6 +520,12 @@ public:
     [[nodiscard]] uint32 GetLastUpdateTick() const { return m_lastUpdateTick; }
     void SetLastUpdateTick(uint32 tick) { m_lastUpdateTick = tick; }
 
+    // While a colour-pass task has the object parked (Map::AddToMap outside the task's owned area): that task's token
+    // (MapThreading::Context::task), the only task that may change it until the end of the pass puts it in its grid;
+    // 0 otherwise. Written by the parking task and, outside the passes, by the map's update thread.
+    [[nodiscard]] uint16 GetParkedByTask() const { return _parkedByTask; }
+    void SetParkedByTask(uint16 task) { _parkedByTask = task; }
+
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint(WorldObject const* searcher, float& x, float& y, float& z, float searcher_size, float distance2d, float absAngle, float controlZ = 0, Position const* startPos = nullptr) const;
@@ -862,6 +868,7 @@ private:
     // is already changing an object it does not own: it reads the old or the new token, neither of which is its own,
     // and the check reports it. Placed after the two notify fields, it takes padding that was already there.
     uint16 _outOfWorldOwnerTask;
+    uint16 _parkedByTask{0};                            // see GetParkedByTask
 
     uint32 m_lastUpdateTick{0};                         // see GetLastUpdateTick
 

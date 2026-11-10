@@ -342,11 +342,35 @@ void Map::InitializeObject(GameObject*  /*obj*/)
 }
 
 template<class T>
+void Map::FinishAddToMap(T* obj, bool checkTransport)
+{
+    if (checkTransport)
+        if (!(obj->IsGameObject() && obj->ToGameObject()->IsTransport())) // dont add transport to transport ;d
+            if (Transport* transport = GetTransportForPos(obj->GetPhaseMask(), obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ(), obj))
+                transport->AddPassenger(obj, true);
+
+    InitializeObject(obj);
+
+    //something, such as vehicle, needs to be update immediately
+    //also, trigger needs to cast spell, if not update, cannot see visual
+    obj->UpdateObjectVisibilityOnCreate();
+
+    // Post-visibility so accessories seat after the vehicle's create packet reaches clients.
+    if (obj->IsCreature())
+        if (Vehicle* vehicle = obj->ToCreature()->GetVehicleKit())
+            vehicle->Reset();
+}
+
+template<class T>
 bool Map::AddToMap(T* obj, bool checkTransport)
 {
     //TODO: Needs clean up. An object should not be added to map twice.
     if (obj->IsInWorld())
     {
+        // Parked by a grid task: the end of the pass puts it in its grid
+        if (obj->GetParkedByTask())
+            return true;
+
         ASSERT(obj->IsInGrid());
         obj->UpdateObjectVisibility(true);
         return true;
@@ -365,6 +389,23 @@ bool Map::AddToMap(T* obj, bool checkTransport)
     }
 
     Cell cell(cellCoord);
+
+    // In a colour pass, a creature or gameobject outside the running task's owned area is parked: it enters the world
+    // now, so the caller's setup (and a summon's AI init and InitSummon) runs on it as with one thread, but its grid,
+    // which another task may be using, is entered at the end of the pass (AddParkedToGrid). Until then no other task
+    // can reach it. The caller gets true, as with one thread, so a multi-summon produces every summon.
+    if constexpr (std::is_same_v<T, Creature> || std::is_same_v<T, GameObject>)
+    {
+        if (MapWorkerScratch* scratch = GetPhaseScratch();
+            scratch && !MapThreading::IsPositionWritable(obj->GetPositionX(), obj->GetPositionY()))
+        {
+            EnsureGridCreated(GridCoord(cell.GridX(), cell.GridY()));
+            scratch->parkedAdds.Park(obj, checkTransport);
+            obj->AddToWorld();
+            return true;
+        }
+    }
+
     if (obj->isActiveObject())
         EnsureGridLoaded(cell);
     else
@@ -376,22 +417,45 @@ bool Map::AddToMap(T* obj, bool checkTransport)
     //obj->SetMap(this);
     obj->AddToWorld();
 
-    if (checkTransport)
-        if (!(obj->IsGameObject() && obj->ToGameObject()->IsTransport())) // dont add transport to transport ;d
-            if (Transport* transport = GetTransportForPos(obj->GetPhaseMask(), obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ(), obj))
-                transport->AddPassenger(obj, true);
-
-    InitializeObject(obj);
-
-    //something, such as vehicle, needs to be update immediately
-    //also, trigger needs to cast spell, if not update, cannot see visual
-    obj->UpdateObjectVisibilityOnCreate();
-
-    // Post-visibility so accessories seat after the vehicle's create packet reaches clients.
-    if (obj->IsCreature())
-        if (Vehicle* vehicle = obj->ToCreature()->GetVehicleKit())
-            vehicle->Reset();
+    FinishAddToMap(obj, checkTransport);
     return true;
+}
+
+template<class T>
+void Map::AddParkedObjectToGrid(T* obj, bool checkTransport)
+{
+    // Where it stands now, which may differ from where it was parked. Its grid is loaded, as Map::SummonCreature
+    // loads it before the add with one thread; the load was only recorded during the pass.
+    Cell cell(obj->GetPositionX(), obj->GetPositionY());
+    EnsureGridLoaded(cell);
+
+    // Taken out of the world again during the pass (despawned at once): in its grid only, so that its removal from
+    // the map finds it there, as with one thread. Not in the far-visible list: leaving the world already took it
+    // out of that list, and nothing would take it out again.
+    if (!obj->IsInWorld())
+    {
+        GetMapGrid(cell.GridX(), cell.GridY())->AddGridObject(cell.CellX(), cell.CellY(), obj);
+        obj->SetCurrentCell(cell);
+        return;
+    }
+
+    AddToGrid(obj, cell);
+    FinishAddToMap(obj, checkTransport);
+}
+
+void Map::AddParkedToGrid(WorldObject* obj, bool checkTransport)
+{
+    if (Creature* creature = obj->ToCreature())
+        AddParkedObjectToGrid(creature, checkTransport);
+    else if (GameObject* go = obj->ToGameObject())
+        AddParkedObjectToGrid(go, checkTransport);
+}
+
+void Map::ForgetParkedAdd(WorldObject* obj)
+{
+    MapWorkerScratch* scratch = GetPhaseScratch();
+    if (!scratch || !scratch->parkedAdds.Forget(obj))
+        obj->SetParkedByTask(0);
 }
 
 template<>
@@ -1176,6 +1240,7 @@ void Map::FinishPhase()
     std::vector<MapWorkerScratch::DeferredOp> deferred;
     std::vector<GridCoord> gridLoads;
     std::vector<Corpse*> corpsesToDelete;
+    MapThreading::ParkedAdds parkedAdds;
 
     for (uint32 workerIndex : _mergeOrder)
     {
@@ -1206,6 +1271,7 @@ void Map::FinishPhase()
         AppendTo(corpsesToDelete, scratch.corpsesToDelete);
         AppendTo(_serialPlayers, scratch.epiloguePlayers);
         AppendTo(_serialUpdatables, scratch.epilogueObjects);
+        parkedAdds.Append(scratch.parkedAdds);
 
         if (!scratch.retired.IsEmpty())
         {
@@ -1243,6 +1309,9 @@ void Map::FinishPhase()
     // Apply the collision tree changes queued during the phase before the deferred ops, which may free models
     // that a queued change still references (GameObject::UpdateModel)
     Balance();
+
+    // Parked adds enter their grids before the queued work, which may look for them or move them
+    parkedAdds.Drain([this](WorldObject* obj, bool checkTransport) { AddParkedToGrid(obj, checkTransport); });
 
     _threadingStats.deferredOps += deferred.size();
     for (MapWorkerScratch::DeferredOp const& op : deferred)
@@ -1693,14 +1762,21 @@ void Map::AddWorldObjectToFarVisibleMap(WorldObject* obj)
 
 void Map::RemoveWorldObjectFromFarVisibleMap(WorldObject* obj)
 {
+    // An object parked by a grid task (AddToMap) is in no grid, so in no far-visible list, until the end of the pass
     if (Creature* creature = obj->ToCreature())
     {
+        if (!creature->IsInGrid())
+            return;
+
         Cell curr_cell = creature->GetCurrentCell();
         MapGridType* grid = GetMapGrid(curr_cell.GridX(), curr_cell.GridY());
         grid->RemoveFarVisibleObject(curr_cell.CellX(), curr_cell.CellY(), creature);
     }
     else if (GameObject* go = obj->ToGameObject())
     {
+        if (!go->IsInGrid())
+            return;
+
         Cell curr_cell = go->GetCurrentCell();
         MapGridType* grid = GetMapGrid(curr_cell.GridX(), curr_cell.GridY());
         grid->RemoveFarVisibleObject(curr_cell.CellX(), curr_cell.CellY(), go);
@@ -1820,7 +1896,11 @@ void Map::RemoveFromMap(T* obj, bool remove)
 
     obj->RemoveFromWorld();
 
-    obj->RemoveFromGrid();
+    // Parked and taken out again before the end of its pass: it never entered a grid
+    if (obj->GetParkedByTask())
+        ForgetParkedAdd(obj);
+    else
+        obj->RemoveFromGrid();
 
     obj->ResetMap();
 
