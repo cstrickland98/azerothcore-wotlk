@@ -22,6 +22,7 @@
 #include "DynamicObject.h"
 #include "GameObject.h"
 #include "GridNotifiers.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "PoolMgr.h"
 #include "Transport.h"
@@ -147,15 +148,18 @@ void GridObjectUnloader::Visit(GridRefMgr<T>& m)
         //TODO: Check if that script has the correct logic. Do we really need to summons something before deleting?
         obj->CleanupsBeforeDelete();
 
-        obj->GetMap()->RemoveObjectFromMapUpdateList(obj);
+        Map* const map = obj->GetMap();
+        map->RemoveObjectFromMapUpdateList(obj);
 
         // With colour passes the delayed visibility set lives across ticks
         if constexpr (std::is_base_of_v<Unit, T>)
-            if (obj->GetMap()->UpdatesInColourPasses())
-                obj->GetMap()->ForgetDelayedVisibility(obj);
+            if (map->UpdatesInColourPasses())
+                map->ForgetDelayedVisibility(obj);
 
-        ///- object will get delinked from the manager when deleted
-        delete obj;
+        // Unlinked here, not by the destructor: the free may wait for the end of the map update, after this grid is
+        // gone, and this loop runs until the grid is empty
+        obj->RemoveFromGrid();
+        MapThreading::DeferDelete(obj, map);
     }
 }
 

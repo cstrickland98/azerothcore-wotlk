@@ -533,7 +533,7 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
         }
         else
         {
-            delete linkedGO;
+            delete linkedGO; // mt-check: allow MT001 Create failed, so it never entered the world
         }
     }
 

@@ -193,7 +193,8 @@ void Map::DeleteFromWorld(T* obj)
 {
     // Note: In case resurrectable corpse and pet its removed from global lists in own destructor
     ForgetRemovedThisTick(obj);
-    delete obj;
+    // RemoveFromMap has reset the object's map: name the retire list
+    MapThreading::DeferDelete(obj, this);
 }
 
 template<>
@@ -204,7 +205,7 @@ void Map::DeleteFromWorld(Player* player)
     ObjectAccessor::RemoveObject(player);
 
     RemoveUpdateObject(player); //TODO: I do not know why we need this, it should be removed in ~Object anyway
-    delete player;
+    MapThreading::DeferDelete(player);
 }
 
 void Map::EnsureGridCreated(GridCoord const& gridCoord)
@@ -2021,7 +2022,7 @@ void Map::UnloadAll()
         {
             corpse->RemoveFromWorld();
             corpse->ResetMap();
-            delete corpse;
+            MapThreading::DeferDelete(corpse, this);
         }
     }
 
@@ -4203,7 +4204,7 @@ void Map::DeleteCorpse(Corpse* corpse)
     }
 
     ForgetRemovedThisTick(corpse);
-    delete corpse;
+    MapThreading::DeferDelete(corpse, this);
 }
 
 void Map::RemoveOldCorpses()

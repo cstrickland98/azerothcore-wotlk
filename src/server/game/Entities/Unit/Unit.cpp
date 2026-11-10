@@ -15432,7 +15432,9 @@ void Unit::RemoveVehicleKit()
     m_vehicleKit->Uninstall();
     // breaks the kit's last links to its passengers now, while this unit is alive, so its destructor needs neither
     m_vehicleKit->Unlink();
-    delete m_vehicleKit;
+    // A unit in another grid task may have read the kit pointer within the running pass (a create block for a
+    // player it sees, a vehicle check on a target): the kit stays allocated until that pass is over
+    MapThreading::DeferDelete(m_vehicleKit, FindMap());
 
     m_vehicleKit = nullptr;
 

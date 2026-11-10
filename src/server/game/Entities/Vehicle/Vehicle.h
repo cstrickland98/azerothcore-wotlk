@@ -71,6 +71,7 @@ protected:
     friend bool Unit::CreateVehicleKit(uint32 id, uint32 creatureEntry);
     Vehicle(Unit* unit, VehicleEntry const* vehInfo, uint32 creatureEntry);
     friend void Unit::RemoveVehicleKit();
+    friend struct MapThreading::Detail::Deleter; // Unit::RemoveVehicleKit frees the kit through DeferDelete
     ~Vehicle() override;
 
 private:

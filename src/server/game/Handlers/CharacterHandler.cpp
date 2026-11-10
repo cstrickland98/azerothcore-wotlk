@@ -553,7 +553,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
                 {
                     ptr->CleanupsBeforeDelete();
                 }
-                delete ptr;
+                delete ptr; // mt-check: allow MT001 a character being created never enters the world
             });
 
             newChar->GetMotionMaster()->Initialize();

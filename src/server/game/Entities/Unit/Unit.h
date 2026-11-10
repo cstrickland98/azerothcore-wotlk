@@ -681,6 +681,7 @@ SpeedOpcodePair SetSpeed2Opc_table[MAX_MOVE_TYPE] =
 
 class Unit : public WorldObject
 {
+    friend struct MapThreading::Detail::Deleter;
 public:
     typedef std::unordered_set<Unit*> AttackerSet;
     typedef std::set<Unit*> ControlSet;
@@ -704,8 +705,6 @@ public:
     typedef GuidUnorderedSet ComboPointHolderSet;
 
     typedef std::map<uint8, AuraApplication*> VisibleAuraMap;
-
-    ~Unit() override;
 
     // Clears what other objects hold of this unit: followers' targets, the players sharing its vision and script
     // SafeUnitPointers. MapThreading::DeferDelete runs it before any queued object is freed, so the destructor, which
@@ -2216,6 +2215,8 @@ public:
 
 protected:
     explicit Unit();
+    // Not public: see ~WorldObject
+    ~Unit() override;
 
     void BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target) override;
 

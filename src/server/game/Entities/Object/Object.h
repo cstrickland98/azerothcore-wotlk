@@ -101,6 +101,11 @@ class SpellInfo;
 struct CastSpellTargetArg;
 enum SpellCastResult : uint8;
 
+namespace MapThreading::Detail
+{
+    struct Deleter;
+}
+
 struct PositionFullTerrainStatus;
 
 typedef std::unordered_map<Player*, UpdateData> UpdateDataMapType;
@@ -109,9 +114,8 @@ static constexpr Milliseconds HEARTBEAT_INTERVAL = 5s + 200ms;
 
 class Object
 {
+    friend struct MapThreading::Detail::Deleter;
 public:
-    virtual ~Object();
-
     [[nodiscard]] bool IsInWorld() const { return m_inWorld; }
 
     virtual void AddToWorld();
@@ -244,6 +248,9 @@ public:
 
 protected:
     Object();
+    // Not public: objects another thread can reach (world objects, items) are freed through MapThreading::DeferDelete,
+    // never through a pointer to this base
+    virtual ~Object();
 
     void _InitValues();
     void _Create(ObjectGuid::LowType guidlow, uint32 entry, HighGuid guidhigh);
@@ -480,11 +487,13 @@ private:
 
 class WorldObject : public Object, public WorldLocation
 {
+    friend struct MapThreading::Detail::Deleter;
 protected:
     explicit WorldObject();
-public:
+    // Not public: a world object another thread can reach is freed through MapThreading::DeferDelete, and only the
+    // concrete types (Creature, Player, ...) can be deleted directly, on paths the map-threading checker sees
     ~WorldObject() override;
-
+public:
     virtual void Update(uint32 diff);
 
     void _Create(ObjectGuid::LowType guidlow, HighGuid guidhigh, uint32 phaseMask);
