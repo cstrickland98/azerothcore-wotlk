@@ -1092,6 +1092,9 @@ public:
     explicit Player(WorldSession* session);
     ~Player() override;
 
+    // Also takes this player out of the vision of the units it shares (Unit::Unlink has the rest)
+    void Unlink() override;
+
     void CleanupsBeforeDelete(bool finalCleanup = true) override;
 
     void AddToWorld() override;

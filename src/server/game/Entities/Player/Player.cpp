@@ -479,6 +479,14 @@ Player::~Player()
 
     sWorldSessionMgr->DecreasePlayerCount();
 
+    // A player freed through MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
+    // player deleted directly unlinks here, as its destructor always did
+    Player::Unlink();
+}
+
+void Player::Unlink()
+{
+    // empties the set, so a second call does nothing here; Unit::Unlink() runs once
     if (!m_isInSharedVisionOf.empty())
     {
         do
@@ -487,6 +495,8 @@ Player::~Player()
             u->RemovePlayerFromVision(this);
         } while (!m_isInSharedVisionOf.empty());
     }
+
+    Unit::Unlink();
 }
 
 void Player::CleanupsBeforeDelete(bool finalCleanup)

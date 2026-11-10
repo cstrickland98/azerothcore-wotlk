@@ -707,6 +707,12 @@ public:
 
     ~Unit() override;
 
+    // Clears what other objects hold of this unit: followers' targets, the players sharing its vision and script
+    // SafeUnitPointers. MapThreading::DeferDelete runs it before any queued object is freed, so the destructor, which
+    // may run after those objects are gone, does not reach them; the destructor runs it for a unit deleted directly.
+    // Runs once. A derived type that overrides it calls Unit::Unlink() last.
+    virtual void Unlink();
+
     void Update(uint32 time) override;
 
     UnitAI* GetAI() { return i_AI; }
@@ -2367,6 +2373,7 @@ private:
 
     bool m_cleanupDone; // lock made to not add stuff after cleanup before delete
     bool m_duringRemoveFromWorld; // lock made to not add stuff after begining removing from world
+    bool _unlinked = false;         // set by Unit::Unlink(): the destructor then leaves other units alone
 
     uint32 _oldFactionId;           ///< faction before charm
     bool _isWalkingBeforeCharm;     ///< Are we walking before we were charmed?

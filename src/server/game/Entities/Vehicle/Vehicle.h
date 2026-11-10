@@ -57,6 +57,11 @@ public:
     [[nodiscard]] bool IsControllableVehicle() const;
     void TeleportVehicle(float x, float y, float z, float ang);
 
+    // Forces out any passenger still seated after Uninstall(). Unit::RemoveVehicleKit runs it before freeing the
+    // kit, so the destructor never reaches the base unit or a passenger; MapThreading::DeferDelete would run it
+    // too. Runs once.
+    void Unlink();
+
     SeatMap Seats;
 
     VehicleSeatEntry const* GetSeatForPassenger(Unit const* passenger);
@@ -101,6 +106,7 @@ private:
     Status _status;
     bool _accessoriesInstalled;
     bool _boardableByPlayers;
+    bool _unlinked = false;         // set by Unlink()
 };
 
 class VehicleDespawnEvent : public BasicEvent

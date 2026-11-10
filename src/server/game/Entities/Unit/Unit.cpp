@@ -467,13 +467,9 @@ Unit::Unit() : WorldObject(),
 // Methods of class Unit
 Unit::~Unit()
 {
-    // Detach any AbstractFollowers still targeting this unit (e.g. a summoned pet/guardian/totem's
-    // FollowMovementGenerator) before it is destroyed. RemoveAllFollowers() is otherwise only called
-    // from RemoveFromWorld(), itself skipped entirely if this unit was already out of world -- so a
-    // unit destroyed without going through that path can leave a follower holding a dangling _target,
-    // crashing later in AbstractFollower::SetTarget when it tries to unregister itself. No-op/safe if
-    // m_followingMe is already empty.
-    RemoveAllFollowers();
+    // A unit freed through MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
+    // unit deleted directly unlinks here, as its destructor always did
+    Unit::Unlink();
 
     // set current spells as deletable
     for (uint8 i = 0; i < CURRENT_MAX_SPELL; ++i)
@@ -492,6 +488,32 @@ Unit::~Unit()
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
     ASSERT(m_attackers.empty());
+
+    ASSERT(m_Controlled.empty());
+    ASSERT(m_appliedAuras.empty());
+    ASSERT(m_ownedAuras.empty());
+    ASSERT(m_removedAuras.empty());
+    ASSERT(m_gameObj.empty());
+    ASSERT(m_dynObj.empty());
+
+    if (m_movedByPlayer && m_movedByPlayer != this)
+        LOG_INFO("misc", "Unit::~Unit (A1)");
+}
+
+void Unit::Unlink()
+{
+    if (_unlinked)
+        return;
+
+    _unlinked = true;
+
+    // Detach any AbstractFollowers still targeting this unit (e.g. a summoned pet/guardian/totem's
+    // FollowMovementGenerator) before it is destroyed. RemoveAllFollowers() is otherwise only called
+    // from RemoveFromWorld(), itself skipped entirely if this unit was already out of world -- so a
+    // unit destroyed without going through that path can leave a follower holding a dangling _target,
+    // crashing later in AbstractFollower::SetTarget when it tries to unregister itself. No-op/safe if
+    // m_followingMe is already empty.
+    RemoveAllFollowers();
 
     // pussywizard: clear m_sharedVision along with back references
     if (!m_sharedVision.empty())
@@ -514,16 +536,7 @@ Unit::~Unit()
         } while (!m_sharedVision.empty());
     }
 
-    ASSERT(m_Controlled.empty());
-    ASSERT(m_appliedAuras.empty());
-    ASSERT(m_ownedAuras.empty());
-    ASSERT(m_removedAuras.empty());
-    ASSERT(m_gameObj.empty());
-    ASSERT(m_dynObj.empty());
-
-    if (m_movedByPlayer && m_movedByPlayer != this)
-        LOG_INFO("misc", "Unit::~Unit (A1)");
-
+    // script pointers held by other objects; the last thing the destructor did
     HandleSafeUnitPointersOnDelete(this);
 }
 
@@ -15411,6 +15424,8 @@ void Unit::RemoveVehicleKit()
         return;
 
     m_vehicleKit->Uninstall();
+    // breaks the kit's last links to its passengers now, while this unit is alive, so its destructor needs neither
+    m_vehicleKit->Unlink();
     delete m_vehicleKit;
 
     m_vehicleKit = nullptr;

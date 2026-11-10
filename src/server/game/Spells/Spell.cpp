@@ -739,11 +739,9 @@ Spell::~Spell()
     if (_deferredAlive)
         *_deferredAlive = false;
 
-    // FindMap() check: pending spell events are destroyed after the caster has left the map,
-    // where resolving a unit-summoned caster's owner through ObjectAccessor would assert
-    if (Player* modOwner = (m_caster && m_caster->FindMap()) ? m_caster->GetSpellModOwner() : nullptr)
-        if (modOwner->m_spellModTakingSpell == this)
-            modOwner->SetSpellModTakingSpell(this, false);
+    // A spell freed through MapThreading::DeferDelete was unlinked before the free step, and this does nothing; a
+    // spell deleted directly unlinks here, as its destructor always did
+    Unlink();
 
     // unload scripts
     while (!m_loadedScripts.empty())
@@ -754,6 +752,24 @@ Spell::~Spell()
         m_loadedScripts.erase(itr);
     }
 
+    delete m_spellValue;
+
+    CheckEffectExecuteData();
+}
+
+void Spell::Unlink()
+{
+    if (_unlinked)
+        return;
+
+    _unlinked = true;
+
+    // FindMap() check: pending spell events are destroyed after the caster has left the map,
+    // where resolving a unit-summoned caster's owner through ObjectAccessor would assert
+    if (Player* modOwner = (m_caster && m_caster->FindMap()) ? m_caster->GetSpellModOwner() : nullptr)
+        if (modOwner->m_spellModTakingSpell == this)
+            modOwner->SetSpellModTakingSpell(this, false);
+
     if (m_referencedFromCurrentSpell && m_selfContainer && *m_selfContainer == this)
     {
         // Clean the reference to avoid later crash.
@@ -761,10 +777,6 @@ Spell::~Spell()
         LOG_ERROR("spells", "Spell::~Spell: deleting spell for spell ID {}. However, spell still referenced.", m_spellInfo->Id);
         *m_selfContainer = nullptr;
     }
-
-    delete m_spellValue;
-
-    CheckEffectExecuteData();
 }
 
 void Spell::InitExplicitTargets(SpellCastTargets const& targets)

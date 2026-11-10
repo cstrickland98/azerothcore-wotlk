@@ -62,7 +62,18 @@ Vehicle::~Vehicle()
 {
     /// @Uninstall must be called before this.
     ASSERT(_status == STATUS_UNINSTALLING);
+    // Unit::RemoveVehicleKit unlinks it right before the delete, while the base unit is still alive
+    ASSERT(_unlinked);
+}
 
+void Vehicle::Unlink()
+{
+    if (_unlinked)
+        return;
+
+    _unlinked = true;
+
+    // Uninstall() has removed every passenger; one still seated here is a bug, and is forced out
     for (SeatMap::const_iterator itr = Seats.begin(); itr != Seats.end(); ++itr)
         if (itr->second.Passenger.Guid)
         {

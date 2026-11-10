@@ -308,6 +308,12 @@ public:
     Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags triggerFlags, ObjectGuid originalCasterGUID = ObjectGuid::Empty, bool skipCheck = false);
     ~Spell();
 
+    // Clears what other objects hold of this spell: the caster's current-spell slot and the spell mod owner's
+    // spell taking mods. MapThreading::DeferDelete runs it before any queued object is freed, so the destructor,
+    // which may run after the caster is gone, does not reach it; the destructor runs it for a spell deleted directly
+    // (by its SpellEvent, or one on the stack). Runs once.
+    void Unlink();
+
     void EffectNULL(SpellEffIndex effIndex);
     void EffectUnused(SpellEffIndex effIndex);
     void EffectDistract(SpellEffIndex effIndex);
@@ -686,6 +692,8 @@ public:
     uint32 m_deferredTargets = 0;
     // shared with the deferred ops; ~Spell sets it false so an op left behind by a forced delete is a no-op
     std::shared_ptr<bool> _deferredAlive;
+    // set by Unlink(): the destructor then leaves the caster and the spell mod owner alone
+    bool _unlinked = false;
     // set when the finish phase / the spell mod removal is held back for the deferred targets, which still
     // need the combo points and the mods; RunPostponedFinish() runs them after the last one
     bool m_finishPhasePending = false;
