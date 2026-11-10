@@ -9496,6 +9496,7 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
         // the tick (objects removed during a tick are freed after it, players only at logout).
         if (Map* map = pet->FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(pet))
         {
+            // mt-check: allow MT030 a player is freed only by the world drain and leaves the map only at tick end
             map->AtPassEnd([map, owner = this, petGuid = pet->GetGUID(), mode, returnreagent]()
             {
                 WorldObject* obj = map->FindObjectForDeferredOp(petGuid);

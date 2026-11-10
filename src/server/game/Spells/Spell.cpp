@@ -2796,6 +2796,7 @@ void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid)
     Unit const* unitCaster = m_caster->ToUnit();
     m_casterAliveWhenDeferred = !unitCaster || unitCaster->IsAlive();
     uint32 const deferredState = m_spellState;
+    // mt-check: allow MT030 m_deferredTargets keeps this spell undeletable; a forced delete clears alive first
     m_caster->GetMap()->AtPassEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
     {
         if (!*alive)

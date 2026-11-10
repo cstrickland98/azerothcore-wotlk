@@ -1291,11 +1291,11 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
 {
     using Clock = std::chrono::steady_clock;
 
-    bool const inPhase = InColourPass();
+    bool const inColourPass = InColourPass();
     Clock::time_point const start = Clock::now();
 
     Acore::MapThreading::Context& context = Acore::MapThreading::Current();
-    if (inPhase)
+    if (inColourPass)
     {
         context.map = this;
         context.workerIndex = workerIndex;
@@ -1353,7 +1353,7 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
             // Removed after the colour passes, once every player marked its cells
             if (recheck && !obj->IsUpdateNeeded())
             {
-                if (inPhase)
+                if (inColourPass)
                     _scratch[workerIndex].updatableRemove.push_back(obj);
                 else
                     _updatableRemovals.push_back(obj);
@@ -1365,14 +1365,14 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
     int32 gridY = 0;
     for (Unit* unit : task.delayedVisibility)
     {
-        if (!inPhase || (unit->IsInWorld() && unit->FindMap() == this && GetObjectGridCoord(unit, gridX, gridY)
+        if (!inColourPass || (unit->IsInWorld() && unit->FindMap() == this && GetObjectGridCoord(unit, gridX, gridY)
             && gridX == int32(task.x) && gridY == int32(task.y)))
             unit->ExecuteDelayedUnitRelocationEvent();
         else
             _scratch[workerIndex].delayedVisibilitySerial.push_back(unit);
     }
 
-    if (inPhase)
+    if (inColourPass)
     {
         context.map = nullptr;
         context.workerIndex = 0;
@@ -2155,7 +2155,10 @@ void Map::ForgetDelayedVisibility(Unit* unit)
 {
     // The pointer is only a key here, the deferred erase never dereferences it
     if (GetPassScratch())
+    {
+        // mt-check: allow MT030 unit is an erase key only, never dereferenced; the map outlives its passes
         AtPassEnd([this, unit]() { i_objectsForDelayedVisibility.erase(unit); });
+    }
     else
         i_objectsForDelayedVisibility.erase(unit);
 }

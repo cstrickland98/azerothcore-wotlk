@@ -5478,6 +5478,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
         bool ownerWritable = true;
         ObjectGuid ownerGuid;
         uint32 spellId = 0;
+        Map* ownerMap = nullptr;
         {
             auto scAuras = m_scAuras.Lock();
             if (std::find(scAuras->begin(), scAuras->end(), aura) == scAuras->end() || !pred(aura))
@@ -5489,6 +5490,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
                 ownerWritable = false;
                 ownerGuid = owner->GetGUID();
                 spellId = aura->GetId();
+                ownerMap = owner->FindMap();
                 // Unregister it now: by the serial step this unit may have left the world (RemoveFromWorld is the
                 // main caller), and Aura::UnregisterSingleTarget cannot find a caster that is out of the world,
                 // which would leave the deleted aura in this list
@@ -5503,7 +5505,36 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
             continue;
         }
 
-        // `this` stays allocated through the serial step of the running colour pass (objects are deleted after it)
+        // An owner on another map cannot be found on this one at the end of the pass: the removal runs on the world
+        // thread at the end of the tick, where both units are found again on their maps. Leaving the world removes
+        // these auras on both sides, so this is a safety net that should not be reached.
+        if (ownerMap && ownerMap != map)
+        {
+            sMapMgr->AtTickEnd([ownerMapId = ownerMap->GetId(), ownerInstanceId = ownerMap->GetInstanceId(), ownerGuid,
+                casterMapId = map->GetId(), casterInstanceId = map->GetInstanceId(), spellId, casterGuid = GetGUID()]()
+            {
+                Map* farMap = sMapMgr->FindMap(ownerMapId, ownerInstanceId);
+                WorldObject* ownerObject = farMap ? farMap->FindObjectForDeferredOp(ownerGuid) : nullptr;
+                Unit* owner = ownerObject ? ownerObject->ToUnit() : nullptr;
+                if (!owner)
+                    return;
+
+                Aura* ownedAura = owner->GetOwnedAura(spellId, casterGuid);
+                if (!ownedAura || !ownedAura->IsSingleTarget())
+                    return;
+
+                Map* casterMap = sMapMgr->FindMap(casterMapId, casterInstanceId);
+                WorldObject* casterObject = casterMap ? casterMap->FindObjectForDeferredOp(casterGuid) : nullptr;
+                if (Unit* caster = casterObject ? casterObject->ToUnit() : nullptr)
+                    caster->RemoveSingleCastAura(ownedAura);
+
+                ownedAura->SetIsSingleTarget(false);
+                ownedAura->Remove();
+            });
+            continue;
+        }
+
+        // mt-check: allow MT030 this unit is freed through DeferDelete (retire list or world drain), after the pass
         map->RunOnOwner(ownerGuid, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
         {
             Unit* owner = target->ToUnit();
@@ -6917,7 +6948,8 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
     if (actor && victim && actor != victim)
     {
         Map* map = victim->FindMap();
-        if (map && (!Acore::MapThreading::CanChange(actor) || Acore::MapThreading::IsSerialInteraction(actor, victim)))
+        if (map && (!Acore::MapThreading::CanChange(actor)
+            || (map->InColourPass() && Acore::MapThreading::IsSerialInteraction(actor, victim))))
         {
             if (victim->IsAlive() && procVictim)
                 victim->ProcSkillsAndReactives(true, actor, procVictim, procExtra, attType, procSpellInfo, amount, procAura,
@@ -15392,7 +15424,9 @@ void Unit::RemoveCharmedBy(Unit* charmer)
         bool const eraseControlled = ReleaseCharmedLink(charmer);
         // controlledKey is only compared against m_Controlled entries, never dereferenced: this unit can be gone
         // from every store by the time the charmer's half runs
-        charmMap->RunOnOwner(charmer, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](WorldObject* target)
+        // mt-check: allow MT030 controlledKey is a set key only, never dereferenced
+        charmMap->RunOnOwner(charmer, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](
+            WorldObject* target)
         {
             Unit* deferredCharmer = target->ToUnit();
             if (!deferredCharmer)

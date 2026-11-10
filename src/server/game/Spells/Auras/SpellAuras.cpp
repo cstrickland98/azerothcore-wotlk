@@ -23,6 +23,7 @@
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "Map.h"
+#include "MapMgr.h"
 #include "MapThreading.h"
 #include "MapThreadingAllowlist.h"
 #include "ObjectAccessor.h"
@@ -40,6 +41,7 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -441,15 +443,38 @@ uint32 Aura::GetId() const
     return GetSpellInfo()->Id;
 }
 
+bool Aura::ApplicationsNeedLock() const
+{
+    Map const* map = m_owner->FindMap();
+    return !map || map->UpdatesInColourPasses();
+}
+
 Aura::ApplicationMapView Aura::GetApplicationMap() const
 {
-    // Only on a map that updates in colour passes can a far target's task unapply concurrently; that is a per-map
-    // constant. An owner without a map takes the lock to stay safe.
-    Map const* map = m_owner->FindMap();
-    if (map && !map->UpdatesInColourPasses())
+    if (!ApplicationsNeedLock())
         return ApplicationMapView(m_applications.Unguarded().map);
 
     return ApplicationMapView(ApplicationMap(m_applications.Lock()->map));
+}
+
+AuraApplication const* Aura::GetApplicationOfTarget(ObjectGuid guid) const
+{
+    auto const find = [guid](ApplicationMap const& applications) -> AuraApplication const*
+    {
+        ApplicationMap::const_iterator itr = applications.find(guid);
+        return itr != applications.end() ? itr->second : nullptr;
+    };
+
+    if (!ApplicationsNeedLock())
+        return find(m_applications.Unguarded().map);
+
+    return find(m_applications.Lock()->map);
+}
+
+AuraApplication* Aura::GetApplicationOfTarget(ObjectGuid guid)
+{
+    // Only the returned pointer is non-const: the lookup itself changes nothing
+    return const_cast<AuraApplication*>(std::as_const(*this).GetApplicationOfTarget(guid));
 }
 
 Unit* Aura::GetCaster() const
@@ -632,7 +657,12 @@ void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode
 {
     Unit* target = aurApp->GetTarget();
     Map* map = GetOwner()->GetMap();
+    // RunOnOwner below hands the unapply of a target on another map to the end of the tick, not of the pass
+    Map* targetMap = target->FindMap();
+    bool const unappliedAtTickEnd = targetMap && targetMap != map && map->InColourPass()
+        && Acore::MapThreading::Current().map == map && !Acore::MapThreading::CanChange(target);
     ++m_pendingRemoteUnapplies;
+    // mt-check: allow MT030 m_pendingRemoteUnapplies keeps this aura; aurApp is freed by DeferDelete after the tick
     map->RunOnOwner(target, [this, aurApp, removeMode](WorldObject* obj)
     {
         Unit* unit = obj->ToUnit();
@@ -641,8 +671,18 @@ void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode
 
         unit->_UnapplyAura(aurApp, removeMode);
     });
-    // deferred ops run in queue order: this runs after the unapply above (or in its place when the target is gone)
-    map->AtPassEnd([this]() { --m_pendingRemoteUnapplies; });
+    // queued work runs in queue order: the count drops after the unapply above (or in its place when the target is
+    // gone), at the same point
+    if (unappliedAtTickEnd)
+    {
+        // mt-check: allow MT030 the aura is not freed while m_pendingRemoteUnapplies is not 0
+        sMapMgr->AtTickEnd([this]() { --m_pendingRemoteUnapplies; });
+    }
+    else
+    {
+        // mt-check: allow MT030 the aura is not freed while m_pendingRemoteUnapplies is not 0
+        map->AtPassEnd([this]() { --m_pendingRemoteUnapplies; });
+    }
 }
 
 void Aura::ReleaseDeferredTick()

@@ -2,7 +2,7 @@
 """Map threading checker.
 
 Flags patterns that are unsafe when a map is updated by several threads at once. The rules
-come from the map threading v2 design (section 8.1). Two tiers:
+are described in doc/MapThreading.md. Two tiers:
 
   --quick  A regex / line-scan tier. Runs inside codestyle-cpp.py, on Windows, without a
            build. Heuristic: it aims for few false positives and accepts misses.

@@ -432,6 +432,7 @@ void Minion::RemoveFromWorld()
         // the owner can be far, in another task's area (it walked away from its totem): its minion bookkeeping
         // (m_Controlled, pet/critter guids, UNIT_FIELD_SUMMON, client packets) is updated on its owner. SetMinion
         // only reads this minion, which stays allocated until the remove list is processed after the serial step.
+        // mt-check: allow MT030 this minion is freed through DeferDelete, after the end of the pass and of the tick
         GetMap()->RunOnOwner(owner, [this](WorldObject* target)
         {
             if (Unit* minionOwner = target->ToUnit())

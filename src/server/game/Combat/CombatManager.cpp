@@ -171,7 +171,7 @@ void CombatManager::Update(uint32 tdiff)
     }
 
     Map* map = _owner->FindMap();
-    bool const parallelPhase = map && map->InColourPass();
+    bool const inColourPass = map && map->InColourPass();
     auto it = _pvpRefs.begin(), end = _pvpRefs.end();
     while (it != end)
     {
@@ -179,7 +179,7 @@ void CombatManager::Update(uint32 tdiff)
         if (ref->first == _owner && !ref->Update(tdiff)) // only update if we're the first unit involved (otherwise double decrement)
         {
             // the other unit is outside the running task's area: the expired reference ends in the serial step
-            if (parallelPhase && !Acore::MapThreading::CanChange(ref->second))
+            if (inColourPass && !Acore::MapThreading::CanChange(ref->second))
             {
                 // queued unconditionally: RunOnOwner on the (writable) owner would run it inline
                 map->RunOnOwnerAtPassEnd(_owner, [otherGuid = it->first](WorldObject* target)

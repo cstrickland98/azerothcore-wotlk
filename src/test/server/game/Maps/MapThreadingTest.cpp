@@ -161,7 +161,8 @@ TEST_F(MapThreadingTest, ScopedColourPass_SetsAndRestoresContext)
     EXPECT_EQ(Acore::MapThreading::Current().gridY, -1);
 }
 
-// The seam sets the thread's context only: the map itself is not in a colour pass, so its own checks pass
+// The seam sets the thread's context only: the map itself is not in a colour pass (its RunOnOwner and AtPassEnd
+// run at once), while the thread-level checks refuse a far object as in a real pass
 TEST_F(MapThreadingTest, ScopedColourPass_LeavesMapPassUnset)
 {
     TestCreature* farCreature = MakeCreature(_map, TASK_X + 5.5f, TASK_Y + 0.5f);
@@ -171,6 +172,17 @@ TEST_F(MapThreadingTest, ScopedColourPass_LeavesMapPassUnset)
     // The thread-level tests apply all the same
     EXPECT_FALSE(Acore::MapThreading::CanChange(farCreature));
     EXPECT_FALSE(Acore::MapThreading::IsWritable(farCreature));
+}
+
+// In a task, CanChange allows an object of the task's grid and refuses one of another map, wherever it stands
+TEST_F(MapThreadingTest, CanChange_OwnedCreature_OtherMapCreature)
+{
+    TestCreature* owned = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    TestCreature* onOtherMap = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
+
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_TRUE(Acore::MapThreading::CanChange(owned));
+    EXPECT_FALSE(Acore::MapThreading::CanChange(onOtherMap));
 }
 
 TEST_F(MapThreadingTest, IsPositionWritable_InsideTaskGrid)
@@ -544,6 +556,39 @@ TEST_F(MapThreadingTest, ClaimUpdate_OutsideOwnedArea_GoesToEpilogue)
 
     EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Run);
     EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Skip);
+}
+
+// A serial-lane object in the owned area may be written, but its code must not run in the pass: CanChange refuses
+// it and its update goes to the serial epilogue unstamped
+TEST_F(MapThreadingTest, SerialLane_OwnedCreature_WritableButNotChangeable)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    // Outside a colour pass the lane applies at once
+    creature->SetLaneReasons(Acore::MapThreading::LANE_SCRIPTED, Acore::MapThreading::LANE_SCRIPTED);
+    ASSERT_TRUE(creature->IsSerialLane());
+    uint32 const tick = Acore::MapThreading::NewUpdateTick();
+
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    EXPECT_TRUE(Acore::MapThreading::IsWritable(creature));
+    EXPECT_FALSE(Acore::MapThreading::CanChange(creature));
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Epilogue);
+    EXPECT_NE(creature->GetLastUpdateTick(), tick);
+}
+
+// Without a task context (one thread per map, or a serial step) every object may be changed and runs, serial lane
+// and other map included
+TEST_F(MapThreadingTest, NoPassContext_CanChangeAndClaimUpdateRuns)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    TestCreature* onOtherMap = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
+    creature->SetLaneReasons(Acore::MapThreading::LANE_SCRIPTED, Acore::MapThreading::LANE_SCRIPTED);
+    uint32 const tick = Acore::MapThreading::NewUpdateTick();
+
+    ASSERT_FALSE(Acore::MapThreading::InColourPassTask());
+    EXPECT_TRUE(Acore::MapThreading::CanChange(creature));
+    EXPECT_TRUE(Acore::MapThreading::CanChange(onOtherMap));
+    EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Run);
+    EXPECT_EQ(creature->GetLastUpdateTick(), tick);
 }
 
 // Every object updates exactly once per tick, as with one thread, however objects move between the passes: knocked

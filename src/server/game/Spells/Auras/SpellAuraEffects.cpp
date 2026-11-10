@@ -956,7 +956,7 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
                 Unit* target = aurApp->GetTarget();
                 Map* map = target->FindMap();
                 if (map && (!Acore::MapThreading::CanChange(target) || (caster && caster != target
-                    && Acore::MapThreading::CanChange(caster)
+                    && map->InColourPass() && Acore::MapThreading::CanChange(caster)
                     && Acore::MapThreading::IsSerialInteraction(caster, target))))
                 {
                     // The held aura keeps this effect alive, and a removed application is freed on the next map

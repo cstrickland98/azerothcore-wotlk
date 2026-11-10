@@ -238,23 +238,10 @@ public:
     // applications having effect effIndex (AuraEffect::GetApplicationList / GetTargetList)
     void GetApplicationListForEffect(uint8 effIndex, std::list<AuraApplication*>& applicationList) const;
     void GetTargetListForEffect(uint8 effIndex, std::list<Unit*>& targetList) const;
-    AuraApplication const* GetApplicationOfTarget(ObjectGuid guid) const
-    {
-        auto applications = m_applications.Lock();
-        ApplicationMap::const_iterator itr = applications->map.find(guid);
-        return itr != applications->map.end() ? itr->second : nullptr;
-    }
-    AuraApplication* GetApplicationOfTarget(ObjectGuid guid)
-    {
-        auto applications = m_applications.Lock();
-        ApplicationMap::iterator itr = applications->map.find(guid);
-        return itr != applications->map.end() ? itr->second : nullptr;
-    }
-    bool IsAppliedOnTarget(ObjectGuid guid) const
-    {
-        auto applications = m_applications.Lock();
-        return applications->map.find(guid) != applications->map.end();
-    }
+    // Like GetApplicationMap, these take the lock only when the owner's map updates in colour passes
+    AuraApplication const* GetApplicationOfTarget(ObjectGuid guid) const;
+    AuraApplication* GetApplicationOfTarget(ObjectGuid guid);
+    bool IsAppliedOnTarget(ObjectGuid guid) const { return GetApplicationOfTarget(guid) != nullptr; }
     // an unapply of an application whose target the running map task may not write was queued
     // to the end of the pass; the aura must not be deleted before it ran (Unit::_DeleteRemovedAuras)
     bool HasPendingRemoteUnapply() const { return m_pendingRemoteUnapplies != 0; }
@@ -372,6 +359,9 @@ protected:
         Unit::AuraApplicationList removed;
     };
     Acore::Synchronized<Applications> m_applications;
+    // Whether reading m_applications needs its lock: only where a far target's task can unapply concurrently, on a
+    // map that updates in colour passes (a per-map constant), or for an owner without a map
+    [[nodiscard]] bool ApplicationsNeedLock() const;
     uint32 m_pendingRemoteUnapplies = 0;                // queued QueueRemoteUnapply ops not run yet (owner task / serial step only)
     uint32 m_pendingDeferredTicks = 0;                  // queued periodic ticks not run yet (owner task / serial step)
 
