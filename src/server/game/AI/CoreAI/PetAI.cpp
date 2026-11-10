@@ -295,7 +295,7 @@ void PetAI::UpdateAI(uint32 diff)
                 if (spellInfo->HasEffect(SPELL_EFFECT_JUMP_DEST))
                 {
                     if (!spellUsed)
-                        delete spell;
+                        Spell::DiscardUnprepared(spell);
 
                     continue; // Pets must only jump to target
                 }
@@ -322,7 +322,7 @@ void PetAI::UpdateAI(uint32 diff)
 
                 // No valid targets at all
                 if (!spellUsed)
-                    delete spell;
+                    Spell::DiscardUnprepared(spell);
             }
             else if (me->GetVictim() && CanAttack(me->GetVictim(), spellInfo) && spellInfo->CanBeUsedInCombat())
             {
@@ -330,7 +330,7 @@ void PetAI::UpdateAI(uint32 diff)
                 if (spell->CanAutoCast(me->GetVictim()))
                     targetSpellStore.emplace_back(me->GetVictim(), spell);
                 else
-                    delete spell;
+                    Spell::DiscardUnprepared(spell);
             }
         }
 
@@ -370,7 +370,7 @@ void PetAI::UpdateAI(uint32 diff)
 
         // deleted cached Spell objects
         for (TargetSpellList::const_iterator itr = targetSpellStore.begin(); itr != targetSpellStore.end(); ++itr)
-            delete itr->second;
+            Spell::DiscardUnprepared(itr->second);
     }
 }
 

@@ -779,6 +779,25 @@ void Spell::Unlink()
     }
 }
 
+void Spell::DiscardUnprepared(Spell* spell)
+{
+    if (!spell)
+        return;
+
+    ASSERT(!spell->_spellEvent, "Spell::DiscardUnprepared on a prepared spell (id {}): its SpellEvent frees it",
+        spell->m_spellInfo->Id);
+
+    delete spell; // mt-check: allow MT001 never prepared, so no other object or thread holds it
+}
+
+void Spell::OnDeferDelete()
+{
+    if (_deferredAlive)
+        *_deferredAlive = false;
+
+    Unlink();
+}
+
 void Spell::InitExplicitTargets(SpellCastTargets const& targets)
 {
     m_targets = targets;

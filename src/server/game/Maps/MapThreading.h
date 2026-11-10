@@ -238,18 +238,41 @@ namespace MapThreading
         template<class T>
         concept HasUnlink = requires(T& object) { object.Unlink(); };
 
+        // A type whose OnDeferDelete() must run at the DeferDelete call itself, before the object is queued
+        template<class T>
+        concept HasDeferDeleteHook = requires(T& object) { object.OnDeferDelete(); };
+
+        // The one place DeferDelete deletes an object. A type with a protected destructor names it as a friend, so
+        // only DeferDelete (and the owners it befriends itself) can free it.
+        struct Deleter
+        {
+            template<class T>
+            static void Free(void* object)
+            {
+                T* const typed = static_cast<T*>(object);
+                if constexpr (std::is_base_of_v<WorldObject, T>)
+                    typed->MarkDrainReleased();
+
+                delete typed;
+            }
+        };
+
         // DeferDelete's untyped part: frees inline or queues retired on the right list
         void Retire(RetiredObject const& retired, Map* ownMap, bool toWorldDrain);
     }
 
     // Replaces delete for objects another thread can reach. Frees inline when no map update is running, exactly where
     // delete ran. ownMap is the retire list to use outside a grid task; it defaults to the map a WorldObject is still
-    // on, so pass it after Map::RemoveFromMap has reset the object's map.
+    // on, so pass it after Map::RemoveFromMap has reset the object's map. A type's OnDeferDelete(), when it has one,
+    // runs here, before the object is queued.
     template<class T>
     void DeferDelete(T* obj, Map* ownMap = nullptr)
     {
         if (!obj)
             return;
+
+        if constexpr (Detail::HasDeferDeleteHook<T>)
+            obj->OnDeferDelete();
 
         RetiredObject retired;
         retired.object = obj;
@@ -257,14 +280,7 @@ namespace MapThreading
         if constexpr (Detail::HasUnlink<T>)
             retired.unlinkObject = [](void* object) { static_cast<T*>(object)->Unlink(); };
 
-        retired.freeObject = [](void* object)
-        {
-            T* const typed = static_cast<T*>(object);
-            if constexpr (std::is_base_of_v<WorldObject, T>)
-                typed->MarkDrainReleased();
-
-            delete typed;
-        };
+        retired.freeObject = &Detail::Deleter::Free<T>;
 
         if constexpr (std::is_base_of_v<WorldObject, T>)
         {

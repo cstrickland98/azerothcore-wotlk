@@ -7758,7 +7758,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
         if (result != SPELL_CAST_OK)
         {
             spell->SendCastResult(result);
-            delete spell;
+            Spell::DiscardUnprepared(spell);
             continue;
         }
 
@@ -7807,7 +7807,7 @@ void Player::CastItemUseSpell(Item* item, SpellCastTargets const& targets, uint8
             if (result != SPELL_CAST_OK)
             {
                 spell->SendCastResult(result);
-                delete spell;
+                Spell::DiscardUnprepared(spell);
                 continue;
             }
 

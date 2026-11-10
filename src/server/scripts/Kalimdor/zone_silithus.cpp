@@ -1161,7 +1161,7 @@ public:
                 return;
             Spell*          spell  = new Spell(player, spellInfoTrigger, TRIGGERED_NONE);
             SpellCastResult result = spell->CheckCast(true);
-            delete spell;
+            Spell::DiscardUnprepared(spell);
             if (result != SPELL_CAST_OK)
             {
                 return;

@@ -39,6 +39,11 @@ class SpellEvent;
 class ByteBuffer;
 class BasicEvent;
 
+namespace MapThreading::Detail
+{
+    struct Deleter;
+}
+
 namespace Acore
 {
     enum class WorldObjectSpellAreaTargetSearchReason
@@ -304,15 +309,33 @@ class Spell
 {
     friend void Unit::SetCurrentCastedSpell(Spell* pSpell);
     friend class SpellScript;
+    // A prepared spell belongs to its SpellEvent, which frees it inline (a private sub-object of the caster's
+    // events). Every other spell is freed through DiscardUnprepared or MapThreading::DeferDelete.
+    friend class SpellEvent;
+    friend struct MapThreading::Detail::Deleter;
 public:
     Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags triggerFlags, ObjectGuid originalCasterGUID = ObjectGuid::Empty, bool skipCheck = false);
-    ~Spell();
+
+    // Frees a spell that was never prepared, such as one built only to run CheckCast. Without prepare() no SpellEvent,
+    // current-spell slot or deferred target op holds it, so no other thread can reach it and it is freed at once.
+    // Accepts nullptr. A prepared spell belongs to its SpellEvent and must not be passed here.
+    static void DiscardUnprepared(Spell* spell);
+
+    // Run by MapThreading::DeferDelete at the call: deferred target ops see the spell gone from then on, and the
+    // caster is unlinked while it is certainly alive (it may be freed before the spell's retire list runs).
+    void OnDeferDelete();
 
     // Clears what other objects hold of this spell: the caster's current-spell slot and the spell mod owner's
     // spell taking mods. MapThreading::DeferDelete runs it before any queued object is freed, so the destructor,
     // which may run after the caster is gone, does not reach it; the destructor runs it for a spell deleted directly
-    // (by its SpellEvent, or one on the stack). Runs once.
+    // (by its SpellEvent, or DiscardUnprepared). Runs once.
     void Unlink();
+
+protected:
+    // Not public: a spell is freed by its SpellEvent, DiscardUnprepared or MapThreading::DeferDelete
+    ~Spell();
+
+public:
 
     void EffectNULL(SpellEffIndex effIndex);
     void EffectUnused(SpellEffIndex effIndex);

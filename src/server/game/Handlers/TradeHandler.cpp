@@ -376,7 +376,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                 clearAcceptTradeMode(my_trade, his_trade);
                 clearAcceptTradeMode(myItems, hisItems);
 
-                delete my_spell;
+                Spell::DiscardUnprepared(my_spell);
                 my_trade->SetSpell(0);
                 return;
             }
@@ -390,7 +390,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
 
             if (!spellInfo || !my_trade->GetItem(TRADE_SLOT_NONTRADED) || (his_trade->HasSpellCastItem() && !castItem))
             {
-                delete my_spell;
+                Spell::DiscardUnprepared(my_spell);
                 his_trade->SetSpell(0);
 
                 clearAcceptTradeMode(my_trade, his_trade);
@@ -411,8 +411,8 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                 clearAcceptTradeMode(my_trade, his_trade);
                 clearAcceptTradeMode(myItems, hisItems);
 
-                delete my_spell;
-                delete his_spell;
+                Spell::DiscardUnprepared(my_spell);
+                Spell::DiscardUnprepared(his_spell);
 
                 his_trade->SetSpell(0);
                 return;
@@ -441,8 +441,8 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
             SendTradeStatus(myCanCompleteInfo);
             my_trade->SetAccepted(false);
             his_trade->SetAccepted(false);
-            delete my_spell;
-            delete his_spell;
+            Spell::DiscardUnprepared(my_spell);
+            Spell::DiscardUnprepared(his_spell);
             return;
         }
         else if (hisCanCompleteInfo.Result != EQUIP_ERR_OK)
@@ -455,8 +455,8 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
             trader->GetSession()->SendTradeStatus(hisCanCompleteInfo);
             my_trade->SetAccepted(false);
             his_trade->SetAccepted(false);
-            delete my_spell;
-            delete his_spell;
+            Spell::DiscardUnprepared(my_spell);
+            Spell::DiscardUnprepared(his_spell);
             return;
         }
 

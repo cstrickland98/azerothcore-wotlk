@@ -446,7 +446,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
 
                     if (!unit_target)
                     {
-                        delete spell;
+                        Spell::DiscardUnprepared(spell);
                         return;
                     }
 
@@ -474,7 +474,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                             pet->ToPet()->RemoveSpellCooldown(spellId, true);
 
                     spell->finish(false);
-                    delete spell;
+                    Spell::DiscardUnprepared(spell);
 
                     if (_player->HasPacifyAura())
                         return;
@@ -595,7 +595,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         GetPlayer()->SendClearCooldown(spellId, pet);
 
                     spell->finish(false);
-                    delete spell;
+                    Spell::DiscardUnprepared(spell);
 
                     // reset specific flags in case of spell fail. AI will reset other flags
                     if (charmInfo->HasCommandState(COMMAND_STAY))
@@ -1102,7 +1102,7 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
         }
 
         spell->finish(false);
-        delete spell;
+        Spell::DiscardUnprepared(spell);
     }
 
     if (SetFollow && !caster->IsInCombat())
