@@ -19,7 +19,7 @@
 #define ACORE_SPELLAURAS_H
 
 #include "SpellAuraDefines.h"
-#include "SpinLock.h"
+#include "Synchronized.h"
 #include "Unit.h"
 #include <cstddef>
 #include <optional>
@@ -226,23 +226,33 @@ public:
     // Helpers for targets
     // m_applications is written by the owner's task and, through Unit::_UnapplyAura, by the
     // task of every application target (which may be far from the owner on a map updated by
-    // several threads), so every access takes m_applicationsLock. The accessors below copy or
+    // several threads), so every access goes through its lock. The accessors below copy or
     // look up under the lock; never call into a target while holding it.
     // GetApplicationMap copies only when the owner's map updates in colour passes, and iterates in place otherwise.
     ApplicationMapView GetApplicationMap() const;
     // Always a copy taken under the lock: for loops that may remove applications while they run
-    ApplicationMap CopyApplicationMap() const
-    {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-        return m_applications;
-    }
+    ApplicationMap CopyApplicationMap() const { return m_applications.Lock()->map; }
     void GetApplicationList(std::list<AuraApplication*>& applicationList) const;
     // applications having effect effIndex (AuraEffect::GetApplicationList / GetTargetList)
     void GetApplicationListForEffect(uint8 effIndex, std::list<AuraApplication*>& applicationList) const;
     void GetTargetListForEffect(uint8 effIndex, std::list<Unit*>& targetList) const;
-    AuraApplication const* GetApplicationOfTarget (ObjectGuid guid) const { std::lock_guard<Acore::SpinLock> guard(m_applicationsLock); ApplicationMap::const_iterator itr = m_applications.find(guid); if (itr != m_applications.end()) return itr->second; return nullptr; }
-    AuraApplication* GetApplicationOfTarget (ObjectGuid guid) { std::lock_guard<Acore::SpinLock> guard(m_applicationsLock); ApplicationMap::iterator itr = m_applications.find(guid); if (itr != m_applications.end()) return itr->second; return nullptr; }
-    bool IsAppliedOnTarget(ObjectGuid guid) const { std::lock_guard<Acore::SpinLock> guard(m_applicationsLock); return m_applications.find(guid) != m_applications.end(); }
+    AuraApplication const* GetApplicationOfTarget(ObjectGuid guid) const
+    {
+        auto applications = m_applications.Lock();
+        ApplicationMap::const_iterator itr = applications->map.find(guid);
+        return itr != applications->map.end() ? itr->second : nullptr;
+    }
+    AuraApplication* GetApplicationOfTarget(ObjectGuid guid)
+    {
+        auto applications = m_applications.Lock();
+        ApplicationMap::iterator itr = applications->map.find(guid);
+        return itr != applications->map.end() ? itr->second : nullptr;
+    }
+    bool IsAppliedOnTarget(ObjectGuid guid) const
+    {
+        auto applications = m_applications.Lock();
+        return applications->map.find(guid) != applications->map.end();
+    }
     // an unapply of an application whose target the running map task may not write was queued
     // to the phase's serial step; the aura must not be deleted before it ran (Unit::_DeleteRemovedAuras)
     bool HasPendingRemoteUnapply() const { return m_pendingRemoteUnapplies != 0; }
@@ -341,8 +351,13 @@ protected:
     int8 m_staticOnOwner = -1;                          // cached IsStaticOnOwner(): -1 unknown, 0 no, 1 yes
 
     AuraEffect* m_effects[3];
-    ApplicationMap m_applications;                      // guarded by m_applicationsLock
-    mutable Acore::SpinLock m_applicationsLock;         // m_applications and m_removedApplications
+    // The applications by target, and those unapplied but not freed yet (_DeleteRemovedApplications)
+    struct Applications
+    {
+        ApplicationMap map;
+        Unit::AuraApplicationList removed;
+    };
+    Acore::Synchronized<Applications> m_applications;
     uint32 m_pendingRemoteUnapplies = 0;                // queued QueueRemoteUnapply ops not run yet (owner task / serial step only)
 
     // whether the running map task may write target now (always true outside a parallel phase)
@@ -357,8 +372,6 @@ protected:
     TimePoint m_procCooldown;
 
 private:
-    Unit::AuraApplicationList m_removedApplications;    // guarded by m_applicationsLock
-
     SpellInfo const* m_triggeredByAuraSpellInfo;
 };
 

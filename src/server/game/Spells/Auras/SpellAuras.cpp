@@ -413,7 +413,7 @@ Aura::~Aura()
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
         delete m_effects[i];
 
-    ASSERT(m_applications.empty());
+    ASSERT(m_applications.Lock()->map.empty());
     ASSERT(!m_pendingRemoteUnapplies);
     _DeleteRemovedApplications(true);
 }
@@ -429,10 +429,9 @@ Aura::ApplicationMapView Aura::GetApplicationMap() const
     // constant. An owner without a map takes the lock to stay safe.
     Map const* map = m_owner->FindMap();
     if (map && !map->UpdatesInColourPasses())
-        return ApplicationMapView(m_applications);
+        return ApplicationMapView(m_applications.Unguarded().map);
 
-    std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-    return ApplicationMapView(ApplicationMap(m_applications));
+    return ApplicationMapView(ApplicationMap(m_applications.Lock()->map));
 }
 
 Unit* Aura::GetCaster() const
@@ -467,11 +466,12 @@ void Aura::_ApplyForTarget(Unit* target, Unit* caster, AuraApplication* auraApp)
     ASSERT(target);
     ASSERT(auraApp);
     {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
+        auto applications = m_applications.Lock();
         // aura mustn't be already applied on target
-        ASSERT (m_applications.find(target->GetGUID()) == m_applications.end() && "Aura::_ApplyForTarget: aura musn't be already applied on target");
+        ASSERT(applications->map.find(target->GetGUID()) == applications->map.end(),
+            "Aura::_ApplyForTarget: aura musn't be already applied on target");
 
-        m_applications[target->GetGUID()] = auraApp;
+        applications->map[target->GetGUID()] = auraApp;
     }
     InvalidateStaticOnOwner();
 
@@ -500,14 +500,14 @@ void Aura::_UnapplyForTarget(Unit* target, Unit* caster, AuraApplication* auraAp
     // called on the target's task; the owner may be updated by another task at the same time
     bool found = false;
     {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-        ApplicationMap::iterator itr = m_applications.find(target->GetGUID());
-        if (itr != m_applications.end())
+        auto applications = m_applications.Lock();
+        ApplicationMap::iterator itr = applications->map.find(target->GetGUID());
+        if (itr != applications->map.end())
         {
             // aura has to be already applied
             ASSERT(itr->second == auraApp);
-            m_applications.erase(itr);
-            m_removedApplications.push_back(auraApp);
+            applications->map.erase(itr);
+            applications->removed.push_back(auraApp);
             found = true;
         }
     }
@@ -573,8 +573,8 @@ void Aura::_Remove(AuraRemoveMode removeMode)
     {
         AuraApplication* aurApp = nullptr;
         {
-            std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-            for (ApplicationMap::value_type const& app : m_applications)
+            auto applications = m_applications.Lock();
+            for (ApplicationMap::value_type const& app : applications->map)
             {
                 if (std::find(queued.begin(), queued.end(), app.second) == queued.end())
                 {
@@ -687,9 +687,9 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
     AuraApplication* ownerApp = nullptr;
     if (GetType() == UNIT_AURA_TYPE)
     {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-        if (m_applications.size() == 1)
-            ownerApp = m_applications.begin()->second;
+        auto applications = m_applications.Lock();
+        if (applications->map.size() == 1)
+            ownerApp = applications->map.begin()->second;
     }
 
     if (ownerApp && IsOwnerOnlyUnitAura())
@@ -917,11 +917,12 @@ void Aura::_ApplyEffectForTargets(uint8 effIndex)
     // prepare list of aura targets
     UnitList targetList;
     {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-        for (ApplicationMap::iterator appIter = m_applications.begin(); appIter != m_applications.end(); ++appIter)
+        auto applications = m_applications.Lock();
+        for (ApplicationMap::value_type const& app : applications->map)
         {
-            if ((appIter->second->GetEffectsToApply() & (1 << effIndex)) && !appIter->second->HasEffect(effIndex))
-                targetList.push_back(appIter->second->GetTarget());
+            AuraApplication* const auraApp = app.second;
+            if ((auraApp->GetEffectsToApply() & (1 << effIndex)) && !auraApp->HasEffect(effIndex))
+                targetList.push_back(auraApp->GetTarget());
         }
     }
 
@@ -1315,11 +1316,11 @@ bool Aura::IsStaticOnOwner() const
 
     AuraApplication const* ownerApp = nullptr;
     {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-        if (m_applications.size() != 1 || !m_removedApplications.empty())
+        auto applications = m_applications.Lock();
+        if (applications->map.size() != 1 || !applications->removed.empty())
             return false;
 
-        ownerApp = m_applications.begin()->second;
+        ownerApp = applications->map.begin()->second;
     }
 
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
@@ -1521,26 +1522,26 @@ void Aura::HandleAllEffects(AuraApplication* aurApp, uint8 mode, bool apply)
 
 void Aura::GetApplicationList(std::list<AuraApplication*>& applicationList) const
 {
-    std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-    for (Aura::ApplicationMap::const_iterator appIter = m_applications.begin(); appIter != m_applications.end(); ++appIter)
+    auto applications = m_applications.Lock();
+    for (ApplicationMap::value_type const& app : applications->map)
     {
-        if (appIter->second->GetEffectMask())
-            applicationList.push_back(appIter->second);
+        if (app.second->GetEffectMask())
+            applicationList.push_back(app.second);
     }
 }
 
 void Aura::GetApplicationListForEffect(uint8 effIndex, std::list<AuraApplication*>& applicationList) const
 {
-    std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-    for (ApplicationMap::value_type const& app : m_applications)
+    auto applications = m_applications.Lock();
+    for (ApplicationMap::value_type const& app : applications->map)
         if (app.second->HasEffect(effIndex))
             applicationList.push_back(app.second);
 }
 
 void Aura::GetTargetListForEffect(uint8 effIndex, std::list<Unit*>& targetList) const
 {
-    std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-    for (ApplicationMap::value_type const& app : m_applications)
+    auto applications = m_applications.Lock();
+    for (ApplicationMap::value_type const& app : applications->map)
         if (app.second->HasEffect(effIndex))
             targetList.push_back(app.second->GetTarget());
 }
@@ -2690,10 +2691,7 @@ void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
 void Aura::_DeleteRemovedApplications(bool ownerDestroyed)
 {
     Unit::AuraApplicationList removed;
-    {
-        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
-        removed.swap(m_removedApplications);
-    }
+    removed.swap(m_applications.Lock()->removed);
 
     if (ownerDestroyed)
     {
