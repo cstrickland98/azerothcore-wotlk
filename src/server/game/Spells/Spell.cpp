@@ -786,8 +786,9 @@ void Spell::DiscardUnprepared(Spell* spell)
     if (!spell)
         return;
 
-    ASSERT(!spell->_spellEvent, "Spell::DiscardUnprepared on a prepared spell (id {}): its SpellEvent frees it",
-        spell->m_spellInfo->Id);
+    // ASSERT would pick up the member GetDebugInfo, which a static function cannot call
+    if (spell->_spellEvent)
+        ABORT("Spell::DiscardUnprepared on a prepared spell (id {}): its SpellEvent frees it", spell->m_spellInfo->Id);
 
     delete spell; // mt-check: allow MT001 never prepared, so no other object or thread holds it
 }
