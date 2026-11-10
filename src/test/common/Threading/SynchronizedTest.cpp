@@ -156,6 +156,23 @@ TEST(SynchronizedTest, ConstGuardLocksAndUnlocks)
     EXPECT_TRUE(entered.load());
 }
 
+// Unguarded reaches the same value without taking the lock: it works while this thread holds a guard
+TEST(SynchronizedTest, UnguardedSkipsTheLock)
+{
+    Acore::Synchronized<std::vector<int>> sync(std::vector<int>{ 1 });
+    sync.Unguarded().push_back(2);
+
+    {
+        auto guard = sync.Lock();
+        EXPECT_EQ(&sync.Unguarded(), &*guard);
+
+        Acore::Synchronized<std::vector<int>> const& view = sync;
+        EXPECT_EQ(view.Unguarded().size(), 2u);
+    }
+
+    EXPECT_EQ(sync.Lock()->back(), 2);
+}
+
 TEST(SynchronizedTest, HammerWithSpinLock)
 {
     Hammer<Acore::SpinLock>();

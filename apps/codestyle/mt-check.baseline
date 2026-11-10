@@ -161,7 +161,6 @@ MT010	src/server/game/Entities/Unit/Unit.h	Vehicle* m_vehicleKit;
 MT010	src/server/game/Entities/Unit/Unit.h	VisibleAuraMap m_visibleAuras;
 MT010	src/server/game/Entities/Unit/Unit.h	std::set<SafeUnitPointer*> SafeUnitPointerSet;
 MT010	src/server/game/Entities/Unit/Unit.h	std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
-MT010	src/server/game/Entities/Unit/Unit.h	std::unordered_set<AbstractFollower*> m_followingMe; // guarded by _followersLock
 MT010	src/server/game/Entities/Unit/Unit.h	std::unordered_set<Unit*> m_ComboPointHolders; // guarded by _comboPointHoldersLock
 MT010	src/server/game/Entities/Unit/Unit.h	std::vector<Aura*> m_auraUpdateList; // owned auras not known to be static on the owner, see _UpdateSpells
 MT010	src/server/game/Entities/Unit/Unit.h	std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer

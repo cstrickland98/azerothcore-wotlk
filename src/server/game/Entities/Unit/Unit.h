@@ -31,6 +31,7 @@
 #include "ThreatManager.h"
 #include "UnitDefines.h"
 #include "SpinLock.h"
+#include "Synchronized.h"
 #include "UnitUtils.h"
 #include <array>
 #include <atomic>
@@ -1985,14 +1986,14 @@ public:
     // (RemoveAllFollowers may already have run); the follower then follows nothing.
     bool FollowerAdded(AbstractFollower* f)
     {
-        std::lock_guard<Acore::SpinLock> guard(_followersLock);
+        auto followers = m_followingMe.Lock();
         if (m_duringRemoveFromWorld || !IsInWorld())
             return false;
 
-        m_followingMe.insert(f);
+        followers->insert(f);
         return true;
     }
-    void FollowerRemoved(AbstractFollower* f) { std::lock_guard<Acore::SpinLock> guard(_followersLock); m_followingMe.erase(f); }
+    void FollowerRemoved(AbstractFollower* f) { m_followingMe.Lock()->erase(f); }
     [[nodiscard]] virtual float GetFollowAngle() const { return static_cast<float>(M_PI / 2); }
     void RemoveAllFollowers();
 
@@ -2356,8 +2357,7 @@ private:
 
     Diminishing m_Diminishing;
 
-    std::unordered_set<AbstractFollower*> m_followingMe;    // guarded by _followersLock
-    mutable Acore::SpinLock _followersLock;
+    Acore::Synchronized<std::unordered_set<AbstractFollower*>> m_followingMe;
 
     // m_comboTarget is atomic: a far target leaving the world detaches its holders (ClearComboPointHolders) so they
     // stop pointing at it; m_comboTargetGuid keeps the target's GUID until the holder clears its combo points

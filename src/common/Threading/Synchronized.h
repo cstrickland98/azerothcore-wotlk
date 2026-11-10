@@ -25,8 +25,9 @@
 
 namespace Acore
 {
-    // A value that several threads read and write, together with the lock that guards it. The value can only be
-    // reached through Lock(), so every access, iteration included, shows its lock at the call site:
+    // A value that several threads read and write, together with the lock that guards it. The value is reached
+    // through Lock(), or through Unguarded() where no other thread can reach it, so every access, iteration
+    // included, shows at the call site whether it locks:
     //
     //     auto attackers = m_attackers.Lock();
     //     for (Unit* attacker : *attackers)
@@ -70,6 +71,11 @@ namespace Acore
 
         [[nodiscard]] Guard<T> Lock() { return Guard<T>(_value, _lock); }
         [[nodiscard]] Guard<T const> Lock() const { return Guard<T const>(_value, _lock); }
+
+        // The value without the lock, for a caller that knows no other thread can reach it now (its map runs no
+        // parallel phase) and must iterate in place while the loop body changes the value through other calls.
+        [[nodiscard]] T& Unguarded() { return _value; }
+        [[nodiscard]] T const& Unguarded() const { return _value; }
 
     private:
         T _value{};

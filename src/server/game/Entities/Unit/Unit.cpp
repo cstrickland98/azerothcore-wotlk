@@ -5669,11 +5669,11 @@ void Unit::RemoveAllFollowers()
     // lock without calling back into this set (SetTarget(nullptr) would). A generator being deleted meanwhile erases
     // itself under the same lock, so it is still alive while we touch it, and FollowerAdded refuses new followers
     // from here on (m_duringRemoveFromWorld, then !IsInWorld()).
-    std::lock_guard<Acore::SpinLock> guard(_followersLock);
-    for (AbstractFollower* follower : m_followingMe)
+    auto followers = m_followingMe.Lock();
+    for (AbstractFollower* follower : *followers)
         follower->TargetRemoved();
 
-    m_followingMe.clear();
+    followers->clear();
 }
 
 void Unit::RemoveAllAuras()
