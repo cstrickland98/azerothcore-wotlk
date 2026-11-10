@@ -3907,8 +3907,9 @@ void Unit::_RemoveAuraFromUpdateList(Aura* aura)
 void Unit::_DeleteRemovedAuras(bool ownerDestroyed)
 {
     // An aura whose removal had to queue the unapply of a far target's application to the end of
-    // the pass (Aura::QueueRemoteUnapply), or with a periodic tick queued there, is still
-    // referenced by that op: keep it until the next update. Never the case outside a colour pass.
+    // the pass (Aura::QueueRemoteUnapply), with a target update queued there (Aura::QueueSerialRetarget), or with
+    // a periodic tick queued there, is still referenced by that op: keep it until the next update. Never the case
+    // outside a colour pass.
     for (AuraList::iterator itr = m_removedAuras.begin(); itr != m_removedAuras.end();)
     {
         if ((*itr)->HasPendingRemoteUnapply() || (*itr)->HasPendingDeferredTick())

@@ -362,13 +362,19 @@ protected:
     // Whether reading m_applications needs its lock: only where a far target's task can unapply concurrently, on a
     // map that updates in colour passes (a per-map constant), or for an owner without a map
     [[nodiscard]] bool ApplicationsNeedLock() const;
-    uint32 m_pendingRemoteUnapplies = 0;                // queued QueueRemoteUnapply ops not run yet (owner task / serial step only)
+    // queued ops that hold this aura and have not run yet: QueueRemoteUnapply, QueueSerialRetarget (owner task /
+    // serial step only)
+    uint32 m_pendingRemoteUnapplies = 0;
+    bool m_serialRetargetQueued = false;                // a QueueSerialRetarget op is queued (owner task only)
     uint32 m_pendingDeferredTicks = 0;                  // queued periodic ticks not run yet (owner task / serial step)
 
     // whether the running map task may write target now (always true outside a colour pass)
     bool CanWriteTargetNow(Unit const* target) const;
     // unapplies aurApp from its target, which the running task may not write, in the end of the pass
     void QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode);
+    // UpdateTargetMap again at the end of the pass, once per pass: for a target in the serial lane inside the task's
+    // owned area, whose code may not run in the pass (applying, re-adding or removing the aura runs its scripts)
+    void QueueSerialRetarget();
 
     bool m_isRemoved: 1;
     bool m_isSingleTarget: 1;                       // true if it's a single target spell and registered at caster - can change at spell steal for example

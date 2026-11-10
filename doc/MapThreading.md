@@ -156,6 +156,7 @@ Terms:
 | change an object that may be outside my owned area, with a second object as input | `map->RunOnOwner(obj, other, fn(obj, other))`: runs now with both as given; queued, both are looked up again by GUID, `fn` is skipped if `obj` left the world and gets a null `other` if `other` did |
 | search cells further than the reach (a yell, a visibility distance override) | `IsSearchInOwnedArea(map, x, y, radius)`; when false, run the search in `RunOnOwnerAtPassEnd` or the serial step |
 | know whether I may change an object now | `map->CanChange(obj)`; prefer `RunOnOwner`, which writes the body once |
+| know whether I may only write an object's memory (a target I must not drop) | `IsWritable(obj)`: true for a serial-lane object in my owned area, whose code may still not run in the pass; `CanChange` is false for it, so a site that skips on `!CanChange` skips real players and scripted creatures. Queue the part that runs its code (an area aura reruns its targeting at the end of the pass) |
 | change two objects with different owners as one operation | `map->AtPassEnd(fn)` |
 | change an object on another map, or call a world-thread-only manager (game events, world states, guilds, LFG, BG queues, mail to another player, group loot rolls) | `sMapMgr->AtTickEnd(fn)` |
 | free a game object, aura, spell, group, item or session | `Acore::MapThreading::DeferDelete(obj)`, never `delete` (MT001) |

@@ -685,6 +685,26 @@ void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode
     }
 }
 
+void Aura::QueueSerialRetarget()
+{
+    if (m_serialRetargetQueued)
+        return;
+
+    m_serialRetargetQueued = true;
+    ++m_pendingRemoteUnapplies;
+    // Outside the colour pass every target may be changed, so the rerun handles the serial-lane targets this
+    // update left out and queues nothing more
+    // mt-check: allow MT030 the aura is not freed while m_pendingRemoteUnapplies is not 0
+    GetOwner()->GetMap()->AtPassEnd([this]()
+    {
+        m_serialRetargetQueued = false;
+        if (!IsRemoved() && GetOwner()->IsInWorld())
+            UpdateTargetMap(GetCaster());
+
+        --m_pendingRemoteUnapplies;
+    });
+}
+
 void Aura::ReleaseDeferredTick()
 {
     ASSERT(m_pendingDeferredTicks);
@@ -798,7 +818,13 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
             if (existing == targets.end())
                 QueueRemoteUnapply(appIter->second, AURA_REMOVE_BY_DEFAULT);
             else
+            {
+                // a serial-lane target in the owned area: re-add or immunity changes wait for the end of the pass
+                if (Acore::MapThreading::IsWritable(existing->first))
+                    QueueSerialRetarget();
+
                 targets.erase(existing);
+            }
             continue;
         }
 
@@ -869,9 +895,13 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
             }
         }
 
-        // never create an application on a unit the running map task may not write
+        // never create an application on a unit the running map task may not change; a serial-lane unit in the
+        // owned area gets it at the end of the pass
         if (!CanWriteTargetNow(itr->first))
         {
+            if (Acore::MapThreading::IsWritable(itr->first))
+                QueueSerialRetarget();
+
             targets.erase(itr++);
             continue;
         }
