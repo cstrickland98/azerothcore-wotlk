@@ -1527,6 +1527,8 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
     {
         //lets reset far teleport flag if it wasn't reset during chained teleports
         SetSemaphoreTeleportFar(0);
+        // the last teleport asked for wins, also over a far one still waiting for the world thread
+        _hasPendingMapExit.store(false, std::memory_order_relaxed);
 
         SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
         //if teleport spell is casted in Unit::Update() func
@@ -1573,6 +1575,44 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
         }
     }
     else
+    {
+        // Leaving a map updated in colour passes touches other maps and world-thread state: only record it here.
+        // MapMgr carries it out on the world thread before the tick's frees; the last request wins.
+        if (MustLeaveMapOnWorldThread())
+        {
+            SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
+            _pendingMapExitDest = WorldLocation(mapid, x, y, z, orientation);
+            _pendingMapExitOptions = options;
+            if (!_hasPendingMapExit.exchange(true, std::memory_order_relaxed))
+                sMapMgr->QueueMapExit(GetGUID());
+
+            return true;
+        }
+
+        return TeleportFar(mapid, x, y, z, orientation, options, pet);
+    }
+    return true;
+}
+
+bool Player::MustLeaveMapOnWorldThread() const
+{
+    Map const* map = FindMap();
+    return map && map->UpdatesInColourPasses() && !sMapMgr->IsWorldThreadBetweenMapUpdates();
+}
+
+bool Player::CarryOutPendingMapExit()
+{
+    if (!_hasPendingMapExit.exchange(false, std::memory_order_relaxed))
+        return false;
+
+    WorldLocation const dest = _pendingMapExitDest;
+    TeleportFar(dest.GetMapId(), dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(), dest.GetOrientation(),
+        _pendingMapExitOptions, GetPet());
+    return true;
+}
+
+bool Player::TeleportFar(uint32 mapid, float x, float y, float z, float orientation, uint32 options, Pet* pet)
+{
     {
         if (IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_TELEPORT) && GetMapId() == MAP_EBON_HOLD && !IsGameMaster() && !HasSpell(50977))
         {

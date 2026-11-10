@@ -169,6 +169,13 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
 /// WorldSession destructor
 WorldSession::~WorldSession()
 {
+#ifdef ACORE_MAP_THREAD_CHECKS
+    // Map threads read sessions while maps update: a session is freed on the world thread (WorldSessionMgr), and its
+    // player's logout below runs there too
+    ASSERT(!MapThreading::IsMapUpdateRunning() || sMapMgr->IsWorldThread(),
+        "WorldSession freed off the world thread during a map update. See doc/MapThreading.md.");
+#endif
+
     if (!_headless)
         LoginDatabase.Execute("UPDATE account SET totaltime = {} WHERE id = {}", GetTotalTime(), GetAccountId());
 
@@ -689,6 +696,16 @@ void WorldSession::SendPlayTimeWarning(PlayTimeFlag flag, int32 playTimeRemainin
 /// %Log the player out
 void WorldSession::LogoutPlayer(bool save, bool redirecting)
 {
+#ifdef ACORE_MAP_THREAD_CHECKS
+    // A logout leaves the map and reaches the group, guild and world managers: it runs on the world thread
+    ASSERT(!MapThreading::IsMapUpdateRunning() || sMapMgr->IsWorldThread(),
+        "LogoutPlayer called off the world thread during a map update. See doc/MapThreading.md.");
+#endif
+
+    // a far teleport recorded for the world thread is a pending transfer too: leave the map for it first
+    if (_player)
+        _player->CarryOutPendingMapExit();
+
     // finish pending transfers before starting the logout
     while (_player && _player->IsBeingTeleportedFar())
         HandleMoveWorldportAck();
@@ -796,6 +813,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         // Repop at Graveyard or other player far teleport will prevent saving player because of not present map
         // Teleport player immediately for correct player save
+        _player->CarryOutPendingMapExit();
         while (_player && _player->IsBeingTeleportedFar())
             HandleMoveWorldportAck();
 

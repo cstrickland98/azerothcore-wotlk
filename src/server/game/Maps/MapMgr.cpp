@@ -363,6 +363,9 @@ void MapMgr::Update(uint32 diff)
     RunTickEndWork();
     _mapsUpdating.store(false, std::memory_order_release);
 
+    // Map exits before the remove lists, as one thread would have left the map during its update
+    RunPendingMapExits();
+
     if (mapUpdateStep < 3)
     {
         for (iter = i_maps.begin(); iter != i_maps.end(); ++iter)
@@ -398,10 +401,7 @@ void MapMgr::AtTickEnd(std::function<void()> fn)
     if (!fn)
         return;
 
-    // _mapsUpdating is written by the world thread only, so the world thread reads it exactly; any other thread
-    // queues whatever it says
-    if (std::this_thread::get_id() == _worldThreadId.load(std::memory_order_acquire)
-        && !_mapsUpdating.load(std::memory_order_acquire))
+    if (IsWorldThreadBetweenMapUpdates())
     {
         fn();
         return;
@@ -409,6 +409,42 @@ void MapMgr::AtTickEnd(std::function<void()> fn)
 
     std::lock_guard<std::mutex> guard(_tickEndLock);
     _tickEndWork.push_back(std::move(fn));
+}
+
+bool MapMgr::IsWorldThread() const
+{
+    return std::this_thread::get_id() == _worldThreadId.load(std::memory_order_acquire);
+}
+
+bool MapMgr::IsWorldThreadBetweenMapUpdates() const
+{
+    // _mapsUpdating is written by the world thread only, so the world thread reads it exactly; any other thread
+    // gets false whatever it says
+    return IsWorldThread() && !_mapsUpdating.load(std::memory_order_acquire);
+}
+
+void MapMgr::QueueMapExit(ObjectGuid playerGuid)
+{
+    std::lock_guard<std::mutex> guard(_mapExitLock);
+    _pendingMapExits.push_back(playerGuid);
+}
+
+void MapMgr::RunPendingMapExits()
+{
+    std::vector<ObjectGuid> exits;
+    {
+        std::lock_guard<std::mutex> guard(_mapExitLock);
+        exits.swap(_pendingMapExits);
+    }
+
+    for (ObjectGuid const& guid : exits)
+    {
+        // A player that logged out carried out its exit first; one whose exit a later near teleport cancelled, or
+        // that left already, has none
+        // mt-check: allow MT031 the player is still on its old map, in the world or not; no map update runs
+        if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
+            player->CarryOutPendingMapExit();
+    }
 }
 
 void MapMgr::LogRunningGridTasks() const
@@ -447,6 +483,7 @@ void MapMgr::SetMapsUpdatingForTest(bool updating)
 
     RunTickEndWork();
     _mapsUpdating.store(false, std::memory_order_release);
+    RunPendingMapExits();
     RunWorldDrain();
 
     if (_testMapUpdate)

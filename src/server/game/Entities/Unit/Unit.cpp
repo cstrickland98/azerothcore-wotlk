@@ -10987,9 +10987,9 @@ bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, Wo
     if (this == target)
         return false;
 
-    // can't attack unattackable units or GMs
+    // can't attack unattackable units or GMs, nor a player leaving its map at the end of the tick
     if (target->HasUnitState(UNIT_STATE_UNATTACKABLE)
-            || (target->IsPlayer() && target->ToPlayer()->IsGameMaster()))
+            || (target->IsPlayer() && (target->ToPlayer()->IsGameMaster() || target->ToPlayer()->HasPendingMapExit())))
         return false;
 
     // can't attack own vehicle or passenger

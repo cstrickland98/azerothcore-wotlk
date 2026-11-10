@@ -2432,6 +2432,10 @@ void Spell::CleanupTargetList()
 
 void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*= true*/, bool implicit /*= true*/)
 {
+    // A player leaving its map at the end of the tick is not newly targeted by others (Player::HasPendingMapExit)
+    if (target != m_caster && target->IsPlayer() && target->ToPlayer()->HasPendingMapExit())
+        return;
+
     Unit* unitCaster = m_caster->ToUnit();
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
         if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex))
@@ -6591,6 +6595,10 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
         SpellCastResult castResult = m_spellInfo->CheckTarget(m_caster, target, false);
         if (castResult != SPELL_CAST_OK)
             return castResult;
+
+        // a player leaving its map at the end of the tick (Player::HasPendingMapExit)
+        if (target != m_caster && target->IsPlayer() && target->ToPlayer()->HasPendingMapExit())
+            return SPELL_FAILED_BAD_TARGETS;
 
         if (target != unitCaster)
         {

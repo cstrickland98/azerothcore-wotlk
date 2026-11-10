@@ -164,6 +164,15 @@ public:
     // the queue runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
     void AtTickEnd(std::function<void()> fn);
 
+    // Whether the calling thread is the world thread (the one that runs Update)
+    [[nodiscard]] bool IsWorldThread() const;
+    // Whether the calling thread is the world thread while no map update runs: where AtTickEnd runs fn at once
+    [[nodiscard]] bool IsWorldThreadBetweenMapUpdates() const;
+
+    // Queues the far teleport a player recorded (Player::HasPendingMapExit) for the world thread, which carries it
+    // out at the end of the tick after the tick-end queue and before the maps free their removed objects; any thread
+    void QueueMapExit(ObjectGuid playerGuid);
+
     // Queues objects for the world drain (MapThreading::DeferDelete), which Update frees on the world thread at the
     // end of the tick, after the maps' remove lists; any thread
     void RetireToWorldDrain(MapThreading::RetiredObject const& retired);
@@ -179,7 +188,8 @@ public:
 
     // Test seams. SetWorldThreadForTest makes the calling thread the world thread. SetMapsUpdatingForTest(true)
     // marks a tick as running, so AtTickEnd queues and DeferDelete defers; false ends it the way Update does: drains
-    // the tick-end queue and then the world drain on the calling thread, then clears the mark.
+    // the tick-end queue, carries out the pending map exits and runs the world drain on the calling thread, then
+    // clears the mark.
     void SetWorldThreadForTest();
     void SetMapsUpdatingForTest(bool updating);
 
@@ -209,6 +219,8 @@ private:
     MapUpdater m_updater;
 
     void RunTickEndWork();
+    // Carries out the far teleports queued by QueueMapExit, on the world thread while no map update runs
+    void RunPendingMapExits();
     // Unlinks the world drain's objects, ends the maps' removed-this-tick indexes, then frees the objects
     void RunWorldDrain();
 
@@ -220,6 +232,9 @@ private:
     std::mutex _tickEndLock;
     // mt-check: allow MT010 every access holds _tickEndLock
     std::vector<std::function<void()>> _tickEndWork;
+    std::mutex _mapExitLock;
+    // mt-check: allow MT010 every access holds _mapExitLock
+    std::vector<ObjectGuid> _pendingMapExits;
 
     // Set once a continent updates in colour passes. From then on Update holds a running map update for the whole
     // tick (MapThreading::BeginMapUpdate), so DeferDelete defers; until then every free stays inline.

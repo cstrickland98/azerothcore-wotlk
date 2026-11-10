@@ -1114,6 +1114,15 @@ public:
     }
     bool TeleportToEntryPoint();
 
+    // A far teleport asked for while a continent updated in colour passes is the player's map is not carried out
+    // where it was asked: it is recorded, the last request winning, and MapMgr carries it out on the world thread at
+    // the end of the tick (CarryOutPendingMapExit). Until then the player stays on its map and cannot be newly
+    // targeted. Readable from any thread.
+    [[nodiscard]] bool HasPendingMapExit() const { return _hasPendingMapExit.load(std::memory_order_relaxed); }
+    // Leaves the map for a recorded far teleport now; false when none is pending. For the world thread, and for
+    // logout, which carries out a pending exit before anything else.
+    bool CarryOutPendingMapExit();
+
     void SetSummonPoint(uint32 mapid, float x, float y, float z, uint32 delay = 0, bool asSpectator = false);
     [[nodiscard]] bool IsSummonAsSpectator() const;
     void SetSummonAsSpectator(bool on) { m_summon_asSpectator = on; }
@@ -3044,6 +3053,18 @@ private:
     uint32 teleportStore_options;
     time_t mSemaphoreTeleport_Near;
     time_t mSemaphoreTeleport_Far;
+
+    // The far teleport a map thread recorded (see HasPendingMapExit). The destination and options are written by
+    // the player's own update and read on the world thread after every map has finished the tick.
+    WorldLocation _pendingMapExitDest;
+    uint32 _pendingMapExitOptions = 0;
+    std::atomic<bool> _hasPendingMapExit{ false };
+    // Whether a far teleport must be recorded instead of carried out now: the player is on a map updated in colour
+    // passes, and the call is not from the world thread between map updates
+    [[nodiscard]] bool MustLeaveMapOnWorldThread() const;
+    // The far-teleport part of TeleportTo: leaves the current map for mapid; pet is the player's pet before the
+    // teleport started
+    bool TeleportFar(uint32 mapid, float x, float y, float z, float orientation, uint32 options, Pet* pet);
 
     uint32 m_DelayedOperations;
     bool m_bMustDelayTeleport;

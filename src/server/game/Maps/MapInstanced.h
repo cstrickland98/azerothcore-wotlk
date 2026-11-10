@@ -45,6 +45,8 @@ public:
         return(i == m_InstancedMaps.end() ? nullptr : i->second);
     }
     bool DestroyInstance(InstancedMaps::iterator& itr);
+    // The instance with this id, if it still exists; for the world thread, while no map update runs
+    bool DestroyInstance(uint32 instanceId);
 
     InstancedMaps& GetInstancedMaps() { return m_InstancedMaps; }
     void InitVisibilityDistance() override;

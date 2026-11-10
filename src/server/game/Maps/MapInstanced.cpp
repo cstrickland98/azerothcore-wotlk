@@ -53,10 +53,15 @@ void MapInstanced::Update(const uint32 t, const uint32 s_diff, bool /*thread*/)
     {
         if (i->second->CanUnload(t))
         {
-            if (!DestroyInstance(i))                             // iterator incremented
+            // Destroyed on the world thread once every map has finished this tick, as other maps' threads look
+            // instances up meanwhile. It is not updated until then, as before.
+            sMapMgr->AtTickEnd([mapId = GetId(), instanceId = i->first]()
             {
-                //m_unloadTimer
-            }
+                Map* const baseMap = sMapMgr->FindBaseMap(mapId);
+                if (MapInstanced* parent = baseMap ? baseMap->ToMapInstanced() : nullptr)
+                    parent->DestroyInstance(instanceId);
+            });
+            ++i;
         }
         else
         {
@@ -257,6 +262,12 @@ BattlegroundMap* MapInstanced::CreateBattleground(uint32 InstanceId, Battlegroun
     map->OnCreateMap();
 
     return map;
+}
+
+bool MapInstanced::DestroyInstance(uint32 instanceId)
+{
+    InstancedMaps::iterator itr = m_InstancedMaps.find(instanceId);
+    return itr != m_InstancedMaps.end() && DestroyInstance(itr);
 }
 
 // increments the iterator after erase
