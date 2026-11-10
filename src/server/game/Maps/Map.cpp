@@ -811,16 +811,17 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
 }
 
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
-    ObjectGuid other, std::function<void(WorldObject*, WorldObject*)> fn)
+    WorldObject const* other, std::function<void(WorldObject*, WorldObject*)> fn)
 {
-    QueueOnOwner(scratch, kind, target, [other, fn = std::move(fn)](WorldObject* obj)
+    ObjectGuid const otherGuid = other ? other->GetGUID() : ObjectGuid::Empty;
+    QueueOnOwner(scratch, kind, target, [otherGuid, fn = std::move(fn)](WorldObject* obj)
     {
         if (!obj->IsInWorld())
             return;
 
         WorldObject* deferredOther = nullptr;
-        if (Map* map = other ? obj->FindMap() : nullptr)
-            if (WorldObject* found = map->FindObjectForDeferredOp(other); found && found->IsInWorld())
+        if (Map* map = otherGuid ? obj->FindMap() : nullptr)
+            if (WorldObject* found = map->FindObjectForDeferredOp(otherGuid); found && found->IsInWorld())
                 deferredOther = found;
 
         fn(obj, deferredOther);

@@ -336,8 +336,7 @@ public:
         if (!scratch || Acore::MapThreading::CanChange(target))
             fn(target, other);
         else
-            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, target, other ? other->GetGUID()
-                : ObjectGuid::Empty, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, target, other, std::forward<Fn>(fn));
     }
     // RunOnOwner on map, or fn now when there is no map (an object outside any map)
     template<class Fn>
@@ -377,8 +376,7 @@ public:
             return;
 
         if (MapWorkerScratch* scratch = GetPassScratch())
-            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, target, other ? other->GetGUID()
-                : ObjectGuid::Empty, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, target, other, std::forward<Fn>(fn));
         else
             fn(target, other);
     }
@@ -844,7 +842,7 @@ private:
     void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
         std::function<void(WorldObject*)> fn);
     void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
-        ObjectGuid other, std::function<void(WorldObject*, WorldObject*)> fn);
+        WorldObject const* other, std::function<void(WorldObject*, WorldObject*)> fn);
     // Counts obj's lane for the classifier, on a full tick
     void CountLane(WorldObject const* obj);
     // Counts one queued op for the classifier, when it is on; target may be nullptr
