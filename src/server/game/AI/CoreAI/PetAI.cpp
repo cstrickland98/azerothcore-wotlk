@@ -637,14 +637,11 @@ void PetAI::DoAttack(Unit* target, bool chase)
         if (Unit* owner = me->GetOwner())
         {
             // the owner can be far, in another task's area
-            if (me->GetMap()->CanWriteNow(owner))
-                owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
-            else
-                me->GetMap()->RunOnOwner(owner, [](WorldObject* target)
-                {
-                    if (Unit* unit = target->ToUnit())
-                        unit->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
-                });
+            me->GetMap()->RunOnOwner(owner, [](WorldObject* target)
+            {
+                if (Unit* unit = target->ToUnit())
+                    unit->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+            });
         }
 
         me->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);

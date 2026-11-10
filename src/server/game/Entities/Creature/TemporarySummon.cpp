@@ -346,14 +346,11 @@ void TempSummon::UnSummon(Milliseconds msTime)
 
         // the summoner can be far, in another task's area: its AI is told on its owner (the summon is still in
         // the map then, it leaves with the remove list)
-        if (GetMap()->CanWriteNow(owner))
-            notifySummoner(owner, this);
-        else
-            GetMap()->RunOnOwner(owner, [notifySummoner, summonGuid = GetGUID()](WorldObject* summoner)
-            {
-                if (Creature* summon = ObjectAccessor::GetCreature(*summoner, summonGuid))
-                    notifySummoner(summoner, summon);
-            });
+        GetMap()->RunOnOwner(owner, this, [notifySummoner](WorldObject* summoner, WorldObject* other)
+        {
+            if (Creature* summon = other ? other->ToCreature() : nullptr)
+                notifySummoner(summoner, summon);
+        });
     }
 
     AddObjectToRemoveList();
@@ -381,14 +378,11 @@ void TempSummon::RemoveFromWorld()
                 };
 
                 // the summoner can be far, in another task's area: its slot is cleared on its owner
-                if (GetMap()->CanWriteNow(owner))
-                    clearSlot(owner);
-                else
-                    GetMap()->RunOnOwner(owner, [clearSlot](WorldObject* target)
-                    {
-                        if (Unit* summoner = target->ToUnit())
-                            clearSlot(summoner);
-                    });
+                GetMap()->RunOnOwner(owner, [clearSlot](WorldObject* target)
+                {
+                    if (Unit* summoner = target->ToUnit())
+                        clearSlot(summoner);
+                });
             }
 
     //if (GetOwnerGUID())
@@ -438,14 +432,11 @@ void Minion::RemoveFromWorld()
         // the owner can be far, in another task's area (it walked away from its totem): its minion bookkeeping
         // (m_Controlled, pet/critter guids, UNIT_FIELD_SUMMON, client packets) is updated on its owner. SetMinion
         // only reads this minion, which stays allocated until the remove list is processed after the serial step.
-        if (GetMap()->CanWriteNow(owner))
-            owner->SetMinion(this, false);
-        else
-            GetMap()->RunOnOwner(owner, [this](WorldObject* target)
-            {
-                if (Unit* minionOwner = target->ToUnit())
-                    minionOwner->SetMinion(this, false);
-            });
+        GetMap()->RunOnOwner(owner, [this](WorldObject* target)
+        {
+            if (Unit* minionOwner = target->ToUnit())
+                minionOwner->SetMinion(this, false);
+        });
     }
 
     TempSummon::RemoveFromWorld();
@@ -484,14 +475,11 @@ void Minion::setDeathState(DeathState s, bool despawn)
                 }
     };
 
-    if (GetMap()->CanWriteNow(owner))
-        replaceMinion(owner, GetGUID(), GetEntry());
-    else
-        GetMap()->RunOnOwner(owner, [replaceMinion, minionGuid = GetGUID(), entry = GetEntry()](WorldObject* target)
-        {
-            if (Unit* minionOwner = target->ToUnit())
-                replaceMinion(minionOwner, minionGuid, entry);
-        });
+    GetMap()->RunOnOwner(owner, [replaceMinion, minionGuid = GetGUID(), entry = GetEntry()](WorldObject* target)
+    {
+        if (Unit* minionOwner = target->ToUnit())
+            replaceMinion(minionOwner, minionGuid, entry);
+    });
 }
 
 std::string Minion::GetDebugInfo() const

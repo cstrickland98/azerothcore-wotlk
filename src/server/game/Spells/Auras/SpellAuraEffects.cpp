@@ -5837,11 +5837,7 @@ void AuraEffect::HandleFarSight(AuraApplication const* aurApp, uint8 mode, bool 
         player->UpdateObjectVisibility(!apply);
     };
 
-    Map* map = aurApp->GetTarget()->GetMap();
-    if (map->CanWriteNow(caster))
-        farSight(caster);
-    else
-        map->RunOnOwner(caster, farSight);
+    aurApp->GetTarget()->GetMap()->RunOnOwner(caster, farSight);
 }
 
 void AuraEffect::HandleForceReaction(AuraApplication const* aurApp, uint8 mode, bool apply) const

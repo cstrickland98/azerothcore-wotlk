@@ -75,14 +75,7 @@ namespace
     template <class Fn>
     void RunOnTarget(WorldObject const* source, WorldObject* target, Fn&& fn)
     {
-        Map* map = source->GetMap();
-        if (map->CanWriteNow(target))
-        {
-            fn(target);
-            return;
-        }
-
-        map->RunOnOwner(target, std::forward<Fn>(fn));
+        source->GetMap()->RunOnOwner(target, std::forward<Fn>(fn));
     }
 
     // Stores a resurrect request from caster on target and sends it to target's client (Spell::SendResurrectRequest)

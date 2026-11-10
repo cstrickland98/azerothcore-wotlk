@@ -1620,14 +1620,11 @@ void Player::SetPvP(bool state)
     for (Unit* controlled : m_Controlled)
     {
         // a controlled unit can be far, in another task's area
-        if (!map || map->CanWriteNow(controlled))
-            controlled->SetPvP(state);
-        else
-            map->RunOnOwner(controlled, [state](WorldObject* target)
-            {
-                if (Unit* unit = target->ToUnit())
-                    unit->SetPvP(state);
-            });
+        Map::RunOnOwner(map, controlled, [state](WorldObject* target)
+        {
+            if (Unit* unit = target->ToUnit())
+                unit->SetPvP(state);
+        });
     }
 }
 

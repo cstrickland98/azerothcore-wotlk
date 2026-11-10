@@ -496,10 +496,10 @@ bool MapThreading::ParkedAdds::Forget(WorldObject* obj)
     return true;
 }
 
-void MapThreading::ParkedAdds::Append(ParkedAdds& other)
+void MapThreading::ParkedAdds::Append(ParkedAdds const& other, std::size_t begin, std::size_t end)
 {
-    _entries.insert(_entries.end(), other._entries.begin(), other._entries.end());
-    other._entries.clear();
+    _entries.insert(_entries.end(), other._entries.begin() + std::ptrdiff_t(begin),
+        other._entries.begin() + std::ptrdiff_t(end));
 }
 
 void MapThreading::ParkedAdds::Drain(std::function<void(WorldObject* obj, bool checkTransport)> const& add)

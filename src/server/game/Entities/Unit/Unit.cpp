@@ -521,17 +521,13 @@ void Unit::Unlink()
         do
         {
             Player* p = *(m_sharedVision.begin());
-            // the player can be far, in another task's area: its set is written on its owner, with this unit as a
-            // key only (never dereferenced: it is gone by then)
-            Map* playerMap = p->FindMap();
-            if (!playerMap || playerMap->CanWriteNow(p))
-                p->m_isInSharedVisionOf.erase(this);
-            else
-                playerMap->RunOnOwner(p, [unitKey = this](WorldObject* target)
-                {
-                    if (Player* player = target->ToPlayer())
-                        player->m_isInSharedVisionOf.erase(unitKey);
-                });
+            // the player can be far, in another task's area: its set is written on its owner
+            // mt-check: allow MT030 unitKey is a set key only, never dereferenced (this unit is gone by then)
+            Map::RunOnOwner(p->FindMap(), p, [unitKey = this](WorldObject* target)
+            {
+                if (Player* player = target->ToPlayer())
+                    player->m_isInSharedVisionOf.erase(unitKey);
+            });
             m_sharedVision.remove(p);
         } while (!m_sharedVision.empty());
     }
@@ -1098,20 +1094,13 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         Map* petMap = victim->FindMap();
         for (Unit* controlled : victim->m_Controlled)
             if (Creature* cControlled = controlled->ToCreature())
-                if (CreatureAI* controlledAI = cControlled->AI())
-                {
-                    if (!petMap || petMap->CanWriteNow(cControlled))
-                        controlledAI->OwnerAttackedBy(attacker);
-                    else
-                        petMap->RunOnOwner(cControlled, [attackerGuid = attacker ? attacker->GetGUID() : ObjectGuid::Empty](WorldObject* target)
-                        {
-                            Creature* pet = target->ToCreature();
-                            if (!pet || !pet->IsInWorld() || !pet->AI())
-                                return;
-
-                            pet->AI()->OwnerAttackedBy(attackerGuid ? ObjectAccessor::GetUnit(*pet, attackerGuid) : nullptr);
-                        });
-                }
+                if (cControlled->AI())
+                    Map::RunOnOwner(petMap, cControlled, attacker, [](WorldObject* target, WorldObject* other)
+                    {
+                        Creature* pet = target->ToCreature();
+                        if (CreatureAI* controlledAI = pet ? pet->AI() : nullptr)
+                            controlledAI->OwnerAttackedBy(other ? other->ToUnit() : nullptr);
+                    });
     }
 
     //Dont deal damage to unit if .cheat god is enable.
@@ -1209,18 +1198,12 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
             {
                 bool const canInitialAggro = !spellProto || spellProto->HasInitialAggro();
                 // AtTargetAttacked writes the attacker's PvP state; the attacker of a periodic tick can be far
-                Map* map = shareDamageTarget->FindMap();
-                if (!map || map->CanWriteNow(attacker))
-                    attacker->AtTargetAttacked(shareDamageTarget, canInitialAggro);
-                else
-                    map->RunOnOwner(attacker, [targetGuid = shareDamageTarget->GetGUID(), canInitialAggro](
-                        WorldObject* target)
-                    {
-                        Unit* deferredAttacker = target->ToUnit();
-                        Unit* deferredTarget = ObjectAccessor::GetUnit(*target, targetGuid);
-                        if (deferredAttacker && deferredTarget)
-                            deferredAttacker->AtTargetAttacked(deferredTarget, canInitialAggro);
-                    });
+                Map::RunOnOwner(shareDamageTarget->FindMap(), attacker, shareDamageTarget, [canInitialAggro](
+                    WorldObject* target, WorldObject* other)
+                {
+                    if (Unit* deferredAttacker = target->ToUnit(); deferredAttacker && other)
+                        deferredAttacker->AtTargetAttacked(other->ToUnit(), canInitialAggro);
+                });
             }
 
             Unit::DealDamage(attacker, shareDamageTarget, shareDamage, cleanDamage, NODAMAGE, damageSchoolMask,
@@ -1411,15 +1394,11 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
             if (roll_chance_f(sWorld->getRate(RATE_DURABILITY_LOSS_DAMAGE)))
             {
                 EquipmentSlots slot = EquipmentSlots(urand(0, EQUIPMENT_SLOT_END - 1));
-                Map* map = victim->FindMap();
-                if (!map || map->CanWriteNow(attacker))
-                    attacker->ToPlayer()->DurabilityPointLossForEquipSlot(slot);
-                else
-                    map->RunOnOwner(attacker, [slot](WorldObject* target)
-                    {
-                        if (Player* player = target->ToPlayer())
-                            player->DurabilityPointLossForEquipSlot(slot);
-                    });
+                Map::RunOnOwner(victim->FindMap(), attacker, [slot](WorldObject* target)
+                {
+                    if (Player* player = target->ToPlayer())
+                        player->DurabilityPointLossForEquipSlot(slot);
+                });
             }
         }
 
@@ -8434,14 +8413,11 @@ void Unit::RemoveAllControlled(bool onDeath /*= false*/)
         if (target->GetCharmerGUID() == GetGUID())
         {
             m_Controlled.erase(target);
-            if (farTarget)
-                map->RunOnOwner(target, [](WorldObject* obj)
-                {
-                    if (Unit* charm = obj->ToUnit())
-                        charm->RemoveCharmAuras();
-                });
-            else
-                target->RemoveCharmAuras();
+            Map::RunOnOwner(map, target, [](WorldObject* obj)
+            {
+                if (Unit* charm = obj->ToUnit())
+                    charm->RemoveCharmAuras();
+            });
         }
         else if (target->GetOwnerGUID() == GetGUID() && target->IsSummon())
         {
@@ -10972,15 +10948,11 @@ void Unit::ClearInPetCombat()
     if (Unit* owner = GetOwner())
     {
         // the owner can be far, in another task's area (the pet is returning to an owner that walked away)
-        Map* map = FindMap();
-        if (!map || map->CanWriteNow(owner))
-            owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
-        else
-            map->RunOnOwner(owner, [](WorldObject* target)
-            {
-                if (Unit* unit = target->ToUnit())
-                    unit->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
-            });
+        Map::RunOnOwner(FindMap(), owner, [](WorldObject* target)
+        {
+            if (Unit* unit = target->ToUnit())
+                unit->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+        });
     }
 }
 
@@ -11753,17 +11725,14 @@ void Unit::NotifyControlledOwnerAttacked(Unit* victim)
         if (!pet || !pet->IsAlive() || !pet->AI())
             continue;
 
-        if (!map || map->CanWriteNow(pet))
-            pet->AI()->OwnerAttacked(victim);
-        else
-            map->RunOnOwner(pet, [victimGuid = victim ? victim->GetGUID() : ObjectGuid::Empty](WorldObject* target)
-            {
-                Creature* deferredPet = target->ToCreature();
-                if (!deferredPet || !deferredPet->IsInWorld() || !deferredPet->IsAlive() || !deferredPet->AI())
-                    return;
+        Map::RunOnOwner(map, pet, victim, [](WorldObject* target, WorldObject* other)
+        {
+            Creature* deferredPet = target->ToCreature();
+            if (!deferredPet || !deferredPet->IsAlive() || !deferredPet->AI())
+                return;
 
-                deferredPet->AI()->OwnerAttacked(victimGuid ? ObjectAccessor::GetUnit(*deferredPet, victimGuid) : nullptr);
-            });
+            deferredPet->AI()->OwnerAttacked(other ? other->ToUnit() : nullptr);
+        });
     }
 }
 
@@ -11823,15 +11792,11 @@ void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
             me->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_ENTER_PVP_COMBAT);
         };
 
-        if (!map || map->CanWriteNow(myPlayerOwner))
-            enterPvP(myPlayerOwner, targetPlayerOwner);
-        else
-            map->RunOnOwner(myPlayerOwner, [attackedGuid = targetPlayerOwner->GetGUID(), enterPvP](WorldObject* target)
-            {
-                Player* me = target->ToPlayer();
-                if (me && me->IsInWorld())
-                    enterPvP(me, ObjectAccessor::GetPlayer(*me, attackedGuid));
-            });
+        Map::RunOnOwner(map, myPlayerOwner, targetPlayerOwner, [enterPvP](WorldObject* target, WorldObject* other)
+        {
+            if (Player* me = target->ToPlayer())
+                enterPvP(me, other ? other->ToPlayer() : nullptr);
+        });
     }
 }
 

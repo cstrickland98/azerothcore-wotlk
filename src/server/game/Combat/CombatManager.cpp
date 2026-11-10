@@ -578,14 +578,11 @@ void CombatManager::SetEvadeState(EvadeState state)
         Map* map = _owner->FindMap();
         for (Unit* controlled : _owner->m_Controlled)
         {
-            if (!map || map->CanWriteNow(controlled))
-                controlled->GetCombatManager().SetEvadeState(state);
-            else
-                map->RunOnOwner(controlled, [state](WorldObject* target)
-                {
-                    if (Unit* unit = target->ToUnit())
-                        unit->GetCombatManager().SetEvadeState(state);
-                });
+            Map::RunOnOwner(map, controlled, [state](WorldObject* target)
+            {
+                if (Unit* unit = target->ToUnit())
+                    unit->GetCombatManager().SetEvadeState(state);
+            });
         }
     }
 }

@@ -205,6 +205,16 @@ struct MapWorkerScratch
     MapThreading::RetireList retired;                       // DeferDelete in this worker's grid tasks
     MapThreading::ParkedAdds parkedAdds;                    // AddToMap outside the task's owned area
 
+    // Where each grid task this worker ran in the pass starts in deferred and parkedAdds: FinishPhase merges them
+    // task by task in grid-index order, whichever worker ran which task
+    struct TaskMark
+    {
+        uint32 gridIndex{0};                                // y * MAX_NUMBER_OF_GRIDS + x
+        std::size_t deferredBegin{0};
+        std::size_t parkedAddsBegin{0};
+    };
+    std::vector<TaskMark> taskMarks;
+
     double heaviestTaskMs{0.0};
     uint32 heaviestTaskX{0};
     uint32 heaviestTaskY{0};
@@ -301,11 +311,57 @@ public:
     }
     // Runs fn(target) now when the current thread may write target, otherwise at the end of the running phase, or at
     // the end of the tick on the world thread for a target on another map (target resolved again by GUID, skipped if
-    // gone). fn must capture values and GUIDs, never object pointers.
-    void RunOnOwner(WorldObject* target, std::function<void(WorldObject*)> fn);
+    // gone). fn is the one body for both cases and must capture values and GUIDs, never object pointers; run now, it
+    // is a direct call.
+    template<class Fn>
+    void RunOnOwner(WorldObject* target, Fn&& fn)
+    {
+        if (!target)
+            return;
+
+        MapWorkerScratch* scratch = GetPhaseScratch();
+        if (!scratch || MapThreading::IsWritable(target))
+            fn(target);
+        else
+            QueueOnOwner(*scratch, target, std::forward<Fn>(fn));
+    }
+    // RunOnOwner for fn(target, other), work on target that needs a second object. Run now, fn gets both as they are
+    // (other may be nullptr). Queued, both are found again by GUID: fn is skipped when target has left the world,
+    // and gets a null other when other has.
+    template<class Fn>
+    void RunOnOwner(WorldObject* target, WorldObject* other, Fn&& fn)
+    {
+        if (!target)
+            return;
+
+        MapWorkerScratch* scratch = GetPhaseScratch();
+        if (!scratch || MapThreading::IsWritable(target))
+            fn(target, other);
+        else
+            QueueOnOwner(*scratch, target, other ? other->GetGUID() : ObjectGuid::Empty, std::forward<Fn>(fn));
+    }
+    // RunOnOwner on map, or fn now when there is no map (an object outside any map)
+    template<class Fn>
+    static void RunOnOwner(Map* map, WorldObject* target, Fn&& fn)
+    {
+        if (map)
+            map->RunOnOwner(target, std::forward<Fn>(fn));
+        else if (target)
+            fn(target);
+    }
+    template<class Fn>
+    static void RunOnOwner(Map* map, WorldObject* target, WorldObject* other, Fn&& fn)
+    {
+        if (map)
+            map->RunOnOwner(target, other, std::forward<Fn>(fn));
+        else if (target)
+            fn(target, other);
+    }
     void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn);
-    // Runs fn in the serial step after the running phase when called from a worker of this map, otherwise now
-    void DeferToPhaseEnd(std::function<void()> fn);
+    // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
+    // work that changes two objects with different owners as one operation.
+    void AtPassEnd(std::function<void()> fn);
+    void DeferToPhaseEnd(std::function<void()> fn) { AtPassEnd(std::move(fn)); }
     [[nodiscard]] uint32 GetThreadsPerMap() const { return _threadsPerMap; }
     // Whether the grids update in four colour passes: several threads, or one thread emulating them
     [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
@@ -741,6 +797,11 @@ private:
         return context.map == this ? &_scratch[context.workerIndex] : nullptr;
     }
 
+    // The queued half of RunOnOwner
+    void QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, std::function<void(WorldObject*)> fn);
+    void QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, ObjectGuid other,
+        std::function<void(WorldObject*, WorldObject*)> fn);
+
     void UpdateParallel(uint32 t_diff, uint32 s_diff);
     MapGridTask* GetOrCreateGridTask(int32 gridX, int32 gridY);
     // The grid task that runs obj's update this tick: its controller group root's (charmer, else owner, else
@@ -748,7 +809,9 @@ private:
     MapGridTask* GetUpdateTask(WorldObject const* obj);
     void BuildGridTasks(bool fullTick);
     void RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck);
-    void FinishPhase();
+    // Merges the workers' scratch at the end of a pass; queued work in grid-index order, or with a non-zero
+    // shuffleSeed (MapUpdate.ThreadsPerMap.ShuffleSeed) in a task order shuffled with it
+    void FinishPhase(uint32 shuffleSeed);
     void ForgetRemovedThisTick(WorldObject* obj);
     // Puts a parked object (MapThreading::ParkedAdds) in its grid and finishes its AddToMap, at the end of the pass
     void AddParkedToGrid(WorldObject* obj, bool checkTransport);
@@ -914,7 +977,7 @@ private:
     uint32 _shuffledTicks{0};
     uint32 _updateTick{0};                                  // this update's MapThreading::NewUpdateTick
     // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel and FinishPhase
-    std::vector<uint32> _mergeOrder;                       // order in which FinishPhase merges the workers' scratch
+    std::vector<uint32> _mergeOrder;                       // FinishPhase's worker order (queued work: grid order)
     std::atomic<bool> _parallelPhase{false};
     std::unique_ptr<MapWorkerPool> _workerPool;
     std::vector<MapWorkerScratch> _scratch;

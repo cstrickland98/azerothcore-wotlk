@@ -6322,24 +6322,12 @@ void Spell::HandleThreatSpells()
             continue;
 
         // a target the caster's map task may not write now: add the threat in the phase's serial step
-        Map* map = unitCaster->FindMap();
-        if (map && !map->CanWriteNow(target))
+        Map::RunOnOwner(unitCaster->FindMap(), target, unitCaster, [threatToAdd, spellInfo = m_spellInfo,
+            fromPreDeathAura = IsFromPreDeathAura()](WorldObject* obj, WorldObject* other)
         {
-            map->RunOnOwner(target, [casterGuid = unitCaster->GetGUID(), threatToAdd, spellId = m_spellInfo->Id,
-                fromPreDeathAura = IsFromPreDeathAura()](WorldObject* obj)
-            {
-                Unit* victim = obj->ToUnit();
-                Unit* threatCaster = victim ? ObjectAccessor::GetUnit(*victim, casterGuid) : nullptr;
-                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
-                if (!threatCaster || !spellInfo)
-                    return;
-
-                AddSpellInitialThreat(victim, threatCaster, threatToAdd, spellInfo, fromPreDeathAura);
-            });
-            continue;
-        }
-
-        AddSpellInitialThreat(target, unitCaster, threatToAdd, m_spellInfo, IsFromPreDeathAura());
+            if (Unit* victim = obj->ToUnit(); victim && other)
+                AddSpellInitialThreat(victim, other->ToUnit(), threatToAdd, spellInfo, fromPreDeathAura);
+        });
     }
     LOG_DEBUG("spells.aura", "Spell {}, added an additional {} threat for {} {} target(s)", m_spellInfo->Id, threat, m_spellInfo->_IsPositiveSpell() ? "assisting" : "harming", uint32(m_UniqueTargetInfo.size()));
 }

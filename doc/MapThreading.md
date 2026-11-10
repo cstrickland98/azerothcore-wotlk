@@ -154,6 +154,7 @@ Terms:
 | I want to ... | Use |
 |---|---|
 | change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID |
+| change an object that may be outside my owned area, with a second object as input | `map->RunOnOwner(obj, other, fn(obj, other))`: runs now with both as given; queued, both are looked up again by GUID, `fn` is skipped if `obj` left the world and gets a null `other` if `other` did |
 | know whether I may change an object now | `map->CanChange(obj)`; prefer `RunOnOwner`, which writes the body once |
 | change two objects with different owners as one operation | `map->AtPassEnd(fn)` |
 | change an object on another map, or call a world-thread-only manager (game events, world states, guilds, LFG, BG queues, mail to another player, group loot rolls) | `sMapMgr->AtTickEnd(fn)` |

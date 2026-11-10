@@ -844,19 +844,11 @@ void ThreatManager::ForwardThreatForAssistingMe(Unit* assistant, float baseAmoun
     Map* map = _owner->GetMap();
     auto addThreat = [map, assistant, spell](Creature* threatened, float amount, bool noModifiers)
     {
-        if (map->CanWriteNow(threatened))
-        {
-            threatened->GetThreatMgr().AddThreat(assistant, amount, spell, noModifiers);
-            return;
-        }
-
-        map->RunOnOwner(threatened, [assistantGuid = assistant->GetGUID(), amount, spell, noModifiers](
-            WorldObject* target)
+        map->RunOnOwner(threatened, assistant, [amount, spell, noModifiers](WorldObject* target, WorldObject* other)
         {
             Unit* threatenedUnit = target->ToUnit();
-            Unit* assistantUnit = ObjectAccessor::GetUnit(*target, assistantGuid);
-            if (threatenedUnit && assistantUnit)
-                threatenedUnit->GetThreatMgr().AddThreat(assistantUnit, amount, spell, noModifiers);
+            if (threatenedUnit && other)
+                threatenedUnit->GetThreatMgr().AddThreat(other->ToUnit(), amount, spell, noModifiers);
         });
     };
 

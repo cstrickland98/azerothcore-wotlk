@@ -201,8 +201,11 @@ namespace MapThreading
         void Park(WorldObject* obj, bool checkTransport);
         // Drops obj, taken out of the map before the end of the pass, and ends its parking; false when it is not here
         bool Forget(WorldObject* obj);
-        // Moves every object of other to the end of this list
-        void Append(ParkedAdds& other);
+        // Copies other's objects [begin, end) to the end of this list, still parked; other keeps them until Clear
+        void Append(ParkedAdds const& other, std::size_t begin, std::size_t end);
+        // Empties the list without ending the parking of its objects, once Append copied them elsewhere
+        void Clear() { _entries.clear(); }
+        [[nodiscard]] std::size_t Size() const { return _entries.size(); }
         // Ends the parking of every object, in parking order, and hands each to add, which puts it in its grid
         void Drain(std::function<void(WorldObject* obj, bool checkTransport)> const& add);
         [[nodiscard]] bool IsEmpty() const { return _entries.empty(); }

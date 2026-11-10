@@ -768,18 +768,8 @@ bool Map::GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY)
     return true;
 }
 
-void Map::RunOnOwner(WorldObject* target, std::function<void(WorldObject*)> fn)
+void Map::QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, std::function<void(WorldObject*)> fn)
 {
-    if (!target || !fn)
-        return;
-
-    MapWorkerScratch* scratch = GetPhaseScratch();
-    if (!scratch || MapThreading::IsWritable(target))
-    {
-        fn(target);
-        return;
-    }
-
     // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
     // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
     if (Map* targetMap = target->FindMap(); targetMap && targetMap != this)
@@ -794,7 +784,24 @@ void Map::RunOnOwner(WorldObject* target, std::function<void(WorldObject*)> fn)
         return;
     }
 
-    scratch->deferred.push_back({ target->GetGUID(), std::move(fn) });
+    scratch.deferred.push_back({ target->GetGUID(), std::move(fn) });
+}
+
+void Map::QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, ObjectGuid other,
+    std::function<void(WorldObject*, WorldObject*)> fn)
+{
+    QueueOnOwner(scratch, target, [other, fn = std::move(fn)](WorldObject* obj)
+    {
+        if (!obj->IsInWorld())
+            return;
+
+        WorldObject* deferredOther = nullptr;
+        if (Map* map = other ? obj->FindMap() : nullptr)
+            if (WorldObject* found = map->FindObjectForDeferredOp(other); found && found->IsInWorld())
+                deferredOther = found;
+
+        fn(obj, deferredOther);
+    });
 }
 
 void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
@@ -815,7 +822,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
     scratch->deferred.push_back({ target, std::move(fn) });
 }
 
-void Map::DeferToPhaseEnd(std::function<void()> fn)
+void Map::AtPassEnd(std::function<void()> fn)
 {
     if (MapWorkerScratch* scratch = GetPhaseScratch())
         scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); } });
@@ -1101,8 +1108,11 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         context.gridX = int32(task.x);
         context.gridY = int32(task.y);
         context.task = MapThreading::NewTaskToken();
-        _scratch[workerIndex].currentTask.store(int32(task.y * MAX_NUMBER_OF_GRIDS + task.x),
-            std::memory_order_relaxed);
+
+        MapWorkerScratch& scratch = _scratch[workerIndex];
+        uint32 const gridIndex = task.y * MAX_NUMBER_OF_GRIDS + task.x;
+        scratch.currentTask.store(int32(gridIndex), std::memory_order_relaxed);
+        scratch.taskMarks.push_back({ gridIndex, scratch.deferred.size(), scratch.parkedAdds.Size() });
     }
 
     // Claimed before any of them runs, so a player's session and update stay in one task. The loops below skip the
@@ -1235,12 +1245,58 @@ namespace
     }
 }
 
-void Map::FinishPhase()
+void Map::FinishPhase(uint32 shuffleSeed)
 {
     std::vector<MapWorkerScratch::DeferredOp> deferred;
     std::vector<GridCoord> gridLoads;
     std::vector<Corpse*> corpsesToDelete;
     MapThreading::ParkedAdds parkedAdds;
+
+    // The queued work of the pass merges task by task in grid-index order, so its order does not depend on which
+    // worker ran which task
+    struct MergedTask
+    {
+        uint32 gridIndex;
+        uint32 workerIndex;
+        std::size_t mark;
+    };
+
+    std::vector<MergedTask> tasks;
+    for (uint32 workerIndex = 0; workerIndex < _scratch.size(); ++workerIndex)
+        for (std::size_t mark = 0; mark < _scratch[workerIndex].taskMarks.size(); ++mark)
+            tasks.push_back({ _scratch[workerIndex].taskMarks[mark].gridIndex, workerIndex, mark });
+
+    if (shuffleSeed)
+        std::shuffle(tasks.begin(), tasks.end(), std::mt19937(shuffleSeed));
+    else
+        std::sort(tasks.begin(), tasks.end(), [](MergedTask const& a, MergedTask const& b)
+        {
+            return a.gridIndex < b.gridIndex;
+        });
+
+    for (MergedTask const& task : tasks)
+    {
+        MapWorkerScratch& scratch = _scratch[task.workerIndex];
+        std::vector<MapWorkerScratch::TaskMark> const& marks = scratch.taskMarks;
+
+        // [begin, end) of the task's entries in a list of size size; the first task also takes anything queued
+        // before it, and the bounds are clamped to the list
+        auto const range = [&marks, &task](std::size_t MapWorkerScratch::TaskMark::* field, std::size_t size)
+        {
+            std::size_t const begin = task.mark ? std::min(marks[task.mark].*field, size) : 0;
+            std::size_t const end = task.mark + 1 < marks.size() ? std::min(marks[task.mark + 1].*field, size) : size;
+            return std::make_pair(begin, std::max(begin, end));
+        };
+
+        auto const [deferredBegin, deferredEnd] = range(&MapWorkerScratch::TaskMark::deferredBegin,
+            scratch.deferred.size());
+        std::move(scratch.deferred.begin() + std::ptrdiff_t(deferredBegin),
+            scratch.deferred.begin() + std::ptrdiff_t(deferredEnd), std::back_inserter(deferred));
+
+        auto const [parkedBegin, parkedEnd] = range(&MapWorkerScratch::TaskMark::parkedAddsBegin,
+            scratch.parkedAdds.Size());
+        parkedAdds.Append(scratch.parkedAdds, parkedBegin, parkedEnd);
+    }
 
     for (uint32 workerIndex : _mergeOrder)
     {
@@ -1267,11 +1323,9 @@ void Map::FinishPhase()
         AppendTo(_dynamicObjectsToMove, scratch.dynToMove);
         AppendTo(_updatableRemovals, scratch.updatableRemove);
         AppendTo(gridLoads, scratch.gridLoads);
-        std::move(scratch.deferred.begin(), scratch.deferred.end(), std::back_inserter(deferred));
         AppendTo(corpsesToDelete, scratch.corpsesToDelete);
         AppendTo(_serialPlayers, scratch.epiloguePlayers);
         AppendTo(_serialUpdatables, scratch.epilogueObjects);
-        parkedAdds.Append(scratch.parkedAdds);
 
         if (!scratch.retired.IsEmpty())
         {
@@ -1300,6 +1354,8 @@ void Map::FinishPhase()
         scratch.updatableRemove.clear();
         scratch.gridLoads.clear();
         scratch.deferred.clear();
+        scratch.parkedAdds.Clear();
+        scratch.taskMarks.clear();
         scratch.corpsesToDelete.clear();
         scratch.epiloguePlayers.clear();
         scratch.epilogueObjects.clear();
@@ -1499,7 +1555,8 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         }
 
         Clock::time_point const passEndStart = Clock::now();
-        FinishPhase();
+        // Seeded from the tick's shuffle, so the queued work merges in a shuffled task order too
+        FinishPhase(shuffle ? std::uniform_int_distribution<uint32>(1)(*shuffle) : 0);
         _passMetrics.passEndMs += std::chrono::duration<double, std::milli>(Clock::now() - passEndStart).count();
     }
 

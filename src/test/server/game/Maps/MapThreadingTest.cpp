@@ -733,3 +733,69 @@ TEST_F(MapThreadingTest, ParkedAdds_ForgottenObjectIsNotAdded)
     EXPECT_EQ(added.front().first, kept);
     EXPECT_TRUE(added.front().second);
 }
+
+// The end of the pass merges each task's parked adds in grid order: ranges of one worker's list are copied in the
+// order asked for, still parked, and the worker's list is emptied without ending the parking
+TEST_F(MapThreadingTest, ParkedAdds_AppendRanges_InMergeOrder)
+{
+    MapThreading::ParkedAdds worker;
+    std::vector<TestCreature*> creatures;
+
+    {
+        MapThreading::ScopedColourPass pass(_map, ColourOf(ORIGIN_X, ORIGIN_Y), ORIGIN_X, ORIGIN_Y);
+        for (uint32 i = 0; i < 4; ++i)
+        {
+            creatures.push_back(MakeCreature(_map, ORIGIN_X + 2.5f, ORIGIN_Y + 0.5f));
+            worker.Park(creatures.back(), false);
+        }
+    }
+
+    // Two tasks of this worker: [0, 2) and [2, 4), the second one first in grid order
+    MapThreading::ParkedAdds merged;
+    merged.Append(worker, 2, worker.Size());
+    merged.Append(worker, 0, 2);
+    worker.Clear();
+
+    EXPECT_TRUE(worker.IsEmpty());
+    for (TestCreature* creature : creatures)
+        EXPECT_NE(creature->GetParkedByTask(), 0);
+
+    std::vector<WorldObject*> added;
+    merged.Drain([&added](WorldObject* obj, bool /*checkTransport*/) { added.push_back(obj); });
+
+    std::vector<WorldObject*> const expected = { creatures[2], creatures[3], creatures[0], creatures[1] };
+    EXPECT_EQ(added, expected);
+    for (TestCreature* creature : creatures)
+        EXPECT_EQ(creature->GetParkedByTask(), 0);
+}
+
+// Outside a colour pass, and without a map, RunOnOwner is a direct call with the objects it was given
+TEST_F(MapThreadingTest, RunOnOwner_OutsidePass_RunsNowWithTheGivenObjects)
+{
+    TestCreature* target = MakeCreature(_map, ORIGIN_X + 0.5f, ORIGIN_Y + 0.5f);
+    TestCreature* other = MakeCreature(_map, ORIGIN_X + 0.5f, ORIGIN_Y + 0.5f);
+
+    uint32 calls = 0;
+    // mt-check: allow MT030 runs now, outside a colour pass
+    _map->RunOnOwner(target, [&calls, target](WorldObject* obj)
+    {
+        EXPECT_EQ(obj, target);
+        ++calls;
+    });
+    // mt-check: allow MT030 runs now, outside a colour pass
+    _map->RunOnOwner(target, other, [&calls, target, other](WorldObject* obj, WorldObject* second)
+    {
+        EXPECT_EQ(obj, target);
+        EXPECT_EQ(second, other);
+        ++calls;
+    });
+    // mt-check: allow MT030 runs now, without a map
+    Map::RunOnOwner(nullptr, target, nullptr, [&calls, target](WorldObject* obj, WorldObject* second)
+    {
+        EXPECT_EQ(obj, target);
+        EXPECT_EQ(second, nullptr);
+        ++calls;
+    });
+
+    EXPECT_EQ(calls, 3u);
+}

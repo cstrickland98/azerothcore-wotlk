@@ -196,27 +196,21 @@ void Totem::UnSummon(Milliseconds msTime)
                         if (!target || !target->IsInMap(player) || !group->SameSubGroup(player, target))
                             continue;
 
-                        if (map->CanWriteNow(target))
-                            target->RemoveAurasDueToSpell(spellId, totemGuid);
-                        else
-                            map->RunOnOwner(target, [spellId, totemGuid](WorldObject* member)
-                            {
-                                if (Unit* unit = member->ToUnit())
-                                    unit->RemoveAurasDueToSpell(spellId, totemGuid);
-                            });
+                        map->RunOnOwner(target, [spellId, totemGuid](WorldObject* member)
+                        {
+                            if (Unit* unit = member->ToUnit())
+                                unit->RemoveAurasDueToSpell(spellId, totemGuid);
+                        });
                     }
                 }
             }
         };
 
-        if (GetMap()->CanWriteNow(owner))
-            clearOwner(owner);
-        else
-            GetMap()->RunOnOwner(owner, [clearOwner](WorldObject* target)
-            {
-                if (Unit* totemOwner = target->ToUnit())
-                    clearOwner(totemOwner);
-            });
+        GetMap()->RunOnOwner(owner, [clearOwner](WorldObject* target)
+        {
+            if (Unit* totemOwner = target->ToUnit())
+                clearOwner(totemOwner);
+        });
     }
 
     AddObjectToRemoveList();
