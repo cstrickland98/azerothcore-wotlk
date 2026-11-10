@@ -27,6 +27,7 @@
 #include "World.h"
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
@@ -81,6 +82,7 @@ namespace
     std::atomic<uint32> MapUpdatesRunning{0};       // see MapThreading::IsMapUpdateRunning
     thread_local bool InFreeStep = false;           // see MapThreading::InDrainFreeStep
     std::atomic<uint16> LastTaskToken{0};           // see MapThreading::NewTaskToken
+    thread_local bool PairLockedWrite = false;      // see MapThreading::ScopedPairLockedWrite
 
     // Whether obj is on a map, and not on map: objects of another map are changed through MapMgr::AtTickEnd
     bool IsOnOtherMap(WorldObject const* obj, Map const* map)
@@ -137,6 +139,21 @@ namespace
         return info;
     }
 
+    // Where a message sends the reader: the rule's section of the doc, whose anchor is the lowercase ID
+    // (MT-R01 -> doc/MapThreading.md#mt-r01)
+    std::string DocLink(char const* rule)
+    {
+        std::string link = "doc/MapThreading.md";
+        if (!rule || !*rule)
+            return link;
+
+        link += '#';
+        for (char const* c = rule; *c; ++c)
+            link += char(std::tolower(static_cast<unsigned char>(*c)));
+
+        return link;
+    }
+
     // Colour pass of a grid, A to D, as Map::BuildGridTasks assigns them
     char ColourOf(int32 gridX, int32 gridY)
     {
@@ -161,6 +178,10 @@ bool MapThreading::IsWritable(WorldObject const* obj)
 {
     Context const& context = CurrentContext;
     if (!context.map || !obj)
+        return true;
+
+    // Both containers of a visibility link are locked: no other thread can reach what this write changes
+    if (PairLockedWrite)
         return true;
 
     // Another map updates on its own thread, maybe at this moment. An object with no map yet is being created: the
@@ -257,10 +278,10 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
 
     std::string const message = Acore::StringFormat("{}: map {}, colour pass {}, grid task [{},{}], rev {}: {} "
         "changed {} {}.\n"
-        "  This is a missing map-threading rule (a fork feature), not a script bug. See doc/MapThreading.md.\n"
+        "  This is a missing map-threading rule (a fork feature), not a script bug. See {}.\n"
         "  To keep the server up: MapUpdate.ThreadsPerMap.OnViolation = Degrade, or MapUpdate.ThreadsPerMap = 1.",
         info.rule, info.mapId, ColourOf(info.taskGridX, info.taskGridY), info.taskGridX, info.taskGridY,
-        GitRevision::GetHash(), info.site, object, where);
+        GitRevision::GetHash(), info.site, object, where, DocLink(info.rule));
 
     switch (info.mode)
     {
@@ -289,7 +310,22 @@ uint16 MapThreading::NewTaskToken()
 
 bool MapThreading::IsCrossMapWrite(WorldObject const* obj)
 {
-    return IsOnOtherMap(obj, CurrentContext.updatingMap);
+    return !PairLockedWrite && IsOnOtherMap(obj, CurrentContext.updatingMap);
+}
+
+MapThreading::ScopedPairLockedWrite::ScopedPairLockedWrite(bool held) : _previous(PairLockedWrite)
+{
+    PairLockedWrite = _previous || held;
+}
+
+MapThreading::ScopedPairLockedWrite::~ScopedPairLockedWrite()
+{
+    PairLockedWrite = _previous;
+}
+
+bool MapThreading::InPairLockedWrite()
+{
+    return PairLockedWrite;
 }
 
 void MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObject const* obj)
@@ -328,8 +364,8 @@ void MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObject const
 
     LOG_WARN("maps.threading", "{}: map {} serial step, rev {}: {} changed '{}' ({}) on map {} instance {}. The "
         "change was made; this site is logged once.\n  Change another map's objects through MapMgr::AtTickEnd. See "
-        "doc/MapThreading.md.\n  Stack{}", rule, mapId, GitRevision::GetHash(), site, obj->GetName(),
-        obj->GetGUID().ToString(), objectMap->GetId(), objectMap->GetInstanceId(), CaptureStackOffsets());
+        "{}.\n  Stack{}", rule, mapId, GitRevision::GetHash(), site, obj->GetName(), obj->GetGUID().ToString(),
+        objectMap->GetId(), objectMap->GetInstanceId(), DocLink(rule), CaptureStackOffsets());
 }
 
 void MapThreading::SetViolationSink(ViolationSink sink)

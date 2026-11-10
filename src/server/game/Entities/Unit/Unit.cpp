@@ -5598,7 +5598,7 @@ void Unit::RemoveAreaAurasDueToLeaveWorld()
         Aura* aura = iter->second;
         ++iter;
         // a copy (taken under the aura's lock): far targets may unapply concurrently
-        Aura::ApplicationMap const appMap = aura->GetApplicationMap();
+        Aura::ApplicationMap const appMap = aura->CopyApplicationMap();
         for (Aura::ApplicationMap::const_iterator itr = appMap.begin(); itr != appMap.end();)
         {
             AuraApplication* aurApp = itr->second;

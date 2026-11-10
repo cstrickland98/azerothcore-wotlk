@@ -84,7 +84,8 @@ namespace MapThreading
 
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr
-    // Whether the running task may change obj. True outside a phase. In a phase:
+    // Whether the running task may change obj. True outside a phase, and under a visibility pair lock
+    // (ScopedPairLockedWrite). In a phase:
     // - an object on another map never is: that map updates on its own thread (change it through MapMgr::AtTickEnd);
     // - an object not in the world is the task's only if the task created it or took it out of the world
     //   (WorldObject::GetOutOfWorldOwnerTask): whoever holds its pointer otherwise may be running at the same time;
@@ -101,7 +102,8 @@ namespace MapThreading
     uint16 NewTaskToken();
 
     // Whether obj is on another map than the one whose update this thread runs outside a colour pass (a serial step).
-    // Such a change is performed as before, and logged once per site through ReportSerialCrossMapWrite.
+    // Such a change is performed as before, and logged once per site through ReportSerialCrossMapWrite. False under
+    // a visibility pair lock (ScopedPairLockedWrite).
     bool IsCrossMapWrite(WorldObject const* obj);
     // Logs a serial-step change of an object on another map once per site (RULE_CROSS_MAP_WRITE) and counts it for
     // the summary. Never degrades or stops: the change is performed, as with MapUpdate.Threads > 1 upstream.
@@ -112,6 +114,26 @@ namespace MapThreading
     // instead of logging, degrading the map or stopping the server, whatever the mode. An empty function restores
     // normal handling. The sink runs on the reporting thread; set it while no map runs colour passes.
     void SetViolationSink(ViolationSink sink);
+
+    // Marks a write made while holding both locks of a visibility link or unlink (ObjectVisibilityContainer's pair
+    // lock) for its scope: such a write is safe from any thread, so IsWritable lets it pass and IsCrossMapWrite does
+    // not flag it. held is whether the locks were taken; when they were skipped (no map updating in colour passes is
+    // involved) the checks run as usual.
+    class ScopedPairLockedWrite
+    {
+    public:
+        explicit ScopedPairLockedWrite(bool held);
+        ~ScopedPairLockedWrite();
+
+        ScopedPairLockedWrite(ScopedPairLockedWrite const&) = delete;
+        ScopedPairLockedWrite& operator=(ScopedPairLockedWrite const&) = delete;
+
+    private:
+        bool _previous;
+    };
+
+    // Whether the current thread is inside a ScopedPairLockedWrite whose locks are held
+    bool InPairLockedWrite();
 
     // Marks the current thread as running map's update (Context::updatingMap) for its scope, restoring the previous
     // value after. Map::Update holds one; tests use it as a seam for the serial-step checks.
@@ -270,6 +292,14 @@ namespace MapThreading
     } while (0)
 #else
 #define MT_ASSERT_WRITABLE(obj) ((void)0)
+#endif
+
+// Opens a MapThreading::ScopedPairLockedWrite for the rest of the enclosing scope. Only the checks above read it, so
+// it is compiled where they are and costs nothing elsewhere.
+#ifdef ACORE_MAP_THREAD_CHECKS
+#define MT_PAIR_LOCKED_WRITE_SCOPE(held) MapThreading::ScopedPairLockedWrite const mtPairLockedWrite(held)
+#else
+#define MT_PAIR_LOCKED_WRITE_SCOPE(held) ((void)0)
 #endif
 
 #endif // ACORE_MAP_THREADING_H

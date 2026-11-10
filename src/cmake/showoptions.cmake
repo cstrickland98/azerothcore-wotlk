@@ -227,6 +227,21 @@ elseif(MAP_THREAD_CHECKS)
       ACORE_MAP_THREAD_CHECKS)
 endif()
 
+# Two visibility diagnostics from the intra-map threading crash hunt, compiled into every build while this is ON:
+# the dangling-pointer check on each object a visibility container lists (ObjectVisibilityContainer's
+# AssertListedObjectAlive) and the guarded private heap for the visibility maps (a Windows heap of its own, guarded
+# malloc elsewhere). They cost about 6 % of a crowded grid, also with MapUpdate.ThreadsPerMap = 1. Builds with
+# MAP_THREAD_CHECKS compile them whatever this says. Turn it OFF once the sanitizer nightlies run clean.
+option(MAP_THREAD_CHECKS_SV "Keep the visibility dangling-pointer check and guarded visibility heap in every build" ON)
+if(MAP_THREAD_CHECKS_SV)
+  message("")
+  message(" *** MAP_THREAD_CHECKS_SV - INFO!")
+  message(" *** Visibility containers check listed objects and use a guarded heap in every configuration")
+  target_compile_definitions(acore-compile-option-interface
+    INTERFACE
+      ACORE_MAP_THREAD_CHECKS_SV)
+endif()
+
 if(BUILD_SHARED_LIBS)
   message("")
   message(" *** WITH_DYNAMIC_LINKING - INFO!")

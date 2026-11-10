@@ -422,6 +422,18 @@ uint32 Aura::GetId() const
     return GetSpellInfo()->Id;
 }
 
+Aura::ApplicationMapView Aura::GetApplicationMap() const
+{
+    // Only on a map that updates in colour passes can a far target's task unapply concurrently; that is a per-map
+    // constant. An owner without a map takes the lock to stay safe.
+    Map const* map = m_owner->FindMap();
+    if (map && !map->UpdatesInColourPasses())
+        return ApplicationMapView(m_applications);
+
+    std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
+    return ApplicationMapView(ApplicationMap(m_applications));
+}
+
 Unit* Aura::GetCaster() const
 {
     if (GetOwner()->GetGUID() == GetCasterGUID())
@@ -700,8 +712,9 @@ void Aura::UpdateTargetMap(Unit* caster, bool apply)
 
     // mark all auras as ready to remove
     // (on a copy: a far target's task may unapply its application concurrently; the pointers stay
-    // valid until our own _DeleteRemovedApplications)
-    ApplicationMap applications = GetApplicationMap();
+    // valid until our own _DeleteRemovedApplications. Also with one thread: the loop runs effect
+    // handlers and their scripts, which may remove applications)
+    ApplicationMap applications = CopyApplicationMap();
     for (ApplicationMap::iterator appIter = applications.begin(); appIter != applications.end(); ++appIter)
     {
         // a target the running map task may not write (e.g. it teleported away from an area aura's
@@ -1252,7 +1265,8 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
 
 void Aura::RefreshSpellMods()
 {
-    ApplicationMap applications = GetApplicationMap();
+    // RestoreAllSpellMods changes only the player's current spells, never this aura's applications
+    ApplicationMapView const applications = GetApplicationMap();
     for (Aura::ApplicationMap::const_iterator appIter = applications.begin(); appIter != applications.end(); ++appIter)
         if (Player* player = appIter->second->GetTarget()->ToPlayer())
             player->RestoreAllSpellMods(0, this);
@@ -1532,8 +1546,8 @@ void Aura::GetTargetListForEffect(uint8 effIndex, std::list<Unit*>& targetList) 
 
 void Aura::SetNeedClientUpdateForTargets() const
 {
-    // SetNeedClientUpdate flags the target unit: do it outside the lock
-    ApplicationMap applications = GetApplicationMap();
+    // SetNeedClientUpdate flags the target unit: do it outside the lock. It changes no application map.
+    ApplicationMapView const applications = GetApplicationMap();
     for (ApplicationMap::const_iterator appIter = applications.begin(); appIter != applications.end(); ++appIter)
         appIter->second->SetNeedClientUpdate();
 }

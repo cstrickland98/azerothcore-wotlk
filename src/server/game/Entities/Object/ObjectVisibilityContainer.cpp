@@ -25,14 +25,17 @@
 #include <cstring>
 #include <functional>
 
+#ifdef ACORE_VISIBILITY_DIAGNOSTICS
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include <cstdlib>
 #endif
+#endif
 
 namespace
 {
+#ifdef ACORE_VISIBILITY_DIAGNOSTICS
     // Each block starts with this guard; the node handed to the container follows it (16 bytes keep the alignment)
     struct alignas(16) BlockGuard
     {
@@ -54,6 +57,7 @@ namespace
         }();
         return heap;
     }
+#endif
 #endif
 
     // Takes a container lock only when the caller says the containers can be reached from several threads (see
@@ -113,6 +117,9 @@ namespace
         ConditionalPairLock(ConditionalPairLock const&) = delete;
         ConditionalPairLock& operator=(ConditionalPairLock const&) = delete;
 
+        // Whether both locks were taken
+        [[nodiscard]] bool IsHeld() const { return _first != nullptr; }
+
     private:
         Acore::LockTierGuard _tier;
         Acore::SpinLock* _first;
@@ -120,6 +127,7 @@ namespace
     };
 }
 
+#ifdef ACORE_VISIBILITY_DIAGNOSTICS
 void* VisibilityHeap::Allocate(std::size_t bytes)
 {
 #ifdef _WIN32
@@ -154,6 +162,7 @@ void VisibilityHeap::Deallocate(void* p, std::size_t bytes)
     std::free(guard);
 #endif
 }
+#endif
 
 /*
 * Some implementation notes:
@@ -176,12 +185,15 @@ ObjectVisibilityContainer::~ObjectVisibilityContainer()
     _aliveMagic.store(DEAD, std::memory_order_relaxed);
 }
 
-void ObjectVisibilityContainer::AssertListedObjectAlive(WorldObject const* object, ObjectGuid key) const
+void ObjectVisibilityContainer::AssertListedObjectAlive([[maybe_unused]] WorldObject const* object,
+    [[maybe_unused]] ObjectGuid key) const
 {
+#ifdef ACORE_VISIBILITY_DIAGNOSTICS
     if (object->GetObjectVisibilityContainer()._aliveMagic.load(std::memory_order_relaxed) != ALIVE)
         ABORT("ObjectVisibilityContainer: {} lists {} at {}, which was destroyed", _selfObject->GetGUID().ToString(), key.ToString(), static_cast<void const*>(object));
     if (object->GetGUID() != key)
         ABORT("ObjectVisibilityContainer: {} lists {} at {}, whose memory now holds {}", _selfObject->GetGUID().ToString(), key.ToString(), static_cast<void const*>(object), object->GetGUID().ToString());
+#endif
 }
 
 void ObjectVisibilityContainer::AssertAlive(ObjectGuid key) const
@@ -265,7 +277,6 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
     ObjectVisibilityContainer& other = worldObject->GetObjectVisibilityContainer();
     AssertAlive(worldObject->GetGUID());
     other.AssertAlive(_selfObject->GetGUID());
-    MT_ASSERT_WRITABLE(_selfObject);
 
     Player* self = _selfObject->ToPlayer();
     VisiblePlayer const visiblePlayer{self, self->GetSession()->GetPacketInterest()};
@@ -273,6 +284,11 @@ void ObjectVisibilityContainer::LinkWorldObjectVisibility(WorldObject* worldObje
     ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
     if (_closed || other._closed)
         return;
+
+    // Both sides are written under both locks, which makes the link safe from any task: the ownership check lets it
+    // pass then. Without the locks (no map updating in colour passes) it checks as usual, and holds no lock to report.
+    MT_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
+    MT_ASSERT_WRITABLE(_selfObject);
 
     _visibleWorldObjectsMap->insert(std::make_pair(worldObject->GetGUID(), worldObject));
     other._visiblePlayersMap.insert(std::make_pair(_selfObject->GetGUID(), visiblePlayer));
@@ -287,9 +303,12 @@ void ObjectVisibilityContainer::UnlinkWorldObjectVisibility(WorldObject* worldOb
     ObjectVisibilityContainer& other = worldObject->GetObjectVisibilityContainer();
     AssertAlive(worldObject->GetGUID());
     other.AssertAlive(_selfObject->GetGUID());
-    MT_ASSERT_WRITABLE(_selfObject);
 
     ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
+    // Under both locks the unlink is safe from any task (see LinkWorldObjectVisibility)
+    MT_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
+    MT_ASSERT_WRITABLE(_selfObject);
+
     other._visiblePlayersMap.erase(_selfObject->GetGUID());
     _visibleWorldObjectsMap->erase(worldObject->GetGUID());
 }
@@ -303,9 +322,12 @@ void ObjectVisibilityContainer::UnlinkVisiblePlayer(Player* player)
     AssertAlive(player->GetGUID());
     other.AssertAlive(_selfObject->GetGUID());
     ASSERT(other._visibleWorldObjectsMap);
-    MT_ASSERT_WRITABLE(player);
 
     ConditionalPairLock guard(_lock, other._lock, TakesLocks() || other.TakesLocks());
+    // Under both locks the unlink is safe from any task (see LinkWorldObjectVisibility)
+    MT_PAIR_LOCKED_WRITE_SCOPE(guard.IsHeld());
+    MT_ASSERT_WRITABLE(player);
+
     _visiblePlayersMap.erase(player->GetGUID());
     other._visibleWorldObjectsMap->erase(_selfObject->GetGUID());
 }

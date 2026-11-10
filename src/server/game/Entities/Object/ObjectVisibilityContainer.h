@@ -35,6 +35,12 @@
 class Player;
 class WorldObject;
 
+// The visibility diagnostics (the guarded heap below and AssertListedObjectAlive): compiled into map-thread-check
+// builds, and into every build while the MAP_THREAD_CHECKS_SV CMake option is ON
+#if defined(ACORE_MAP_THREAD_CHECKS) || defined(ACORE_MAP_THREAD_CHECKS_SV)
+#define ACORE_VISIBILITY_DIAGNOSTICS
+#endif
+
 // Diagnostic for the intra-map heap corruption hunt: the visibility maps keep their nodes in a private heap,
 // so a stale write from another container can no longer land in them, and every block carries a guard that
 // aborts on a double or foreign free (the second freer's stack is the racing writer).
@@ -63,8 +69,17 @@ public:
     bool operator!=(VisibilityAllocator<U> const&) const noexcept { return false; }
 };
 
+// The allocator of the visibility maps: the guarded heap while the diagnostics are compiled, the default otherwise
+#ifdef ACORE_VISIBILITY_DIAGNOSTICS
+template<typename T>
+using VisibilityMapAllocator = VisibilityAllocator<T>;
+#else
+template<typename T>
+using VisibilityMapAllocator = std::allocator<T>;
+#endif
+
 typedef std::unordered_map<ObjectGuid, WorldObject*, std::hash<ObjectGuid>, std::equal_to<ObjectGuid>,
-    VisibilityAllocator<std::pair<ObjectGuid const, WorldObject*>>> VisibleWorldObjectsMap;
+    VisibilityMapAllocator<std::pair<ObjectGuid const, WorldObject*>>> VisibleWorldObjectsMap;
 // A player who can see the object, with the server packets its session takes (WorldSession::GetPacketInterest,
 // null: all), copied at link time so a broadcast can skip the player without reading it
 struct VisiblePlayer
@@ -74,7 +89,7 @@ struct VisiblePlayer
 };
 
 typedef std::unordered_map<ObjectGuid, VisiblePlayer, std::hash<ObjectGuid>, std::equal_to<ObjectGuid>,
-    VisibilityAllocator<std::pair<ObjectGuid const, VisiblePlayer>>> VisiblePlayersMap;
+    VisibilityMapAllocator<std::pair<ObjectGuid const, VisiblePlayer>>> VisiblePlayersMap;
 
 // Class that manages the visibility containers of a worldobject
 // Thread safety: with intra-map threading the maps are written from several map threads
@@ -150,7 +165,9 @@ public:
 
 private:
     // Aborts when `object`, reached through one of our maps under `key`, was destroyed (or its memory reused)
-    // while we still listed it: the dangling entry would make us write into freed memory.
+    // while we still listed it: the dangling entry would make us write into freed memory. Does nothing unless the
+    // visibility diagnostics are compiled (ACORE_VISIBILITY_DIAGNOSTICS); every caller is in the same file, so the
+    // empty version inlines away.
     void AssertListedObjectAlive(WorldObject const* object, ObjectGuid key) const;
 
     // Aborts when this container was destroyed: a write reached it through a stale pointer.

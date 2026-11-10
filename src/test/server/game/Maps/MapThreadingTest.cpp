@@ -407,6 +407,45 @@ TEST_F(MapThreadingTest, IsWritable_ObjectRemovedInSerialStep_NoTaskOwnsIt)
     EXPECT_FALSE(MapThreading::IsWritable(creature));
 }
 
+// A write made under both locks of a visibility link passes the check, wherever the object is; with the locks
+// skipped it is checked as usual, and the flag ends with its scope
+TEST_F(MapThreadingTest, ScopedPairLockedWrite_HeldLocksPassTheCheck)
+{
+    TestCreature* far = MakeCreature(_map, TASK_X + 4.5f, TASK_Y + 0.5f);
+    TestCreature* otherMap = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
+
+    {
+        MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+        {
+            MapThreading::ScopedPairLockedWrite skipped(false);
+            EXPECT_FALSE(MapThreading::InPairLockedWrite());
+            EXPECT_FALSE(MapThreading::IsWritable(far));
+        }
+
+        {
+            MapThreading::ScopedPairLockedWrite held(true);
+            EXPECT_TRUE(MapThreading::InPairLockedWrite());
+            EXPECT_TRUE(MapThreading::IsWritable(far));
+            EXPECT_TRUE(MapThreading::IsWritable(otherMap));
+
+            // A nested section whose locks were skipped keeps the outer one's answer
+            MapThreading::ScopedPairLockedWrite nested(false);
+            EXPECT_TRUE(MapThreading::IsWritable(far));
+        }
+
+        EXPECT_FALSE(MapThreading::InPairLockedWrite());
+        EXPECT_FALSE(MapThreading::IsWritable(far));
+    }
+
+    MapThreading::ScopedMapUpdate updating(_map);
+    {
+        MapThreading::ScopedPairLockedWrite held(true);
+        EXPECT_FALSE(MapThreading::IsCrossMapWrite(otherMap));
+    }
+
+    EXPECT_TRUE(MapThreading::IsCrossMapWrite(otherMap));
+}
+
 // Serial steps: a change to another map's object is flagged for the once-per-site log, one on the updating map is not
 TEST_F(MapThreadingTest, IsCrossMapWrite_OnlyInsideAMapUpdate)
 {

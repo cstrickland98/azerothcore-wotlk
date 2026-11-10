@@ -21,6 +21,9 @@
 #include "SpellAuraDefines.h"
 #include "SpinLock.h"
 #include "Unit.h"
+#include <cstddef>
+#include <optional>
+#include <utility>
 
 class Unit;
 class SpellInfo;
@@ -90,6 +93,32 @@ class Aura
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
+
+    // The applications as GetApplicationMap hands them out: the aura's own map where only one thread reaches it, a
+    // copy taken under the lock where several can. Iterate it within the call that got it; never change the aura's
+    // applications while iterating it (use CopyApplicationMap for that).
+    class ApplicationMapView
+    {
+    public:
+        explicit ApplicationMapView(ApplicationMap const& applications) : _applications(&applications) { }
+        explicit ApplicationMapView(ApplicationMap&& copy) : _copy(std::move(copy)), _applications(&*_copy) { }
+
+        // Neither copied nor moved: _applications may point into _copy
+        ApplicationMapView(ApplicationMapView const&) = delete;
+        ApplicationMapView& operator=(ApplicationMapView const&) = delete;
+
+        [[nodiscard]] ApplicationMap::const_iterator begin() const { return _applications->begin(); }
+        [[nodiscard]] ApplicationMap::const_iterator end() const { return _applications->end(); }
+        [[nodiscard]] bool empty() const { return _applications->empty(); }
+        [[nodiscard]] std::size_t size() const { return _applications->size(); }
+
+        // For callers that store an ApplicationMap: they get their own copy
+        operator ApplicationMap const&() const { return *_applications; }
+
+    private:
+        std::optional<ApplicationMap> _copy;
+        ApplicationMap const* _applications;
+    };
 
     static uint8 BuildEffectMaskForOwner(SpellInfo const* spellProto, uint8 avalibleEffectMask, WorldObject* owner);
     static Aura* TryRefreshStackOrCreate(SpellInfo const* spellproto, uint8 tryEffMask, WorldObject* owner, Unit* caster, int32* baseAmount = nullptr, Item* castItem = nullptr, ObjectGuid casterGUID = ObjectGuid::Empty, bool* refresh = nullptr, bool periodicReset = false);
@@ -190,7 +219,14 @@ public:
     // task of every application target (which may be far from the owner on a map updated by
     // several threads), so every access takes m_applicationsLock. The accessors below copy or
     // look up under the lock; never call into a target while holding it.
-    ApplicationMap GetApplicationMap() const { std::lock_guard<Acore::SpinLock> guard(m_applicationsLock); return m_applications; }
+    // GetApplicationMap copies only when the owner's map updates in colour passes, and iterates in place otherwise.
+    ApplicationMapView GetApplicationMap() const;
+    // Always a copy taken under the lock: for loops that may remove applications while they run
+    ApplicationMap CopyApplicationMap() const
+    {
+        std::lock_guard<Acore::SpinLock> guard(m_applicationsLock);
+        return m_applications;
+    }
     void GetApplicationList(std::list<AuraApplication*>& applicationList) const;
     // applications having effect effIndex (AuraEffect::GetApplicationList / GetTargetList)
     void GetApplicationListForEffect(uint8 effIndex, std::list<AuraApplication*>& applicationList) const;
