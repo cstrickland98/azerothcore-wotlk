@@ -150,7 +150,8 @@ public:
         return (CreatureAI*)i_AI;
     }
 
-    // The AI unchecked, for the visibility queries alone (CanBeSeen, CanSeeAlways), which change nothing
+    // The AI unchecked, for queries that change nothing: visibility (CanBeSeen, CanSeeAlways, CanAlwaysBeDetectable)
+    // and IsEngaged
     [[nodiscard]] CreatureAI* AIForQuery() const { return (CreatureAI*)i_AI; }
 
     bool SetWalk(bool enable) override;

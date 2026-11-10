@@ -423,17 +423,19 @@ bool CreatureAI::_EnterEvadeMode(EvadeReason /*why*/)
 
     if (TempSummon* summon = me->ToTempSummon())
     {
+        // The summoner can be far, or in the serial lane: its AI is told on its owner
         if (WorldObject* summoner = summon->GetSummoner())
-        {
-            if (summoner->ToCreature() && summoner->ToCreature()->IsAIEnabled)
+            Map::RunOnOwner(me->FindMap(), summoner, me, [](WorldObject* summonerObject, WorldObject* other)
             {
-                summoner->ToCreature()->AI()->SummonedCreatureEvade(me);
-            }
-            else if (summoner->ToGameObject() && summoner->ToGameObject()->AI())
-            {
-                summoner->ToGameObject()->AI()->SummonedCreatureEvade(me);
-            }
-        }
+                Creature* evaded = other ? other->ToCreature() : nullptr;
+                if (!evaded)
+                    return;
+
+                if (summonerObject->ToCreature() && summonerObject->ToCreature()->IsAIEnabled)
+                    summonerObject->ToCreature()->AI()->SummonedCreatureEvade(evaded);
+                else if (summonerObject->ToGameObject() && summonerObject->ToGameObject()->AI())
+                    summonerObject->ToGameObject()->AI()->SummonedCreatureEvade(evaded);
+            });
     }
 
     EngagementOver();

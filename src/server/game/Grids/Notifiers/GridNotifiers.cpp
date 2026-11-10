@@ -128,6 +128,27 @@ void VisibleChangesNotifier::Visit(DynamicObjectMapType& m)
                         player->UpdateVisibilityOf(&i_object);
 }
 
+// Runs fn(c, u), which calls c's AI. In a colour pass a task may run that code only for a creature it may change and
+// that is not in the serial lane; otherwise the call waits for c's owner at the end of the pass, skipped when either
+// unit is gone or dead by then.
+template<class Fn>
+inline void RunRelocationAI(Creature* c, Unit* u, Fn fn)
+{
+    if (!Acore::MapThreading::InCheckedPass() || Acore::MapThreading::CanChange(c))
+    {
+        fn(c, u);
+        return;
+    }
+
+    c->GetMap()->RunOnOwner(c, u, [fn](WorldObject* obj, WorldObject* other)
+    {
+        Creature* creature = obj->ToCreature();
+        Unit* unit = other ? other->ToUnit() : nullptr;
+        if (creature && unit && creature->IsAlive() && unit->IsAlive() && creature->IsAIEnabled)
+            fn(creature, unit);
+    });
+}
+
 inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)
 {
     if (!u->IsAlive() || !c->IsAlive() || c == u || u->IsInFlight())
@@ -148,11 +169,11 @@ inline void CreatureUnitRelocationWorker(Creature* c, Unit* u)
     {
         if (c->IsAIEnabled && c->CanSeeOrDetect(u, false, true))
         {
-            c->AI()->MoveInLineOfSight_Safe(u);
+            RunRelocationAI(c, u, [](Creature* creature, Unit* unit) { creature->AI()->MoveInLineOfSight_Safe(unit); });
         }
         else if (u->IsPlayer() && u->HasStealthAura() && c->IsAIEnabled && c->CanSeeOrDetect(u, false, true, true))
         {
-            c->AI()->TriggerAlert(u);
+            RunRelocationAI(c, u, [](Creature* creature, Unit* unit) { creature->AI()->TriggerAlert(unit); });
         }
     }
 }

@@ -1961,7 +1961,7 @@ bool Creature::IsAlwaysDetectableFor(WorldObject const* seer) const
         return true;
     }
 
-    if (IsAIEnabled && AI()->CanAlwaysBeDetectable(seer))
+    if (IsAIEnabled && AIForQuery()->CanAlwaysBeDetectable(seer))
     {
         return true;
     }
@@ -3028,7 +3028,8 @@ void Creature::AtDisengage()
 
 bool Creature::IsEngaged() const
 {
-    if (CreatureAI const* ai = AI())
+    // Asks the AI, changes nothing: callers ask it of attackers and helpers in other lanes
+    if (CreatureAI const* ai = AIForQuery())
         return ai->IsEngaged();
     return false;
 }
