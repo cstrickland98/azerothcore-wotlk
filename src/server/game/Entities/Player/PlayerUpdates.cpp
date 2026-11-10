@@ -1709,7 +1709,10 @@ void Player::UpdateVisibilityForPlayer(bool mapChange)
 
     Acore::VisibleNotifier notifier(*this, mapChange);
     Cell::VisitObjects(GetSightPosition().GetPositionX(), GetSightPosition().GetPositionY(), GetMap(), notifier, GetSightRange());
-    Cell::VisitFarVisibleObjects(GetSightPosition().GetPositionX(), GetSightPosition().GetPositionY(), GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
+    float const x = GetSightPosition().GetPositionX();
+    float const y = GetSightPosition().GetPositionY();
+    Cell::VisitFarVisibleObjects(x, y, GetMap(), notifier,
+        Acore::MapThreading::CapSearchRadius(*GetMap(), x, y, VISIBILITY_DISTANCE_GIGANTIC));
     notifier.SendToSelf();
 
     if (mapChange)

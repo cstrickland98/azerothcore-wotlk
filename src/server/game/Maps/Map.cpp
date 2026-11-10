@@ -1364,10 +1364,15 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
 
     int32 gridX = 0;
     int32 gridY = 0;
+    // In the serial step instead: a unit that left the task's grid, one whose relocation searches reach beyond the
+    // owned area (a visibility distance override above half a grid), and one that shares its vision, whose event
+    // updates what those players see from wherever they look
     for (Unit* unit : task.delayedVisibility)
     {
         if (!inColourPass || (unit->IsInWorld() && unit->FindMap() == this && GetObjectGridCoord(unit, gridX, gridY)
-            && gridX == int32(task.x) && gridY == int32(task.y)))
+            && gridX == int32(task.x) && gridY == int32(task.y) && !unit->HasSharedVision()
+            && Acore::MapThreading::IsSearchInOwnedArea(*this, unit->GetPositionX(), unit->GetPositionY(),
+                unit->GetVisibilityRange())))
             unit->ExecuteDelayedUnitRelocationEvent();
         else
             _scratch[workerIndex].delayedVisibilitySerial.push_back(unit);

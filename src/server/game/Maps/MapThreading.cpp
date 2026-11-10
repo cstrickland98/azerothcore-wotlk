@@ -37,6 +37,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -50,11 +51,15 @@ extern "C" char __ImageBase;
 namespace
 {
     constexpr uint32 VIOLATIONS_LOGGED_PER_SITE = 20;
+    // Past the first VIOLATIONS_LOGGED_PER_SITE lines, a hit from a caller stack not logged yet is logged once, so one
+    // run names every caller of a shared accessor (Creature::AI, Cell::Visit)
+    constexpr std::size_t VIOLATION_CALLERS_LOGGED_PER_SITE = 100;
 
     struct ViolationSite
     {
         uint64 logged = 0;
         bool serialLogged = false;      // a serial-step cross-map change at this site was logged (logged once)
+        std::unordered_set<uint32> loggedCallers;   // CallerSignature of each logged line
         std::unordered_map<uint32 /*mapId*/, uint64> sinceLastSummary;
     };
 
@@ -74,6 +79,20 @@ namespace
         }
 #endif
         return out;
+    }
+
+    // A hash of the frames from the checking function up, telling apart the callers of one checked accessor. 0 where
+    // stack capture is not implemented.
+    uint32 CallerSignature()
+    {
+#if AC_PLATFORM == AC_PLATFORM_WINDOWS
+        void* frames[6];
+        unsigned long hash = 0;
+        RtlCaptureStackBackTrace(2, 6, frames, &hash);
+        return uint32(hash);
+#else
+        return 0;
+#endif
     }
 
     std::mutex ViolationLock;
@@ -246,18 +265,35 @@ void Acore::MapThreading::CheckAllPlayers(char const* site)
         ReportViolation(RULE_ALL_PLAYERS, site, nullptr, "walked every player of the map");
 }
 
-void Acore::MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius)
+bool Acore::MapThreading::IsSearchInOwnedArea(Map const& map, float x, float y, float radius)
 {
     Context const& context = CurrentContext;
     if (!context.map)
-        return;
+        return true;
 
     // The owned area is convex, so the box is inside it when its four corners are
     float const reach = std::max(radius, 0.0f);
-    if (&map == context.map && IsPositionWritable(x - reach, y - reach) && IsPositionWritable(x + reach, y - reach)
-        && IsPositionWritable(x - reach, y + reach) && IsPositionWritable(x + reach, y + reach))
+    return &map == context.map && IsPositionWritable(x - reach, y - reach) && IsPositionWritable(x + reach, y - reach)
+        && IsPositionWritable(x - reach, y + reach) && IsPositionWritable(x + reach, y + reach);
+}
+
+float Acore::MapThreading::CapSearchRadius(Map const& map, float x, float y, float radius)
+{
+    if (!InCheckedPass() || IsSearchInOwnedArea(map, x, y, radius))
+        return radius;
+
+    // The owned area is rounded at the corners: from anywhere in the task's grid, a box stays in it while its
+    // corners are under half a grid away, so its half-width is under half a grid divided by sqrt(2)
+    return std::min(radius, SIZE_OF_GRIDS / 2.0f * 0.7f);
+}
+
+void Acore::MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius)
+{
+    Context const& context = CurrentContext;
+    if (!context.map || IsSearchInOwnedArea(map, x, y, radius))
         return;
 
+    float const reach = std::max(radius, 0.0f);
     ReportViolation(RULE_SEARCH_REACH, "Cell::Visit", nullptr, &map == context.map
         ? Acore::StringFormat("searched cells around ({:.1f}, {:.1f}) within {:.1f} yd, beyond the task's owned area "
             "(grid [{},{}] and {:.1f} yd around it)", x, y, reach, context.gridX, context.gridY, SIZE_OF_GRIDS / 2.0f)
@@ -407,6 +443,7 @@ void Acore::MapThreading::ReportViolation(char const* rule, char const* site, Wo
     if (!site)
         site = "?";
 
+    uint32 const caller = CallerSignature();
     ViolationSink sink;
     bool log = mode == ViolationMode::Stop;
     {
@@ -418,8 +455,11 @@ void Acore::MapThreading::ReportViolation(char const* rule, char const* site, Wo
         else if (entry.logged < VIOLATIONS_LOGGED_PER_SITE)
         {
             ++entry.logged;
+            entry.loggedCallers.insert(caller);
             log = true;
         }
+        else if (caller && entry.loggedCallers.size() < VIOLATION_CALLERS_LOGGED_PER_SITE)
+            log = entry.loggedCallers.insert(caller).second || log;
     }
 
     if (!sink)

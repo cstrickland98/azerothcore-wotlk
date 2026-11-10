@@ -177,6 +177,15 @@ namespace Acore::MapThreading
     // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a colour
     // pass.
     bool IsPositionWritable(float x, float y);
+    // Whether a grid search of map around (x, y) within radius stays in the running task's owned area, as
+    // CheckSearchBox requires. True outside a colour pass. A wider search is moved out of the pass (Map::RunOnOwner
+    // and friends, or the serial step).
+    bool IsSearchInOwnedArea(Map const& map, float x, float y, float radius);
+    // radius, or about 187 yd when a search of radius around (x, y) would leave the running task's owned area: from
+    // anywhere in the task's grid, the widest search that stays in it. For the far-visible pass of a player in a
+    // colour pass, which is a bot (real players update in the serial prologue): it tracks far-visible objects up to
+    // that distance instead of VISIBILITY_DISTANCE_GIGANTIC.
+    float CapSearchRadius(Map const& map, float x, float y, float radius);
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
     // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; true when obj has no
     // valid grid.

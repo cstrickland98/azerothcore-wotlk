@@ -17090,7 +17090,9 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
 
                 Acore::PlayerRelocationNotifier notifier(*player);
                 Cell::VisitObjects(viewPoint, notifier, player->GetSightRange());
-                Cell::VisitFarVisibleObjects(viewPoint, notifier, VISIBILITY_DISTANCE_GIGANTIC);
+                float const farRadius = Acore::MapThreading::CapSearchRadius(*viewPoint->GetMap(),
+                    viewPoint->GetPositionX(), viewPoint->GetPositionY(), VISIBILITY_DISTANCE_GIGANTIC);
+                Cell::VisitFarVisibleObjects(viewPoint, notifier, farRadius);
                 notifier.SendToSelf();
             }
 
@@ -17129,7 +17131,10 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
         {
             Acore::PlayerRelocationNotifier notifier(*player);
             Cell::VisitObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, player->GetSightRange());
-            Cell::VisitFarVisibleObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
+            float const x = player->GetSightPosition().GetPositionX();
+            float const y = player->GetSightPosition().GetPositionY();
+            Cell::VisitFarVisibleObjects(x, y, player->GetMap(), notifier,
+                Acore::MapThreading::CapSearchRadius(*player->GetMap(), x, y, VISIBILITY_DISTANCE_GIGANTIC));
             notifier.SendToSelf();
         }
         else

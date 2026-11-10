@@ -154,6 +154,7 @@ Terms:
 |---|---|
 | change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID |
 | change an object that may be outside my owned area, with a second object as input | `map->RunOnOwner(obj, other, fn(obj, other))`: runs now with both as given; queued, both are looked up again by GUID, `fn` is skipped if `obj` left the world and gets a null `other` if `other` did |
+| search cells further than the reach (a yell, a visibility distance override) | `IsSearchInOwnedArea(map, x, y, radius)`; when false, run the search in `RunOnOwnerAtPassEnd` or the serial step |
 | know whether I may change an object now | `map->CanChange(obj)`; prefer `RunOnOwner`, which writes the body once |
 | change two objects with different owners as one operation | `map->AtPassEnd(fn)` |
 | change an object on another map, or call a world-thread-only manager (game events, world states, guilds, LFG, BG queues, mail to another player, group loot rolls) | `sMapMgr->AtTickEnd(fn)` |
@@ -208,8 +209,8 @@ load per checked call, so a server with `MapUpdate.ThreadsPerMap = 1` pays nothi
 - `CombatManager` and `ThreatManager` references ([MT-R01](#mt-r01)).
 - `Spell::prepare` on a caster the task does not own ([MT-R01](#mt-r01)).
 - AI accessors (`Unit::GetAI`, `Creature::AI`, `GameObject::AI`, `AIM_Initialize`) on an object the task may not
-  change or that is in the serial lane ([MT-R04](#mt-r04)). Visibility's `CanBeSeen` and `CanSeeAlways` use the
-  unchecked `AIForQuery`.
+  change or that is in the serial lane ([MT-R04](#mt-r04)). Queries that change nothing (visibility's
+  `CanBeSeen`, `CanSeeAlways` and `CanAlwaysBeDetectable`, and `Creature::IsEngaged`) use the unchecked `AIForQuery`.
 - `EventProcessor::AddEvent` on an object the task does not own ([MT-R05](#mt-r05)).
 - `Map::DoForAllPlayers` ([MT-R06](#mt-r06)).
 - `Cell::Visit` whose box (centre +- radius) leaves the task's owned area ([MT-R07](#mt-r07)).
@@ -334,6 +335,10 @@ What to do:
   or for the end of the pass with `AtPassEnd` when it is an interaction between two objects. A call that only asks
   the AI something and changes nothing, like visibility's `CanBeSeen`, uses `AIForQuery`.
 
+Calls that already go to the owner this way: a creature's line-of-sight and stealth-alert reactions to a unit that
+moves near it (`CreatureUnitRelocationWorker`), and a summoner's `SummonedCreatureEvade`, `SummonedCreatureDespawn`
+and `SummonedCreatureDies`. They run at the end of the pass, in the same tick.
+
 ### MT-R05
 
 **A task added an event to an object it does not own.**
@@ -374,6 +379,13 @@ What to do:
 - **Developer:** a search wider than the reach (a large radius, or a centre near the edge of the owned area) cannot
   run in a colour pass. Run it at the end of the pass (`AtPassEnd`) or in a serial step, or keep the radius inside the
   reach. A map whose content needs such searches stays on one thread.
+
+Searches that already leave the pass this way:
+- `WorldObject::UpdateObjectVisibility` of an object whose visibility distance override is above the reach, and the
+  delayed relocation event of such a unit, of one that shares its vision, or of one that left the task's grid;
+- a creature text heard further than the reach (a yell): sent at the end of the pass;
+- a bot's far-visible pass (`VisitFarVisibleObjects`) is capped by `CapSearchRadius`: in a colour pass a bot tracks
+  far-visible objects up to about 187 yd instead of 400 yd. Real players update in the serial prologue and keep 400.
 
 ### MT-R08
 

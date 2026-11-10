@@ -3186,9 +3186,24 @@ void WorldObject::DestroyForVisiblePlayers()
 
 void WorldObject::UpdateObjectVisibility(bool /*forced*/, bool /*fromUpdate*/)
 {
+    float const range = GetVisibilityRange();
+
+    // A visibility distance override above half a grid reaches cells of other grid tasks: the update waits for the
+    // end of the colour pass
+    if (Acore::MapThreading::InCheckedPass()
+        && !Acore::MapThreading::IsSearchInOwnedArea(*GetMap(), GetPositionX(), GetPositionY(), range))
+    {
+        GetMap()->RunOnOwnerAtPassEnd(this, [](WorldObject* obj)
+        {
+            if (obj->IsInWorld())
+                obj->WorldObject::UpdateObjectVisibility();
+        });
+        return;
+    }
+
     //updates object's visibility for nearby players
     Acore::VisibleChangesNotifier notifier(*this);
-    Cell::VisitObjects(this, notifier, GetVisibilityRange());
+    Cell::VisitObjects(this, notifier, range);
 }
 
 void WorldObject::AddToNotify(uint16 f)

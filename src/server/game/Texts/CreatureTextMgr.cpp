@@ -23,7 +23,10 @@
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "Map.h"
+#include "MapThreading.h"
 #include "MiscPackets.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Random.h"
 
@@ -316,26 +319,57 @@ uint32 CreatureTextMgr::SendChat(Creature* source, uint8 textGroup, WorldObject 
     if (range == TEXT_RANGE_NORMAL)
         range = iter->TextRange;
 
-    if (finalSound)
-        SendSound(source, finalSound, finalType, target, range, teamId, gmOnly);
-
-    Unit* finalSource = source;
-    if (srcPlr)
-        finalSource = srcPlr;
-
-    if (iter->emote)
-        SendEmote(finalSource, iter->emote);
-
-    if (srcPlr)
+    uint8 const textGroupId = iter->group;
+    uint32 const textId = iter->id;
+    uint32 const emote = iter->emote;
+    auto deliver = [finalType, finalLang, finalSound, range, teamId, gmOnly, textGroupId, textId, emote](
+        Creature* speaker, WorldObject const* listener, Player* player)
     {
-        PlayerTextBuilder builder(source, finalSource, finalSource->getGender(), finalType, iter->group, iter->id, finalLang, target);
-        SendChatPacket(finalSource, builder, finalType, target, range, teamId, gmOnly);
+        if (finalSound)
+            sCreatureTextMgr->SendSound(speaker, finalSound, finalType, listener, range, teamId, gmOnly);
+
+        Unit* finalSource = speaker;
+        if (player)
+            finalSource = player;
+
+        if (emote)
+            sCreatureTextMgr->SendEmote(finalSource, emote);
+
+        if (player)
+        {
+            PlayerTextBuilder builder(speaker, finalSource, finalSource->getGender(), finalType, textGroupId, textId,
+                finalLang, listener);
+            sCreatureTextMgr->SendChatPacket(finalSource, builder, finalType, listener, range, teamId, gmOnly);
+        }
+        else
+        {
+            CreatureTextBuilder builder(finalSource, finalSource->getGender(), finalType, textGroupId, textId,
+                finalLang, listener);
+            sCreatureTextMgr->SendChatPacket(finalSource, builder, finalType, listener, range, teamId, gmOnly);
+        }
+    };
+
+    // A text heard further than the running task's owned area (a yell) searches cells of other grid tasks: in a
+    // colour pass it is sent at the end of the pass, the speaker, listener and player found again
+    Unit const* speakerPosition = srcPlr ? static_cast<Unit const*>(srcPlr) : source;
+    if (range == TEXT_RANGE_NORMAL && Acore::MapThreading::InCheckedPass()
+        && !Acore::MapThreading::IsSearchInOwnedArea(*speakerPosition->GetMap(), speakerPosition->GetPositionX(),
+            speakerPosition->GetPositionY(), GetRangeForChatType(finalType)))
+    {
+        ObjectGuid const playerGuid = srcPlr ? srcPlr->GetGUID() : ObjectGuid::Empty;
+        // Not changed: the queued half only finds the listener again by its GUID
+        WorldObject* listener = const_cast<WorldObject*>(target);
+        source->GetMap()->RunOnOwnerAtPassEnd(source, listener, [deliver, playerGuid](WorldObject* obj,
+            WorldObject* other)
+        {
+            Creature* speaker = obj->ToCreature();
+            Player* player = playerGuid ? ObjectAccessor::GetPlayer(*obj, playerGuid) : nullptr;
+            if (speaker && (!playerGuid || player))
+                deliver(speaker, other, player);
+        });
     }
     else
-    {
-        CreatureTextBuilder builder(finalSource, finalSource->getGender(), finalType, iter->group, iter->id, finalLang, target);
-        SendChatPacket(finalSource, builder, finalType, target, range, teamId, gmOnly);
-    }
+        deliver(source, target, srcPlr);
 
     source->SetTextRepeatId(textGroup, iter->id);
 
