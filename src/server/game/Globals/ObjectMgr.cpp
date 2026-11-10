@@ -228,7 +228,7 @@ bool normalizePlayerName(std::string& name)
     return true;
 }
 
-LanguageDesc lang_description[LANGUAGES_COUNT] =
+LanguageDesc const lang_description[LANGUAGES_COUNT] =
 {
     { LANG_ADDON,           0, 0                       },
     { LANG_UNIVERSAL,       0, 0                       },

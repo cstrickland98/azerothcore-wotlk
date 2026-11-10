@@ -102,7 +102,7 @@ public:
 
     bool OnGossipHello(Player* player, GameObject* go) override
     {
-        int Random = rand() % (sizeof(NpcPrisonEntry) / sizeof(uint32));
+        int Random = urand(0, (sizeof(NpcPrisonEntry) / sizeof(uint32)) - 1);
 
         if (Creature* creature = player->SummonCreature(NpcPrisonEntry[Random], go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), go->GetAngle(player),
                                  TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000))
@@ -158,7 +158,7 @@ public:
 
     bool OnGossipHello(Player* player, GameObject* go) override
     {
-        int Random = rand() % (sizeof(NpcStasisEntry) / sizeof(uint32));
+        int Random = urand(0, (sizeof(NpcStasisEntry) / sizeof(uint32)) - 1);
 
         player->SummonCreature(NpcStasisEntry[Random], go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), go->GetAngle(player),
                                TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);

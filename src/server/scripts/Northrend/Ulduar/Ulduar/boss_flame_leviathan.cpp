@@ -683,7 +683,7 @@ void boss_flame_leviathan::SummonTowerHelpers(uint8 towerId)
     else if (towerId == TOWER_OF_STORMS)
     {
         for (uint8 i = 0; i < 8; ++i)
-            me->SummonCreature(NPC_THORIM_HAMMER_TARGET, 157 + rand() % 200, -140 + rand() % 200, 409.8f, 0, TEMPSUMMON_TIMED_DESPAWN, 24000);
+            me->SummonCreature(NPC_THORIM_HAMMER_TARGET, irand(157, 356), irand(-140, 59), 409.8f, 0, TEMPSUMMON_TIMED_DESPAWN, 24000);
     }
 }
 
@@ -1142,7 +1142,7 @@ struct npc_thorims_hammer : public NullCreatureAI
 
     void Reset() override
     {
-        _finishTime = 5000 + rand() % 15000;
+        _finishTime = 5000 + urand(0, 14999);
         _beamTimer = 1;
         _removeTimer = 0;
         me->CastSpell(me, SPELL_FREYA_DUMMY_BLUE, true);

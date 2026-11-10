@@ -324,15 +324,15 @@ void WorldSession::SendPacket(WorldPacket const* packet)
         return;
 
 #if defined(ACORE_DEBUG)
-    // Code for network use statistic
-    static uint64 sendPacketCount = 0;
-    static uint64 sendPacketBytes = 0;
+    // Code for network use statistic, counted per sending thread (map threads send packets too)
+    static thread_local uint64 sendPacketCount = 0;
+    static thread_local uint64 sendPacketBytes = 0;
 
-    static time_t firstTime = GameTime::GetGameTime().count();
-    static time_t lastTime = firstTime;                     // next 60 secs start time
+    static thread_local time_t firstTime = GameTime::GetGameTime().count();
+    static thread_local time_t lastTime = firstTime;        // next 60 secs start time
 
-    static uint64 sendLastPacketCount = 0;
-    static uint64 sendLastPacketBytes = 0;
+    static thread_local uint64 sendLastPacketCount = 0;
+    static thread_local uint64 sendLastPacketBytes = 0;
 
     time_t cur_time = GameTime::GetGameTime().count();
 

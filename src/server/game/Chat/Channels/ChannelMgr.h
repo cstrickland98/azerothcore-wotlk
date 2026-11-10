@@ -20,6 +20,7 @@
 
 #include "Channel.h"
 #include "World.h"
+#include <atomic>
 #include <map>
 #include <string>
 
@@ -46,7 +47,8 @@ public:
     static void LoadChannelRights();
     static ChannelRights const& GetChannelRightsFor(std::string const& name);
     static void SetChannelRightsFor(std::string const& name, uint32 const& flags, uint32 const& speakDelay, std::string const& joinmessage, std::string const& speakmessage, std::set<uint32> const& moderators);
-    static uint32 _channelIdMax;
+    // Custom channels can be created on map threads (a bot joining one), each taking the next id
+    static std::atomic<uint32> _channelIdMax;
 
 private:
     ChannelMap channels;

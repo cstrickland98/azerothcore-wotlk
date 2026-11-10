@@ -411,7 +411,7 @@ enum AirFoceBots
 float const RANGE_TRIPWIRE          = 15.0f;
 float const RANGE_GUARDS_MARK       = 50.0f;
 
-SpawnAssociation spawnAssociations[] =
+SpawnAssociation const spawnAssociations[] =
 {
     {2614,  15241, SPAWNTYPE_ALARMBOT},                     //Air Force Alarm Bot (Alliance)
     {2615,  15242, SPAWNTYPE_ALARMBOT},                     //Air Force Alarm Bot (Horde)
@@ -486,7 +486,7 @@ public:
             }
         }
 
-        SpawnAssociation* SpawnAssoc;
+        SpawnAssociation const* SpawnAssoc;
         ObjectGuid SpawnedGUID;
         FactionTemplateEntry const* SpawnedFactionTemplate;
 
@@ -661,7 +661,7 @@ public:
             switch (emote)
             {
                 case TEXT_EMOTE_CHICKEN:
-                    if (player->GetQuestStatus(QUEST_CLUCK) == QUEST_STATUS_NONE && rand() % 30 == 1)
+                    if (player->GetQuestStatus(QUEST_CLUCK) == QUEST_STATUS_NONE && urand(0, 29) == 1)
                     {
                         me->SetNpcFlag(UNIT_NPC_FLAG_QUESTGIVER);
                         me->SetFaction(FACTION_FRIENDLY);
@@ -811,7 +811,7 @@ struct Location
     float x, y, z, o;
 };
 
-static Location AllianceCoords[] =
+static Location const AllianceCoords[] =
 {
     {-3757.38f, -4533.05f, 14.16f, 3.62f},                      // Top-far-right bunk as seen from entrance
     {-3754.36f, -4539.13f, 14.16f, 5.13f},                      // Top-far-left bunk
@@ -827,7 +827,7 @@ static Location AllianceCoords[] =
 #define A_RUNTOY -4531.52f
 #define A_RUNTOZ 11.91f
 
-static Location HordeCoords[] =
+static Location const HordeCoords[] =
 {
     {-1013.75f, -3492.59f, 62.62f, 4.34f},                      // Left, Behind
     {-1017.72f, -3490.92f, 62.62f, 4.34f},                      // Right, Behind
@@ -878,7 +878,7 @@ public:
         bool Event;
 
         GuidList Patients;
-        std::vector<Location*> Coordinates;
+        std::vector<Location const*> Coordinates;
 
         void Reset() override
         {
@@ -922,7 +922,7 @@ public:
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
         }
 
-        void PatientDied(Location* point)
+        void PatientDied(Location const* point)
         {
             Player* player = ObjectAccessor::GetPlayer(*me, PlayerGUID);
             if (player && ((player->GetQuestStatus(6624) == QUEST_STATUS_INCOMPLETE) || (player->GetQuestStatus(6622) == QUEST_STATUS_INCOMPLETE)))
@@ -947,7 +947,7 @@ public:
                 Reset();
         }
 
-        void PatientSaved(Creature* savedPatient, Player* player, Location* point)
+        void PatientSaved(Creature* savedPatient, Player* player, Location const* point)
         {
             if (player && PlayerGUID == player->GetGUID())
             {
@@ -1014,7 +1014,7 @@ public:
         npc_injured_patientAI(Creature* creature) : ScriptedAI(creature) { }
 
         ObjectGuid DoctorGUID;
-        Location* Coord;
+        Location const* Coord;
 
         void Reset() override
         {
@@ -1147,23 +1147,23 @@ void npc_doctor::npc_doctorAI::UpdateAI(uint32 diff)
             if (Coordinates.empty())
                 return;
 
-            std::vector<Location*>::iterator itr = Coordinates.begin() + rand() % Coordinates.size();
+            std::vector<Location const*>::iterator itr = Coordinates.begin() + urand(0, Coordinates.size() - 1);
             uint32 patientEntry = 0;
 
             switch (me->GetEntry())
             {
                 case DOCTOR_ALLIANCE:
-                    patientEntry = AllianceSoldierId[rand() % 3];
+                    patientEntry = AllianceSoldierId[urand(0, 2)];
                     break;
                 case DOCTOR_HORDE:
-                    patientEntry = HordeSoldierId[rand() % 3];
+                    patientEntry = HordeSoldierId[urand(0, 2)];
                     break;
                 default:
                     LOG_ERROR("scripts", "Invalid entry for Triage doctor. Please check your database");
                     return;
             }
 
-            if (Location* point = *itr)
+            if (Location const* point = *itr)
             {
                 if (Creature* Patient = me->SummonCreature(patientEntry, point->x, point->y, point->z, point->o, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000))
                 {

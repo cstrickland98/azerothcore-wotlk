@@ -75,7 +75,7 @@ void AppenderConsole::InitColors(std::string const& name, std::string_view str)
 void AppenderConsole::SetColor(bool stdout_stream, ColorTypes color)
 {
 #if AC_PLATFORM == AC_PLATFORM_WINDOWS
-    static WORD WinColorFG[NUM_COLOR_TYPES] =
+    static WORD const WinColorFG[NUM_COLOR_TYPES] =
     {
         0,                                                  // BLACK
         FOREGROUND_RED,                                     // RED

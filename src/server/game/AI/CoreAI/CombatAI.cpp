@@ -18,6 +18,7 @@
 #include "CombatAI.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Random.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
@@ -80,7 +81,7 @@ void CombatAI::JustEngagedWith(Unit* who)
         if (AISpellInfo[*i].condition == AICOND_AGGRO)
             me->CastSpell(who, *i, false);
         else if (AISpellInfo[*i].condition == AICOND_COMBAT)
-            events.ScheduleEvent(*i, Milliseconds(AISpellInfo[*i].cooldown + rand() % AISpellInfo[*i].cooldown));
+            events.ScheduleEvent(*i, Milliseconds(AISpellInfo[*i].cooldown + urand(0, AISpellInfo[*i].cooldown - 1)));
     }
 }
 
@@ -97,7 +98,8 @@ void CombatAI::UpdateAI(uint32 diff)
     if (uint32 spellId = events.ExecuteEvent())
     {
         DoCast(spellId);
-        events.ScheduleEvent(spellId, Milliseconds(AISpellInfo[spellId].cooldown + rand() % AISpellInfo[spellId].cooldown));
+        events.ScheduleEvent(spellId,
+            Milliseconds(AISpellInfo[spellId].cooldown + urand(0, AISpellInfo[spellId].cooldown - 1)));
     }
     else
         DoMeleeAttackIfReady();
@@ -129,7 +131,7 @@ void CasterAI::JustEngagedWith(Unit* who)
     if (spells.empty())
         return;
 
-    uint32 spell = rand() % spells.size();
+    uint32 spell = urand(0, spells.size() - 1);
     uint32 count = 0;
     for (SpellVct::iterator itr = spells.begin(); itr != spells.end(); ++itr, ++count)
     {

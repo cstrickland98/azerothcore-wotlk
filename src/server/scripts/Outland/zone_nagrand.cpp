@@ -157,7 +157,7 @@ public:
         {
             if (spell->Id == SPELL_CHAIN_LIGHTNING)
             {
-                if (rand() % 10)
+                if (urand(0, 9))
                     return;
 
                 Talk(SAY_MAG_LIGHTNING);
@@ -387,7 +387,7 @@ public:
         {
             if (spell->Id == SPELL_KUR_CHAIN_LIGHTNING)
             {
-                if (rand() % 30)
+                if (urand(0, 29))
                     return;
 
                 Talk(SAY_KUR_LIGHTNING);
@@ -395,7 +395,7 @@ public:
 
             if (spell->Id == SPELL_KUR_FROST_SHOCK)
             {
-                if (rand() % 30)
+                if (urand(0, 29))
                     return;
 
                 Talk(SAY_KUR_SHOCK);

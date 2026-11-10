@@ -95,7 +95,7 @@ public:
                     _IsByOutrunner = true;
                 }
 
-                if (rand() % 4)
+                if (urand(0, 3))
                     return;
 
                 //only if attacked and escorter is not in combat?

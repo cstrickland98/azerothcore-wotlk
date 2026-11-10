@@ -667,7 +667,7 @@ enum ShadowPriestSezzizEnum
     SPELL_HEAL              = 12039
 };
 
-std::array<std::vector<std::pair<uint32, Position>>, 4> shadowpriestSezzizAdds =
+std::array<std::vector<std::pair<uint32, Position>>, 4> const shadowpriestSezzizAdds =
 { {
     {
         { NPC_SANDFURY_ZEALOT, { 1874.12f, 1198.90f, 8.87f } },
@@ -728,7 +728,7 @@ public:
 
             if (_summonAddsTimer <= diff)
             {
-                for (auto& itr : shadowpriestSezzizAdds[_summmonAddsCount])
+                for (auto const& itr : shadowpriestSezzizAdds[_summmonAddsCount])
                 {
                     if (Creature* add = me->SummonCreature(itr.first, itr.second, TEMPSUMMON_DEAD_DESPAWN, 10 * IN_MILLISECONDS))
                     {

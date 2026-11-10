@@ -27,6 +27,7 @@
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include <atomic>
 #include <random>
 
 enum eBonfire
@@ -56,10 +57,11 @@ enum eBonfire
     COUNT_GO_BONFIRE_CITY       = 9,
 };
 
-static bool BonfireStampedOutState[COUNT_GO_BONFIRE_ALLIANCE + COUNT_GO_BONFIRE_HORDE];
+// Written by each bonfire, read by players entering its zone, who may update on another thread
+static std::atomic<bool> BonfireStampedOutState[COUNT_GO_BONFIRE_ALLIANCE + COUNT_GO_BONFIRE_HORDE];
 
 // <mapId, zoneId, teamId>, <state>
-const std::map<std::tuple<uint32, uint32, TeamId>, bool*> BonfireStateStore = {
+const std::map<std::tuple<uint32, uint32, TeamId>, std::atomic<bool>*> BonfireStateStore = {
     { { MAP_EASTERN_KINGDOMS, AREA_DUN_MOROGH,          TEAM_ALLIANCE }, &BonfireStampedOutState[0] },
     { { MAP_EASTERN_KINGDOMS, AREA_BADLANDS,            TEAM_HORDE    }, &BonfireStampedOutState[1] },
     { { MAP_EASTERN_KINGDOMS, AREA_BLASTED_LANDS,       TEAM_ALLIANCE }, &BonfireStampedOutState[2] },
@@ -358,7 +360,7 @@ struct npc_midsummer_bonfire : public ScriptedAI
     }
 
 private:
-    bool* _isStampedOut;
+    std::atomic<bool>* _isStampedOut;
     TeamId _teamId;
     uint8 _type;
     GameObject* _spellFocus;

@@ -7188,7 +7188,8 @@ FactionTemplateEntry const* Unit::GetFactionTemplateEntry() const
     FactionTemplateEntry const* entry = sFactionTemplateStore.LookupEntry(GetFaction());
     if (!entry)
     {
-        static ObjectGuid guid;                             // prevent repeating spam same faction problem
+        // prevent repeating spam same faction problem; one per thread, as units update on several threads
+        static thread_local ObjectGuid guid;
 
         if (GetGUID() != guid)
         {

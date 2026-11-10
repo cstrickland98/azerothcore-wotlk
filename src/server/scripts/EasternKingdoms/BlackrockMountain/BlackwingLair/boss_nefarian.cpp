@@ -198,7 +198,7 @@ Position const spawnerPositions[2] = // drakonid
 
 Position const NefarianSpawn = { -7348.849f, -1495.134f, 552.5152f, 1.798f };
 
-std::unordered_map<uint32, uint32> spawnerSpells =
+std::unordered_map<uint32, uint32> const spawnerSpells =
 {
     { NPC_BLACK_SPAWNER,  SPELL_SPAWN_BLACK_DRAKONID },
     { NPC_BLUE_SPAWNER,   SPELL_SPAWN_BLUE_DRAKONID },
@@ -1175,7 +1175,11 @@ class spell_spawn_drakonid : public SpellScript
         if (!caster)
             return;
 
-        caster->CastSpell(caster, spawnerSpells[caster->GetEntry()], true);
+        auto const itr = spawnerSpells.find(caster->GetEntry());
+        if (itr == spawnerSpells.end())
+            return;
+
+        caster->CastSpell(caster, itr->second, true);
     }
 
     void Register() override

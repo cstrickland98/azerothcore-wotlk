@@ -160,9 +160,9 @@ struct boss_janalai : public BossAI
         if (summon->GetEntry() == NPC_AMANI_HATCHLING)
         {
             if (summon->GetPositionY() > 1150)
-                summon->GetMotionMaster()->MovePoint(0, hatcherway[0][3].GetPositionX() + rand() % 4 - 2, 1150.0f + rand() % 4 - 2, hatcherway[0][3].GetPositionY());
+                summon->GetMotionMaster()->MovePoint(0, hatcherway[0][3].GetPositionX() + irand(-2, 1), 1150.0f + irand(-2, 1), hatcherway[0][3].GetPositionY());
             else
-                summon->GetMotionMaster()->MovePoint(0, hatcherway[1][3].GetPositionX() + rand() % 4 - 2, 1150.0f + rand() % 4 - 2, hatcherway[1][3].GetPositionY());
+                summon->GetMotionMaster()->MovePoint(0, hatcherway[1][3].GetPositionX() + irand(-2, 1), 1150.0f + irand(-2, 1), hatcherway[1][3].GetPositionY());
         }
 
         BossAI::JustSummoned(summon);

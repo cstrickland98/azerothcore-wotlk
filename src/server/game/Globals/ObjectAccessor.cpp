@@ -27,6 +27,7 @@
 #include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "Synchronized.h"
 #include "Transport.h"
 
 template<class T>
@@ -107,21 +108,22 @@ template class HashMapHolder<MotionTransport>;
 namespace PlayerNameMapHolder
 {
     typedef std::unordered_map<std::string, Player*> MapType;
-    static MapType PlayerNameMap;
+    // Written when a player enters or leaves the world or is renamed, which map threads do too; read by name lookups
+    static Acore::Synchronized<MapType> PlayerNameMap;
 
     void Insert(Player* p)
     {
-        PlayerNameMap[p->GetName()] = p;
+        (*PlayerNameMap.Lock())[p->GetName()] = p;
     }
 
     void Remove(Player* p)
     {
-        PlayerNameMap.erase(p->GetName());
+        PlayerNameMap.Lock()->erase(p->GetName());
     }
 
     void RemoveByName(std::string const& name)
     {
-        PlayerNameMap.erase(name);
+        PlayerNameMap.Lock()->erase(name);
     }
 
     Player* Find(std::string const& name)
@@ -130,8 +132,9 @@ namespace PlayerNameMapHolder
         if (!normalizePlayerName(charName))
             return nullptr;
 
-        auto itr = PlayerNameMap.find(charName);
-        return (itr != PlayerNameMap.end()) ? itr->second : nullptr;
+        auto players = PlayerNameMap.Lock();
+        auto itr = players->find(charName);
+        return (itr != players->end()) ? itr->second : nullptr;
     }
 
 } // namespace PlayerNameMapHolder

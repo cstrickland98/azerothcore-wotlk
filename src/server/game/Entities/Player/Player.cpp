@@ -14029,7 +14029,7 @@ void Player::AddRunePower(uint8 index)
     SendDirectMessage(&data);
 }
 
-static RuneType runeSlotTypes[MAX_RUNES] =
+static RuneType const runeSlotTypes[MAX_RUNES] =
 {
     /*0*/ RUNE_BLOOD,
     /*1*/ RUNE_BLOOD,

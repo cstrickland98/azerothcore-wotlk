@@ -2055,7 +2055,7 @@ class spell_q12096_q12092_dummy : public SpellScript
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        uint32 roll = rand() % 2;
+        uint32 roll = urand(0, 1);
 
         Creature* tree = GetHitCreature();
         Player* player = GetCaster()->ToPlayer();

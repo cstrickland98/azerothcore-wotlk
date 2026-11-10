@@ -221,7 +221,7 @@ struct boss_archimonde : public BossAI
                 {
                     me->KillSelf();
                 }
-                Position wispPosition = { me->GetPositionX() + float(rand() % WISP_OFFSET), me->GetPositionY() + float(rand() % WISP_OFFSET), me->GetPositionZ(), 0.0f };
+                Position wispPosition = { me->GetPositionX() + float(urand(0, WISP_OFFSET - 1)), me->GetPositionY() + float(urand(0, WISP_OFFSET - 1)), me->GetPositionZ(), 0.0f };
                 if (Creature* wisp = me->SummonCreature(CREATURE_ANCIENT_WISP, wispPosition))
                 {
                     wisp->AI()->DoCast(me, SPELL_ANCIENT_SPARK);
@@ -398,7 +398,7 @@ struct boss_archimonde : public BossAI
     {
         // hack because spell doesn't work?
         Talk(SAY_DOOMFIRE);
-        float angle = 2 * M_PI * rand() / RAND_MAX;
+        float angle = 2 * M_PI * rand_norm();
         float x = me->GetPositionX() + DOOMFIRE_OFFSET * cos(angle);
         float y = me->GetPositionY() + DOOMFIRE_OFFSET * sin(angle);
         Position spiritPosition = Position(x, y, me->GetPositionZ(), Position::NormalizeOrientation(angle + M_PI)); //spirit faces archimonde on spawn

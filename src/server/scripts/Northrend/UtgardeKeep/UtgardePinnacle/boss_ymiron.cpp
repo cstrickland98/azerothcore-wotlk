@@ -288,7 +288,7 @@ public:
                     }
                 case EVENT_YMIRON_BJORN_ABILITY:
                     {
-                        if (Creature* sf = me->SummonCreature(NPC_SPIRIT_FOUNT, 385 + rand() % 10, -330 + rand() % 10, 104.756f, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 180000))
+                        if (Creature* sf = me->SummonCreature(NPC_SPIRIT_FOUNT, irand(385, 394), irand(-330, -321), 104.756f, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 180000))
                         {
                             summons.Summon(sf);
                             sf->SetSpeed(MOVE_RUN, 0.4f);
@@ -314,7 +314,7 @@ public:
                     {
                         for(uint8 i = 0; i < 4; ++i)
                         {
-                            if (Creature* as = me->SummonCreature(NPC_AVENGING_SPIRIT, me->GetPositionX() + rand() % 10, me->GetPositionY() + rand() % 10, me->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000))
+                            if (Creature* as = me->SummonCreature(NPC_AVENGING_SPIRIT, me->GetPositionX() + urand(0, 9), me->GetPositionY() + urand(0, 9), me->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000))
                             {
                                 summons.Summon(as);
                                 as->SetInCombatWithZone();

@@ -175,7 +175,7 @@ struct BoardCell
 };
 
 //                                                  ORI_SE      ORI_S      ORI_SW     ORI_W     ORI_NW      ORI_N      ORI_NE      ORI_E
-static std::array<float, MAX_ORI> orientations = { 3.809080f, 3.022091f, 2.235102f, 1.448113f, 0.661124f, 6.1724616f, 5.385472f, 4.598483f };
+static std::array<float, MAX_ORI> const orientations = { 3.809080f, 3.022091f, 2.235102f, 1.448113f, 0.661124f, 6.1724616f, 5.385472f, 4.598483f };
 
 static bool IsFriendly(Creature* piece, Creature* target)
 {

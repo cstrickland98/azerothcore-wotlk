@@ -1011,7 +1011,7 @@ void Battleground::SpiritOfCompetitionEvent(PvPTeamId winnerTeamId) const
     // Randomly select one player from winners team to recieve the reward, if any eligible
     if (!filteredPlayers.empty())
     {
-        Player* wPlayer = filteredPlayers[rand() % filteredPlayers.size()];
+        Player* wPlayer = filteredPlayers[urand(0, filteredPlayers.size() - 1)];
         wPlayer->CastSpell(wPlayer, SPELL_SPIRIT_OF_COMPETITION_WINNER, true);
     }
 }

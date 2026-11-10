@@ -175,7 +175,7 @@ const Position airHoverPos[MAX_EYE_BEAM_POS] =
 
 Position illidanTakeoffPoint = { 727.6356f, 305.62753, 359.1486f };
 Position illidanLand = { 676.648f, 304.76074f, 354.18906f, 6.230825424194335937f };
-Position roomCenter = { 676.021f, 305.455f, 353.582f, 3.82227f };
+Position const roomCenter = { 676.021f, 305.455f, 353.582f, 3.82227f };
 
 Position const BladesPositions[2] =
 {

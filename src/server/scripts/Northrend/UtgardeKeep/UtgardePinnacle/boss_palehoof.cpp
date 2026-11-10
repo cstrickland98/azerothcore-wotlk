@@ -426,7 +426,7 @@ public:
                         me->GetPosition(x, y, z);
                         for (uint8 i = 0; i < 6; ++i)
                         {
-                            if (Creature* pJormungarWorm = me->SummonCreature(NPC_JORMUNGAR_WORM, x + rand() % 10, y + rand() % 10, z, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 360000))
+                            if (Creature* pJormungarWorm = me->SummonCreature(NPC_JORMUNGAR_WORM, x + urand(0, 9), y + urand(0, 9), z, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 360000))
                             {
                                 summons.Summon(pJormungarWorm);
                                 pJormungarWorm->SetInCombatWithZone();

@@ -19,6 +19,7 @@
 #include "Log.h"
 #include "StringConvert.h"
 #include "StringFormat.h"
+#include "Synchronized.h"
 #include "Tokenize.h"
 #include "Util.h"
 #include <algorithm>
@@ -36,7 +37,8 @@ namespace
     std::vector<std::string> _additonalFiles;
     std::vector<std::string> _args;
     std::unordered_map<std::string /*name*/, std::string /*value*/> _configOptions;
-    std::unordered_map<std::string /*name*/, std::string /*value*/> _envVarCache;
+    // Filled on a miss by option reads, which map threads make too (the stat limits, for one)
+    Acore::Synchronized<std::unordered_map<std::string /*name*/, std::string /*value*/>> _envVarCache;
     std::mutex _configLock;
     ConfigPolicy _policy;
 
@@ -488,23 +490,22 @@ bool ConfigMgr::Reload()
 // if not, check the env for the value
 Optional<std::string> GetEnvFromCache(std::string const& configName, std::string const& envVarName)
 {
-    auto foundInCache = _envVarCache.find(envVarName);
-    Optional<std::string> foundInEnv;
-    // If it's not in the cache
-    if (foundInCache == _envVarCache.end())
     {
-        // Check the env itself
-        foundInEnv = EnvVarForIniKey(configName);
-        if (foundInEnv)
-        {
-            // If it's found in the env, put it in the cache
-            _envVarCache.emplace(envVarName, *foundInEnv);
-        }
-        // Return the result of checking env
-        return foundInEnv;
+        auto cache = _envVarCache.Lock();
+        auto foundInCache = cache->find(envVarName);
+        if (foundInCache != cache->end())
+            return foundInCache->second;
     }
 
-    return foundInCache->second;
+    // If it's not in the cache, check the env itself (outside the lock)
+    Optional<std::string> foundInEnv = EnvVarForIniKey(configName);
+    if (foundInEnv)
+    {
+        // If it's found in the env, put it in the cache
+        _envVarCache.Lock()->emplace(envVarName, *foundInEnv);
+    }
+    // Return the result of checking env
+    return foundInEnv;
 }
 
 std::vector<std::string> ConfigMgr::OverrideWithEnvVariablesIfAny()

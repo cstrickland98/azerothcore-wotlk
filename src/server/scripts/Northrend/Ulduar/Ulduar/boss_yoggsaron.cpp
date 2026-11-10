@@ -28,6 +28,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "ulduar.h"
+#include <atomic>
 
 enum YoggSpells
 {
@@ -1018,7 +1019,8 @@ struct boss_yoggsaron_sara : public ScriptedAI
 
 struct boss_yoggsaron_cloud : public PassiveAI
 {
-    static bool clockwise;
+    // Clouds alternate direction in spawn order; shared by the clouds of every instance, which spawn on map threads
+    static std::atomic<uint32> spawnedClouds;
 
     boss_yoggsaron_cloud(Creature* creature) : PassiveAI(creature)
     {
@@ -1061,9 +1063,9 @@ struct boss_yoggsaron_cloud : public PassiveAI
 
     void MoveCircle()
     {
+        bool const clockwise = spawnedClouds.fetch_add(1, std::memory_order_relaxed) % 2 == 0;
         me->GetMotionMaster()->MoveCirclePath(Middle.GetPositionX(), Middle.GetPositionY(), me->GetPositionZ(),
             Middle.GetExactDist2d(me), clockwise, 16);
-        clockwise = !clockwise;
     }
 
     void UpdateAI(uint32 diff) override
@@ -1084,7 +1086,7 @@ struct boss_yoggsaron_cloud : public PassiveAI
     }
 };
 
-bool boss_yoggsaron_cloud::clockwise = true;
+std::atomic<uint32> boss_yoggsaron_cloud::spawnedClouds{0};
 
 struct boss_yoggsaron_guardian_of_ys : public ScriptedAI
 {

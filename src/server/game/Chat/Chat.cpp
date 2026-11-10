@@ -857,7 +857,8 @@ char* ChatHandler::extractQuotedArg(char* args)
             if (*(args + 1) == '"')
             {
                 strtok(args, " ");
-                static char arg[1];
+                // One per thread: bot actions parse arguments on map threads too, and the caller may write to it
+                static thread_local char arg[1];
                 arg[0] = '\0';
                 return arg;
             }

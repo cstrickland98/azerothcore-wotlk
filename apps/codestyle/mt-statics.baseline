@@ -6,7 +6,6 @@ MT020	src/common/Collision/Models/GameObjectModel.cpp	ModelList model_list;
 MT020	src/common/Configuration/Config.cpp	ConfigPolicy _policy;
 MT020	src/common/Configuration/Config.cpp	std::string _filename;
 MT020	src/common/Configuration/Config.cpp	std::unordered_map<std::string /*name*/, std::string /*value*/> _configOptions;
-MT020	src/common/Configuration/Config.cpp	std::unordered_map<std::string /*name*/, std::string /*value*/> _envVarCache;
 MT020	src/common/Configuration/Config.cpp	std::vector<std::string> _additonalFiles;
 MT020	src/common/Configuration/Config.cpp	std::vector<std::string> _args;
 MT020	src/common/Cryptography/OpenSSLCrypto.cpp	OSSL_PROVIDER* DefaultProvider;
@@ -24,7 +23,6 @@ MT020	src/common/Debugging/WheatyExceptionReport.h	static bool alreadyCrashed;
 MT020	src/common/Debugging/WheatyExceptionReport.h	static bool stackOverflowException;
 MT020	src/common/Debugging/WheatyExceptionReport.h	static pRtlGetVersion RtlGetVersion;
 MT020	src/common/Debugging/WheatyExceptionReport.h	static std::stack<SymbolDetail> symbolDetails;
-MT020	src/common/Logging/AppenderConsole.cpp	static WORD WinColorFG[NUM_COLOR_TYPES] =
 MT020	src/common/Platform/ServiceWin32.cpp	SERVICE_STATUS serviceStatus;
 MT020	src/common/Platform/ServiceWin32.cpp	SERVICE_STATUS_HANDLE serviceStatusHandle = 0;
 MT020	src/common/Utilities/Random.cpp	static RandomEngine engine;
@@ -41,8 +39,6 @@ MT020	src/server/game/Battlegrounds/BattlegroundSpamProtect.cpp	std::unordered_m
 MT020	src/server/game/Cache/CharacterCache.cpp	std::unordered_map<ObjectGuid, CharacterCacheEntry> _characterCacheStore;
 MT020	src/server/game/Cache/CharacterCache.cpp	std::unordered_map<std::string, CharacterCacheEntry*> _characterCacheByNameStore;
 MT020	src/server/game/Chat/Channels/ChannelMgr.h	static ChannelRightsMap channels_rights;
-MT020	src/server/game/Chat/Channels/ChannelMgr.h	static uint32 _channelIdMax;
-MT020	src/server/game/Chat/Chat.cpp	static char arg[1];
 MT020	src/server/game/Chat/ChatCommands/ChatCommand.cpp	static ChatSubCommandMap COMMAND_MAP;
 MT020	src/server/game/Conditions/DisableMgr.h	static DisableMap m_DisableMap;
 MT020	src/server/game/DataStores/DBCStores.cpp	DBCStorage <AchievementCategoryEntry> sAchievementCategoryStore(AchievementCategoryfmt);
@@ -177,15 +173,11 @@ MT020	src/server/game/DataStores/DBCStores.cpp	uint32 DBCFileCount = 0;
 MT020	src/server/game/DataStores/M2Stores.cpp	std::unordered_map<uint32, FlyByCameraCollection> sFlyByCameraStore;
 MT020	src/server/game/Entities/Item/ItemEnchantmentMgr.cpp	static EnchantmentStore RandomItemEnch;
 MT020	src/server/game/Entities/Item/ItemRecovery.cpp	std::unordered_set<uint32> RestoredIds;
-MT020	src/server/game/Entities/Player/Player.cpp	static RuneType runeSlotTypes[MAX_RUNES] =
 MT020	src/server/game/Entities/Player/RaceMgr.h	static uint32 _allianceRaceMask;
 MT020	src/server/game/Entities/Player/RaceMgr.h	static uint32 _hordeRaceMask;
 MT020	src/server/game/Entities/Player/RaceMgr.h	static uint32 _playableRaceMask;
-MT020	src/server/game/Entities/Unit/Unit.cpp	static ObjectGuid guid; // prevent repeating spam same faction problem
 MT020	src/server/game/Entities/Unit/Unit.cpp	std::array<float, MAX_MOVE_TYPE> baseMoveSpeed = DefaultMoveSpeed;
 MT020	src/server/game/Entities/Unit/Unit.cpp	std::array<float, MAX_MOVE_TYPE> playerBaseMoveSpeed = DefaultMoveSpeed;
-MT020	src/server/game/Globals/ObjectAccessor.cpp	static MapType PlayerNameMap;
-MT020	src/server/game/Globals/ObjectMgr.cpp	LanguageDesc lang_description[LANGUAGES_COUNT] =
 MT020	src/server/game/Globals/ObjectMgr.cpp	ScriptMapMap sEventScripts;
 MT020	src/server/game/Globals/ObjectMgr.cpp	ScriptMapMap sSpellScripts;
 MT020	src/server/game/Globals/ObjectMgr.cpp	ScriptMapMap sWaypointScripts;
@@ -211,11 +203,6 @@ MT020	src/server/game/Scripting/ScriptMgr.h	static EnabledHooksVector EnabledHoo
 MT020	src/server/game/Scripting/ScriptMgr.h	static ScriptMap ScriptPointerList;
 MT020	src/server/game/Scripting/ScriptMgr.h	static ScriptVector ALScripts;
 MT020	src/server/game/Scripting/ScriptMgr.h	static uint32 _scriptIdCounter;
-MT020	src/server/game/Server/WorldSession.cpp	static time_t lastTime = firstTime; // next 60 secs start time
-MT020	src/server/game/Server/WorldSession.cpp	static uint64 sendLastPacketBytes = 0;
-MT020	src/server/game/Server/WorldSession.cpp	static uint64 sendLastPacketCount = 0;
-MT020	src/server/game/Server/WorldSession.cpp	static uint64 sendPacketBytes = 0;
-MT020	src/server/game/Server/WorldSession.cpp	static uint64 sendPacketCount = 0;
 MT020	src/server/game/Skills/SkillDiscovery.cpp	static SkillDiscoveryMap SkillDiscoveryStore;
 MT020	src/server/game/Skills/SkillExtraItems.cpp	SkillExtraItemMap SkillExtraItemStore;
 MT020	src/server/game/Skills/SkillExtraItems.cpp	SkillPerfectItemMap SkillPerfectItemStore;
@@ -233,14 +220,5 @@ MT020	src/server/game/World/World.h	static float _maxVisibleDistanceInInstances;
 MT020	src/server/game/World/World.h	static float _maxVisibleDistanceOnContinents;
 MT020	src/server/scripts/Commands/cs_account.cpp	static std::unordered_map<uint32, Acore::Crypto::TOTP::Secret> suggestions;
 MT020	src/server/scripts/Commands/cs_pooltools.cpp	static std::map<ObjectGuid, PoolSession> PoolSessions;
-MT020	src/server/scripts/EasternKingdoms/BlackrockMountain/BlackwingLair/boss_nefarian.cpp	std::unordered_map<uint32, uint32> spawnerSpells =
-MT020	src/server/scripts/EasternKingdoms/Karazhan/boss_chess_event.cpp	static std::array<float, MAX_ORI> orientations = { 3.809080f, 3.022091f, 2.235102f, 1.448113f, 0.661124f, 6.1724616f, 5.385472f, 4.598483f };
-MT020	src/server/scripts/Events/midsummer.cpp	static bool BonfireStampedOutState[COUNT_GO_BONFIRE_ALLIANCE + COUNT_GO_BONFIRE_HORDE];
-MT020	src/server/scripts/Kalimdor/ZulFarrak/zulfarrak.cpp	std::array<std::vector<std::pair<uint32, Position>>, 4> shadowpriestSezzizAdds =
-MT020	src/server/scripts/Northrend/Ulduar/Ulduar/boss_yoggsaron.cpp	static bool clockwise;
 MT020	src/server/scripts/OutdoorPvP/OutdoorPvPNA.cpp	HalaaNPCS halaaNPCAlly;
 MT020	src/server/scripts/OutdoorPvP/OutdoorPvPNA.cpp	HalaaNPCS halaaNPCHorde;
-MT020	src/server/scripts/Outland/BlackTemple/boss_illidan.cpp	Position roomCenter = { 676.021f, 305.455f, 353.582f, 3.82227f };
-MT020	src/server/scripts/World/npcs_special.cpp	SpawnAssociation spawnAssociations[] =
-MT020	src/server/scripts/World/npcs_special.cpp	static Location AllianceCoords[] =
-MT020	src/server/scripts/World/npcs_special.cpp	static Location HordeCoords[] =
