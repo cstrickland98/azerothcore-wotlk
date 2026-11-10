@@ -25,6 +25,8 @@
 // Code certified to run inside a colour pass of a map updated by several threads (see MapThreading.h).
 // A SmartAI creature whose rows all use certified action, event and target types can run in a colour pass; any
 // other row keeps it serial. A missing entry only costs speed, never correctness.
+// Script hooks: each hook of the script types below says whether it can fire inside a colour pass, and scripts that
+// enable such a hook are listed by name with the same reason and evidence fields.
 namespace MapThreading
 {
     // How far a certified type reaches from the script's owner (the creature or gameobject running the script)
@@ -72,6 +74,86 @@ namespace MapThreading
     AllowTable GetSmartActionTable();
     AllowTable GetSmartEventTable();
     AllowTable GetSmartTargetTable();
+
+    // Script types whose hooks can fire inside a map update. The hooks of every other script type are not classified
+    // yet.
+    enum class ScriptHookKind : uint8
+    {
+        AllCreature,    // AllCreatureHook
+        AllSpell,       // AllSpellHook
+        AllMap,         // AllMapHook
+        AllItem,        // AllItemScript has no hook enum, see ALL_ITEM_SCRIPT_HOOKS
+        Player,         // PlayerHook
+        Max
+    };
+
+    // AllItemScript has no hook enum and every AllItemScript gets every hook, so its table has this one entry
+    constexpr uint16 ALL_ITEM_SCRIPT_HOOKS = 0;
+
+    // Where a hook can fire
+    enum class HookPass : uint8
+    {
+        ColourPass,     // inside a colour pass: a script that enables it needs a certified script entry below
+        Serial,         // inside a map update, but only in its serial part, or only on maps without colour passes
+        WorldThread     // only outside map updates: startup, the world thread's session update, the character screen
+    };
+
+    // One hook of a script type; each table lists every hook of its enum, in enum order
+    struct HookEntry
+    {
+        uint16 hook;                // the enum value (ALLCREATUREHOOK_*, ALLSPELLHOOK_*, ALLMAPHOOK_*, PLAYERHOOK_*)
+        char const* name;           // the enumerator's name, for reports
+        HookPass pass;
+        char const* reason;         // one line: where the hook fires
+        char const* evidence;       // a unit test ("Suite.Name"), "review:<reason>" or "stress:<commit>:<summary>"
+        char const* classifiedAt;   // short commit hash whose callers the classification was read at
+    };
+
+    struct HookTable
+    {
+        HookEntry const* entries;
+        std::size_t count;
+    };
+
+    // The table of a kind, indexed by hook value; empty for ScriptHookKind::Max
+    HookTable GetHookTable(ScriptHookKind kind);
+
+    // nullptr for a value outside the kind's enum
+    HookEntry const* FindHook(ScriptHookKind kind, uint16 hook);
+
+    // Whether the hook can fire inside a colour pass; a value without an entry counts as yes
+    bool CanFireInColourPass(ScriptHookKind kind, uint16 hook);
+
+    // "AllCreatureScript", "AllSpellScript", ...
+    char const* GetScriptHookKindName(ScriptHookKind kind);
+
+    // A script entry with this hook covers every hook the script enables
+    constexpr uint16 ANY_HOOK = 0xFFFF;
+
+    // A script certified to run a hook inside a colour pass, found by its ScriptObject name. Names are checked at
+    // startup; a name that matches no loaded script is logged as an error.
+    struct ScriptAllowEntry
+    {
+        char const* scriptName;     // ScriptObject::GetName()
+        ScriptHookKind kind;
+        uint16 hook;                // a hook value of the kind's enum, or ANY_HOOK
+        AllowScope scope;           // how far the script's hook code reaches from the object it is called for
+        char const* reason;         // one line: what the hook code changes and reads, or why it is refused
+        char const* evidence;       // a unit test ("Suite.Name"), "review:<reason>" or "stress:<commit>:<summary>"
+        char const* certifiedAt;    // short commit hash it was certified at, or UNCERTIFIED
+    };
+
+    struct ScriptAllowTable
+    {
+        ScriptAllowEntry const* entries;
+        std::size_t count;
+    };
+
+    // The core's script entries; a module adds its own with ScriptMgr::AddMapThreadingScriptAllowTable
+    ScriptAllowTable GetScriptAllowTable();
+
+    // Certified at a commit and not World scope
+    bool IsScriptEntryCertified(ScriptAllowEntry const& entry);
 }
 
 #endif // ACORE_MAP_THREADING_ALLOWLIST_H

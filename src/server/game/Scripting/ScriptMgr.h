@@ -96,6 +96,11 @@ namespace Acore::ChatCommands
     struct ChatCommandBuilder;
 }
 
+namespace MapThreading
+{
+    struct ScriptAllowEntry;
+}
+
 // Check out our guide on how to create new hooks in our wiki! https://www.azerothcore.org/wiki/hooks-script
 /*
     TODO: Add more script type classes.
@@ -146,6 +151,19 @@ public: /* Initialization */
 
 public: /* Unloading */
     void Unload();
+
+public: /* Map threading */
+    // Adds a module's table of scripts certified for colour passes (see MapThreadingAllowlist.h). Call it from the
+    // module's script loader; the table must outlive the server, and is checked once all scripts are loaded.
+    void AddMapThreadingScriptAllowTable(MapThreading::ScriptAllowEntry const* entries, std::size_t count);
+
+    // Whether a loaded script enables a hook that can fire inside a colour pass without a certified allowlist entry
+    // for it, and the names of those scripts; known once all scripts are loaded
+    [[nodiscard]] bool HasUncertifiedColourPassScripts() const { return !_uncertifiedColourPassScripts.empty(); }
+    [[nodiscard]] std::vector<std::string> const& GetUncertifiedColourPassScripts() const
+    {
+        return _uncertifiedColourPassScripts;
+    }
 
 public: /* SpellScriptLoader */
     void CreateSpellScripts(uint32 spellId, std::list<SpellScript*>& scriptVector);
@@ -765,6 +783,14 @@ private:
 
     ScriptLoaderCallbackType _script_loader_callback;
     ModulesLoaderCallbackType _modules_loader_callback;
+
+    // Finds the scripts behind HasUncertifiedColourPassScripts and checks the allowlists' script names
+    void CheckMapThreadingScripts();
+
+    // mt-check: allow MT010 filled by module script loaders at startup, read-only once maps update
+    std::vector<std::pair<MapThreading::ScriptAllowEntry const*, std::size_t>> _moduleScriptAllowTables;
+    // mt-check: allow MT010 set once at startup, read-only once maps update
+    std::vector<std::string> _uncertifiedColourPassScripts;
 };
 
 #define sScriptMgr ScriptMgr::instance()

@@ -19,11 +19,14 @@
 #include "AllScriptsObjects.h"
 #include "InstanceScript.h"
 #include "LFGScripts.h"
+#include "MapThreadingAllowlist.h"
 #include "ScriptSystem.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
 #include "Utilities/TypeList.h"
 #include "UnitAI.h"
+#include <algorithm>
+#include <string_view>
 
 namespace
 {
@@ -45,7 +48,7 @@ namespace
         ScriptTypeInfo<AccountScript,             ACCOUNTHOOK_END>,
         ScriptTypeInfo<AchievementCriteriaScript, 0,                       true,      true>,
         ScriptTypeInfo<AchievementScript,         ACHIEVEMENTHOOK_END,     false,     true>,
-        ScriptTypeInfo<AllCreatureScript>,
+        ScriptTypeInfo<AllCreatureScript,         ALLCREATUREHOOK_END>,
         ScriptTypeInfo<AllGameObjectScript>,
         ScriptTypeInfo<AllItemScript>,
         ScriptTypeInfo<AllMapScript,              ALLMAPHOOK_END>,
@@ -96,9 +99,81 @@ namespace
     // replaced. If a flag is mistyped or a type is added without its metadata,
     // the build fails here instead of silently drifting.
     static_assert(Acore::size_v<ScriptRegistryTypes> == 49, "Update count when adding a script registry type");
-    static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::HasEnabledHooks; }) == 28, "Enabled-hook script type count changed");
+    static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::HasEnabledHooks; }) == 29, "Enabled-hook script type count changed");
     static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::PromotedAfterDbLoad; }) == 14, "After-load script type count changed");
     static_assert(Acore::count_if<ScriptRegistryTypes>([]<typename Info>() { return Info::LegacyDbValidationCandidate; }) == 34, "Database-check script type count changed");
+
+    // A script that enables hooks able to fire inside a colour pass without a certified allowlist entry
+    struct UncertifiedScript
+    {
+        ScriptObject const* script;
+        MapThreading::ScriptHookKind kind;
+        std::string hooks;          // the uncertified hooks' names, comma separated
+    };
+
+    void AddUncertifiedHook(std::vector<UncertifiedScript>& found, ScriptObject const* script,
+        MapThreading::ScriptHookKind kind, char const* hookName)
+    {
+        for (UncertifiedScript& entry : found)
+        {
+            if (entry.script == script)
+            {
+                entry.hooks += ", ";
+                entry.hooks += hookName;
+                return;
+            }
+        }
+
+        found.push_back({ script, kind, hookName });
+    }
+
+    // Scripts of a type with a hook enum: each colour-pass hook against the scripts that enabled it
+    template <class TScript, class IsCertified>
+    void CollectUncertifiedHooks(MapThreading::ScriptHookKind kind, IsCertified const& isCertified,
+        std::vector<UncertifiedScript>& found)
+    {
+        auto const& enabledHooks = ScriptRegistry<TScript>::EnabledHooks;
+        for (std::size_t index = 0; index < enabledHooks.size(); ++index)
+        {
+            uint16 const hook = static_cast<uint16>(index);
+            if (!MapThreading::CanFireInColourPass(kind, hook))
+                continue;
+
+            MapThreading::HookEntry const* entry = MapThreading::FindHook(kind, hook);
+            for (TScript const* script : enabledHooks[index])
+                if (!isCertified(script->GetName(), kind, hook))
+                    AddUncertifiedHook(found, script, kind, entry ? entry->name : "an unclassified hook");
+        }
+    }
+
+    template <class TScript>
+    bool IsScriptNameLoaded(std::string_view name)
+    {
+        for (auto const& [scriptId, script] : ScriptRegistry<TScript>::ScriptPointerList)
+            if (script->GetName() == name)
+                return true;
+
+        return false;
+    }
+
+    bool IsScriptNameLoaded(MapThreading::ScriptHookKind kind, std::string_view name)
+    {
+        switch (kind)
+        {
+            case MapThreading::ScriptHookKind::AllCreature:
+                return IsScriptNameLoaded<AllCreatureScript>(name);
+            case MapThreading::ScriptHookKind::AllSpell:
+                return IsScriptNameLoaded<AllSpellScript>(name);
+            case MapThreading::ScriptHookKind::AllMap:
+                return IsScriptNameLoaded<AllMapScript>(name);
+            case MapThreading::ScriptHookKind::AllItem:
+                return IsScriptNameLoaded<AllItemScript>(name);
+            case MapThreading::ScriptHookKind::Player:
+                return IsScriptNameLoaded<PlayerScript>(name);
+            default:
+                return false;
+        }
+    }
 }
 
 struct TSpellSummary
@@ -175,8 +250,84 @@ void ScriptMgr::LoadDatabase()
 
     CheckIfScriptsInDatabaseExist();
 
+    CheckMapThreadingScripts();
+
     LOG_INFO("server.loading", ">> Loaded {} C++ scripts in {} ms", GetScriptCount(), GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+}
+
+void ScriptMgr::AddMapThreadingScriptAllowTable(MapThreading::ScriptAllowEntry const* entries, std::size_t count)
+{
+    if (entries && count)
+        _moduleScriptAllowTables.emplace_back(entries, count);
+}
+
+void ScriptMgr::CheckMapThreadingScripts()
+{
+    std::vector<MapThreading::ScriptAllowTable> tables = { MapThreading::GetScriptAllowTable() };
+    for (auto const& [entries, count] : _moduleScriptAllowTables)
+        tables.push_back({ entries, count });
+
+    auto const isCertified = [&tables](std::string const& name, MapThreading::ScriptHookKind kind, uint16 hook)
+    {
+        for (MapThreading::ScriptAllowTable const& table : tables)
+        {
+            for (std::size_t i = 0; i < table.count; ++i)
+            {
+                MapThreading::ScriptAllowEntry const& entry = table.entries[i];
+                if (entry.kind == kind && (entry.hook == hook || entry.hook == MapThreading::ANY_HOOK) &&
+                    name == entry.scriptName && MapThreading::IsScriptEntryCertified(entry))
+                    return true;
+            }
+        }
+
+        return false;
+    };
+
+    std::vector<UncertifiedScript> found;
+    CollectUncertifiedHooks<AllCreatureScript>(MapThreading::ScriptHookKind::AllCreature, isCertified, found);
+    CollectUncertifiedHooks<AllSpellScript>(MapThreading::ScriptHookKind::AllSpell, isCertified, found);
+    CollectUncertifiedHooks<AllMapScript>(MapThreading::ScriptHookKind::AllMap, isCertified, found);
+    CollectUncertifiedHooks<PlayerScript>(MapThreading::ScriptHookKind::Player, isCertified, found);
+
+    // AllItemScript has no hook enum: every AllItemScript gets every hook
+    MapThreading::ScriptHookKind const itemKind = MapThreading::ScriptHookKind::AllItem;
+    if (MapThreading::CanFireInColourPass(itemKind, MapThreading::ALL_ITEM_SCRIPT_HOOKS))
+    {
+        MapThreading::HookEntry const* itemHooks =
+            MapThreading::FindHook(itemKind, MapThreading::ALL_ITEM_SCRIPT_HOOKS);
+        for (auto const& [scriptId, script] : ScriptRegistry<AllItemScript>::ScriptPointerList)
+            if (!isCertified(script->GetName(), itemKind, MapThreading::ALL_ITEM_SCRIPT_HOOKS))
+                AddUncertifiedHook(found, script, itemKind, itemHooks ? itemHooks->name : "an unclassified hook");
+    }
+
+    _uncertifiedColourPassScripts.clear();
+    for (UncertifiedScript const& entry : found)
+        if (std::find(_uncertifiedColourPassScripts.begin(), _uncertifiedColourPassScripts.end(),
+            entry.script->GetName()) == _uncertifiedColourPassScripts.end())
+            _uncertifiedColourPassScripts.push_back(entry.script->GetName());
+
+    // The report only matters when some continent runs colour passes
+    if (sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP) <= 1 &&
+        !sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_EMULATE))
+        return;
+
+    for (MapThreading::ScriptAllowTable const& table : tables)
+        for (std::size_t i = 0; i < table.count; ++i)
+            if (!IsScriptNameLoaded(table.entries[i].kind, table.entries[i].scriptName))
+                LOG_ERROR("maps.threading", "Map threading allowlist names {} '{}', but no such script is loaded",
+                    MapThreading::GetScriptHookKindName(table.entries[i].kind), table.entries[i].scriptName);
+
+    for (UncertifiedScript const& entry : found)
+        LOG_INFO("maps.threading", "{} '{}' enables hooks that can run in a colour pass, without a certified "
+            "allowlist entry: {}", MapThreading::GetScriptHookKindName(entry.kind), entry.script->GetName(),
+            entry.hooks);
+
+    if (_uncertifiedColourPassScripts.empty())
+        LOG_INFO("maps.threading", "Every script hook that can run in a colour pass is certified");
+    else
+        LOG_INFO("maps.threading", "{} script(s) enable hooks that can run in a colour pass without a certified "
+            "allowlist entry", _uncertifiedColourPassScripts.size());
 }
 
 void ScriptMgr::CheckIfScriptsInDatabaseExist()

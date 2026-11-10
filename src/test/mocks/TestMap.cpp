@@ -16,6 +16,7 @@
 #include "TestMap.h"
 #include "DBCStores.h"
 #include "ScriptMgr.h"
+#include "ScriptDefines/AllCreatureScript.h"
 #include "ScriptDefines/AllMapScript.h"
 #include "ScriptDefines/AllSpellScript.h"
 #include "ScriptDefines/GlobalScript.h"
@@ -59,6 +60,7 @@ TestMap::~TestMap()
 
     // Initialize all script registries so CALL_ENABLED_HOOKS doesn't
     // crash on uninitialized vectors during Object/Unit/Map operations
+    ScriptRegistry<AllCreatureScript>::InitEnabledHooksIfNeeded(ALLCREATUREHOOK_END);
     ScriptRegistry<AllMapScript>::InitEnabledHooksIfNeeded(ALLMAPHOOK_END);
     ScriptRegistry<AllSpellScript>::InitEnabledHooksIfNeeded(ALLSPELLHOOK_END);
     ScriptRegistry<GlobalScript>::InitEnabledHooksIfNeeded(GLOBALHOOK_END);

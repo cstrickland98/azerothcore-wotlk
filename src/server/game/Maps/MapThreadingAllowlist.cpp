@@ -16,6 +16,10 @@
  */
 
 #include "MapThreadingAllowlist.h"
+#include "AllCreatureScript.h"
+#include "AllMapScript.h"
+#include "AllSpellScript.h"
+#include "PlayerScript.h"
 #include <array>
 #include <string_view>
 
@@ -552,4 +556,515 @@ MapThreading::AllowTable MapThreading::GetSmartEventTable()
 MapThreading::AllowTable MapThreading::GetSmartTargetTable()
 {
     return { SmartTargetEntries, std::size(SmartTargetEntries) };
+}
+
+namespace
+{
+    using MapThreading::HookEntry;
+    using MapThreading::HookPass;
+    using MapThreading::ScriptAllowEntry;
+    using MapThreading::ScriptHookKind;
+
+    // Where a group of hooks fires, shared by the table rows below
+    struct HookWhy
+    {
+        HookPass pass;
+        char const* reason;
+        char const* evidence;
+        char const* classifiedAt;
+    };
+
+    // One row per enumerator: the value, its name for reports, and where it fires
+#define HOOK(value, why) { value, #value, why.pass, why.reason, why.evidence, why.classifiedAt }
+
+    constexpr HookWhy CreatureUpdate { HookPass::ColourPass,
+        "fires at the end of each creature's update, in the grid task that owns it",
+        "review:Creature::Update calls ScriptMgr::OnCreatureUpdate", "86149f855" };
+    constexpr HookWhy CreatureSpawn { HookPass::ColourPass,
+        "fires when a creature spawns, respawns, is summoned or changes entry, from grid loads and grid tasks",
+        "review:Creature::SelectLevel from Create, Respawn and UpdateEntry", "86149f855" };
+    constexpr HookWhy CreatureWorld { HookPass::ColourPass,
+        "fires when a creature enters or leaves the world: grid loads, summons and despawns in grid tasks",
+        "review:Creature::AddToWorld and Creature::RemoveFromWorld", "86149f855" };
+    constexpr HookWhy CreatureSave { HookPass::WorldThread,
+        "fires when a creature spawn is saved, which only GM commands do, on the world thread",
+        "review:Creature::SaveToDB is called from cs_npc only; CMSG_MESSAGECHAT is PROCESS_THREADUNSAFE", "86149f855" };
+    constexpr HookWhy CreatureInteract { HookPass::ColourPass,
+        "fires when a player talks to a creature or takes a quest from it; bot AI does this in its own update",
+        "review:PlayerQuest::AddQuestAndCheckCompletion and the gossip handlers, which bot AI calls", "86149f855" };
+    constexpr HookWhy CreatureMakeAI { HookPass::ColourPass,
+        "fires when a creature's AI is made: spawns, summons, charm and possess changes in grid tasks",
+        "review:CreatureAISelector calls ScriptMgr::GetCreatureAI", "86149f855" };
+    constexpr HookWhy CreatureNoCoreCaller { HookPass::ColourPass,
+        "no core code raises it; a module may raise it from a creature's update",
+        "review:ScriptMgr::OnFfaPvpStateUpdate(Creature*) has no caller in core", "86149f855" };
+
+    constexpr HookEntry AllCreatureHookEntries[] =
+    {
+        HOOK(ALLCREATUREHOOK_ON_ALL_CREATURE_UPDATE, CreatureUpdate),
+        HOOK(ALLCREATUREHOOK_ON_BEFORE_CREATURE_SELECT_LEVEL, CreatureSpawn),
+        HOOK(ALLCREATUREHOOK_ON_CREATURE_SELECT_LEVEL, CreatureSpawn),
+        HOOK(ALLCREATUREHOOK_ON_CREATURE_ADD_WORLD, CreatureWorld),
+        HOOK(ALLCREATUREHOOK_ON_CREATURE_REMOVE_WORLD, CreatureWorld),
+        HOOK(ALLCREATUREHOOK_ON_CREATURE_SAVE_TO_DB, CreatureSave),
+        HOOK(ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_HELLO, CreatureInteract),
+        HOOK(ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_SELECT, CreatureInteract),
+        HOOK(ALLCREATUREHOOK_CAN_CREATURE_GOSSIP_SELECT_CODE, CreatureInteract),
+        HOOK(ALLCREATUREHOOK_CAN_CREATURE_QUEST_ACCEPT, CreatureInteract),
+        HOOK(ALLCREATUREHOOK_CAN_CREATURE_QUEST_REWARD, CreatureInteract),
+        HOOK(ALLCREATUREHOOK_GET_CREATURE_AI, CreatureMakeAI),
+        HOOK(ALLCREATUREHOOK_ON_FFA_PVP_STATE_UPDATE, CreatureNoCoreCaller),
+    };
+
+    constexpr HookWhy SpellCode { HookPass::ColourPass,
+        "fires from spell casting, spell effects or aura application, which run in grid tasks",
+        "review:Spell and Aura code run in the grid task of their caster or target", "86149f855" };
+
+    constexpr HookEntry AllSpellHookEntries[] =
+    {
+        HOOK(ALLSPELLHOOK_ON_CALC_MAX_DURATION, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_SPELL_CHECK_CAST, SpellCode),
+        HOOK(ALLSPELLHOOK_CAN_PREPARE, SpellCode),
+        HOOK(ALLSPELLHOOK_CAN_SCALING_EVERYTHING, SpellCode),
+        HOOK(ALLSPELLHOOK_CAN_SELECT_SPEC_TALENT, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_SCALE_AURA_UNIT_ADD, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_REMOVE_AURA_SCALE_TARGETS, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_BEFORE_AURA_RANK_FOR_LEVEL, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_DUMMY_EFFECT_GAMEOBJECT, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_DUMMY_EFFECT_CREATURE, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_DUMMY_EFFECT_ITEM, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_CAST_CANCEL, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_CAST, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_PREPARE, SpellCode),
+        HOOK(ALLSPELLHOOK_ON_IS_AURA_EXCLUSIVE_BY_SPECIFIC_WITH, SpellCode),
+    };
+
+    constexpr HookWhy MapEnter { HookPass::ColourPass,
+        "fires when a player is added to a map, at login or far-teleport arrival; bot AI acknowledges its own far "
+            "teleports, not shown to stay outside colour passes",
+        "review:Map::AddPlayerToMap from HandleMoveWorldportAck, which PlayerbotAI::HandleTeleportAck calls",
+        "86149f855" };
+    constexpr HookWhy MapLeave { HookPass::Serial,
+        "fires when a player leaves a map; far teleports and logouts asked for in a colour pass are carried out on "
+            "the world thread",
+        "review:Map::RemovePlayerFromMap; MapMgr carries out recorded exits after the tick-end work", "86149f855" };
+    constexpr HookWhy MapInstanceCreate { HookPass::Serial,
+        "fires when an instance map makes its instance script; instance maps never run colour passes",
+        "review:InstanceMap::CreateInstanceData", "86149f855" };
+    constexpr HookWhy MapInstanceDestroy { HookPass::Serial,
+        "fires when an instance is unloaded, on the world thread at the end of the tick",
+        "review:MapInstanced::DestroyInstance runs from the world thread's tick-end work", "86149f855" };
+    constexpr HookWhy MapCreate { HookPass::ColourPass,
+        "fires when a map is made; code in grid tasks can make a base map on demand (transports, spawn data)",
+        "review:MapMgr::CreateBaseMap callers in Transport.cpp and ObjectMgr.cpp", "86149f855" };
+    constexpr HookWhy MapDestroy { HookPass::Serial,
+        "fires when a map is destroyed: at shutdown, or for an instance on the world thread at the end of the tick",
+        "review:Map::~Map from MapMgr::UnloadAll and MapInstanced::DestroyInstance", "86149f855" };
+    constexpr HookWhy MapUpdate { HookPass::Serial,
+        "fires once per map update, after the colour passes",
+        "review:Map::UpdateParallel calls ScriptMgr::OnMapUpdate in its serial end", "86149f855" };
+    constexpr HookWhy MapObjectUpdates { HookPass::Serial,
+        "fires while the map sends object updates, after the colour passes",
+        "review:Map::SendObjectUpdates runs in Map::UpdateParallel's serial end", "86149f855" };
+
+    constexpr HookEntry AllMapHookEntries[] =
+    {
+        HOOK(ALLMAPHOOK_ON_PLAYER_ENTER_ALL, MapEnter),
+        HOOK(ALLMAPHOOK_ON_PLAYER_LEAVE_ALL, MapLeave),
+        HOOK(ALLMAPHOOK_ON_BEFORE_CREATE_INSTANCE_SCRIPT, MapInstanceCreate),
+        HOOK(ALLMAPHOOK_ON_DESTROY_INSTANCE, MapInstanceDestroy),
+        HOOK(ALLMAPHOOK_ON_CREATE_MAP, MapCreate),
+        HOOK(ALLMAPHOOK_ON_DESTROY_MAP, MapDestroy),
+        HOOK(ALLMAPHOOK_ON_MAP_UPDATE, MapUpdate),
+        HOOK(ALLMAPHOOK_CAN_SEND_OBJECT_UPDATES_TO_PLAYER, MapObjectUpdates),
+    };
+
+    constexpr HookWhy ItemCode { HookPass::ColourPass,
+        "fires from item use, item quests, item gossip and item expiry; expiry runs in the player's update",
+        "review:Player::UpdateItemDuration from Player::Update; item use from the spell code", "86149f855" };
+
+    constexpr char const* AllItemHooksName = "every AllItemScript hook";
+
+    constexpr HookEntry AllItemHookEntries[] =
+    {
+        { MapThreading::ALL_ITEM_SCRIPT_HOOKS, AllItemHooksName, ItemCode.pass, ItemCode.reason, ItemCode.evidence,
+            ItemCode.classifiedAt },
+    };
+
+    constexpr HookWhy PlayerCombat { HookPass::ColourPass,
+        "fires from combat, kills, kill rewards, spells, auras or stats, which run in grid tasks",
+        "review:Unit, Spell, Aura and KillRewarder code run in grid tasks", "86149f855" };
+    constexpr HookWhy PlayerUpdate { HookPass::ColourPass,
+        "fires from the player's own update or its visibility update, in the grid task that owns it",
+        "review:Player::Update and its timers run in the player's grid task", "86149f855" };
+    constexpr HookWhy PlayerState { HookPass::ColourPass,
+        "fires from player changes (items, quests, talents, skills, money, reputation) that combat or bot AI make",
+        "review:bot AI changes its player from OnPlayerAfterUpdate, in the player's grid task", "86149f855" };
+    constexpr HookWhy PlayerOpcode { HookPass::ColourPass,
+        "fires from an opcode handler; bot AI calls or queues handlers from its own update",
+        "review:bot AI runs session handlers in its grid task; not shown to stay outside colour passes", "86149f855" };
+    constexpr HookWhy PlayerEnterMap { HookPass::ColourPass,
+        "fires when a player is added to a map, at login or far-teleport arrival; bot AI acknowledges its own far "
+            "teleports, not shown to stay outside colour passes",
+        "review:Player::SendInitialPacketsBeforeAddToMap and ScriptMgr::OnPlayerEnterMap from HandleMoveWorldportAck",
+        "86149f855" };
+    constexpr HookWhy PlayerLogin { HookPass::WorldThread,
+        "fires while a player logs in, before it is on a map: the world's session update or a bot holder",
+        "review:HandlePlayerLogin runs from CMSG_PLAYER_LOGIN, PROCESS_THREADUNSAFE, or a bot login callback",
+        "86149f855" };
+    constexpr HookWhy PlayerLogout { HookPass::WorldThread,
+        "fires while a player logs out, which runs on the world thread",
+        "review:WorldSession::LogoutPlayer runs in the world's session update; checked builds assert it", "86149f855" };
+    constexpr HookWhy PlayerCharacter { HookPass::WorldThread,
+        "fires on character creation or deletion, from the character screen on the world thread",
+        "review:CharacterHandler create and delete handlers are PROCESS_THREADUNSAFE", "86149f855" };
+    constexpr HookWhy NoCoreCaller { HookPass::ColourPass,
+        "no core code raises it; a module may raise it from a map update",
+        "review:its ScriptMgr function has no caller in core", "86149f855" };
+    constexpr HookWhy NoDispatch { HookPass::WorldThread,
+        "nothing raises it: no ScriptMgr function dispatches this hook",
+        "review:no CALL_ENABLED_HOOKS for it in PlayerScript.cpp", "86149f855" };
+
+    constexpr HookEntry PlayerHookEntries[] =
+    {
+        HOOK(PLAYERHOOK_ON_PLAYER_JUST_DIED, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_CALCULATE_TALENTS_POINTS, PlayerState),
+        HOOK(PLAYERHOOK_ON_PLAYER_RELEASED_GHOST, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_SEND_INITIAL_PACKETS_BEFORE_ADD_TO_MAP, PlayerEnterMap),
+        HOOK(PLAYERHOOK_ON_BATTLEGROUND_DESERTION, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST, PlayerState),
+        HOOK(PLAYERHOOK_ON_PVP_KILL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_PLAYER_PVP_FLAG_CHANGE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_CREATURE_KILL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_CREATURE_KILLED_BY_PET, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_PLAYER_KILLED_BY_CREATURE, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_CREATURE_KILL_CREDIT, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_LEVEL_CHANGED, PlayerState),
+        HOOK(PLAYERHOOK_ON_FREE_TALENT_POINTS_CHANGED, PlayerState),
+        HOOK(PLAYERHOOK_ON_TALENTS_RESET, PlayerState),
+        HOOK(PLAYERHOOK_CAN_LEARN_TALENT, PlayerState),
+        HOOK(PLAYERHOOK_ON_AFTER_SPEC_SLOT_CHANGED, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_UPDATE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_UPDATE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_AFTER_UPDATE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_MONEY_CHANGED, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_LOOT_MONEY, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEFORE_SEND_LOOT, PlayerState),
+        HOOK(PLAYERHOOK_ON_GIVE_EXP, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_REPUTATION_CHANGE, PlayerState),
+        HOOK(PLAYERHOOK_ON_REPUTATION_RANK_CHANGE, PlayerState),
+        HOOK(PLAYERHOOK_ON_LEARN_SPELL, PlayerState),
+        HOOK(PLAYERHOOK_ON_FORGOT_SPELL, PlayerState),
+        HOOK(PLAYERHOOK_ON_DUEL_REQUEST, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_DUEL_START, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_DUEL_END, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_SPEAK_UNLEARNED_LANGUAGE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_EMOTE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_TEXT_EMOTE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_SPELL_CAST, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_LOAD_FROM_DB, PlayerLogin),
+        HOOK(PLAYERHOOK_ON_LOGIN, PlayerLogin),
+        HOOK(PLAYERHOOK_ON_BEFORE_LOGOUT, PlayerLogout),
+        HOOK(PLAYERHOOK_ON_LOGOUT, PlayerLogout),
+        HOOK(PLAYERHOOK_CAN_MARK_ACCOUNT_OFFLINE, PlayerLogout),
+        HOOK(PLAYERHOOK_ON_CREATE, PlayerCharacter),
+        HOOK(PLAYERHOOK_ON_DELETE, PlayerCharacter),
+        HOOK(PLAYERHOOK_ON_FAILED_DELETE, PlayerCharacter),
+        HOOK(PLAYERHOOK_ON_SAVE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_BIND_TO_INSTANCE, PlayerState),
+        HOOK(PLAYERHOOK_ON_UPDATE_ZONE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_UPDATE_AREA, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_MAP_CHANGED, PlayerEnterMap),
+        HOOK(PLAYERHOOK_ON_BEFORE_TELEPORT, PlayerState),
+        HOOK(PLAYERHOOK_ON_UPDATE_FACTION, PlayerState),
+        HOOK(PLAYERHOOK_ON_ADD_TO_BATTLEGROUND, NoCoreCaller),
+        HOOK(PLAYERHOOK_ON_QUEUE_RANDOM_DUNGEON, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_REMOVE_FROM_BATTLEGROUND, NoCoreCaller),
+        HOOK(PLAYERHOOK_ON_ACHI_COMPLETE, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_ACHI_COMPLETE, PlayerState),
+        HOOK(PLAYERHOOK_ON_CRITERIA_PROGRESS, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_CRITERIA_PROGRESS, PlayerState),
+        HOOK(PLAYERHOOK_ON_ACHI_SAVE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_CRITERIA_SAVE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_GOSSIP_SELECT, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_GOSSIP_SELECT_CODE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEING_CHARMED, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_AFTER_SET_VISIBLE_ITEM_SLOT, PlayerState),
+        HOOK(PLAYERHOOK_ON_AFTER_MOVE_ITEM_FROM_INVENTORY, PlayerState),
+        HOOK(PLAYERHOOK_ON_AFTER_MOVE_ITEM_TO_INVENTORY, PlayerState),
+        HOOK(PLAYERHOOK_ON_EQUIP, PlayerState),
+        HOOK(PLAYERHOOK_ON_UNEQUIP_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_ON_PLAYER_JOIN_BG, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_PLAYER_JOIN_ARENA, PlayerOpcode),
+        HOOK(PLAYERHOOK_GET_CUSTOM_GET_ARENA_TEAM_ID, NoDispatch),
+        HOOK(PLAYERHOOK_GET_CUSTOM_ARENA_PERSONAL_RATING, NoDispatch),
+        HOOK(PLAYERHOOK_ON_GET_MAX_PERSONAL_ARENA_RATING_REQUIREMENT, PlayerState),
+        HOOK(PLAYERHOOK_ON_LOOT_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_FILL_QUEST_LOOT_ITEM, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_STORE_NEW_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_ON_CREATE_ITEM, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_QUEST_REWARD_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_CAN_PLACE_AUCTION_BID, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_OPEN_ITEM, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEFORE_QUEST_COMPLETE, PlayerState),
+        HOOK(PLAYERHOOK_ON_QUEST_COMPUTE_EXP, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_DURABILITY_REPAIR, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEFORE_BUY_ITEM_FROM_VENDOR, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_STORE_OR_EQUIP_NEW_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_ON_AFTER_STORE_OR_EQUIP_NEW_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_ON_AFTER_UPDATE_MAX_POWER, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_AFTER_UPDATE_MAX_HEALTH, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_BEFORE_UPDATE_ATTACK_POWER_AND_DAMAGE, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_AFTER_UPDATE_ATTACK_POWER_AND_DAMAGE, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_BEFORE_INIT_TALENT_FOR_LEVEL, NoCoreCaller),
+        HOOK(PLAYERHOOK_ON_FIRST_LOGIN, PlayerLogin),
+        HOOK(PLAYERHOOK_ON_SET_MAX_LEVEL, PlayerState),
+        HOOK(PLAYERHOOK_CAN_JOIN_IN_BATTLEGROUND_QUEUE, PlayerOpcode),
+        HOOK(PLAYERHOOK_SHOULD_BE_REWARDED_WITH_MONEY_INSTEAD_OF_EXP, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_TEMP_SUMMON_INIT_STATS, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_BEFORE_GUARDIAN_INIT_STATS_FOR_LEVEL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_AFTER_GUARDIAN_INIT_STATS_FOR_LEVEL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_BEFORE_LOAD_PET_FROM_DB, PlayerCombat),
+        HOOK(PLAYERHOOK_CAN_JOIN_IN_ARENA_QUEUE, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_BATTLEFIELD_PORT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_GROUP_INVITE, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_GROUP_ACCEPT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_SELL_ITEM, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_SEND_MAIL, PlayerOpcode),
+        HOOK(PLAYERHOOK_PETITION_BUY, PlayerOpcode),
+        HOOK(PLAYERHOOK_PETITION_SHOW_LIST, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEFORE_PETITION_SIGN, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_REWARD_KILL_REWARDER, PlayerCombat),
+        HOOK(PLAYERHOOK_CAN_GIVE_MAIL_REWARD_AT_GIVE_LEVEL, PlayerState),
+        HOOK(PLAYERHOOK_ON_DELETE_FROM_DB, PlayerCharacter),
+        HOOK(PLAYERHOOK_CAN_REPOP_AT_GRAVEYARD, PlayerState),
+        HOOK(PLAYERHOOK_ON_PLAYER_IS_CLASS, PlayerState),
+        HOOK(PLAYERHOOK_ON_GET_MAX_SKILL_VALUE, PlayerState),
+        HOOK(PLAYERHOOK_ON_PLAYER_HAS_ACTIVE_POWER_TYPE, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_UPDATE_GATHERING_SKILL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_UPDATE_CRAFTING_SKILL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_UPDATE_FISHING_SKILL, PlayerCombat),
+        HOOK(PLAYERHOOK_CAN_AREA_EXPLORE_AND_OUTDOOR, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_VICTIM_REWARD_BEFORE, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_VICTIM_REWARD_AFTER, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_CUSTOM_SCALING_STAT_VALUE_BEFORE, PlayerState),
+        HOOK(PLAYERHOOK_ON_CUSTOM_SCALING_STAT_VALUE, PlayerState),
+        HOOK(PLAYERHOOK_ON_APPLY_ITEM_MODS_BEFORE, PlayerState),
+        HOOK(PLAYERHOOK_ON_APPLY_ENCHANTMENT_ITEM_MODS_BEFORE, PlayerState),
+        HOOK(PLAYERHOOK_ON_APPLY_WEAPON_DAMAGE, PlayerState),
+        HOOK(PLAYERHOOK_CAN_ARMOR_DAMAGE_MODIFIER, PlayerState),
+        HOOK(PLAYERHOOK_ON_GET_FERAL_AP_BONUS, PlayerState),
+        HOOK(PLAYERHOOK_CAN_APPLY_WEAPON_DEPENDENT_AURA_DAMAGE_MOD, NoCoreCaller),
+        HOOK(PLAYERHOOK_CAN_APPLY_EQUIP_SPELL, PlayerState),
+        HOOK(PLAYERHOOK_CAN_APPLY_EQUIP_SPELLS_ITEM_SET, PlayerState),
+        HOOK(PLAYERHOOK_CAN_CAST_ITEM_COMBAT_SPELL, PlayerCombat),
+        HOOK(PLAYERHOOK_CAN_CAST_ITEM_USE_SPELL, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_APPLY_AMMO_BONUSES, PlayerState),
+        HOOK(PLAYERHOOK_CAN_EQUIP_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_CAN_UNEQUIP_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_CAN_USE_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_CAN_SAVE_EQUIP_NEW_ITEM, PlayerState),
+        HOOK(PLAYERHOOK_CAN_APPLY_ENCHANTMENT, PlayerState),
+        HOOK(PLAYERHOOK_PASSED_QUEST_KILLED_MONSTER_CREDIT, PlayerCombat),
+        HOOK(PLAYERHOOK_CHECK_ITEM_IN_SLOT_AT_LOAD_INVENTORY, PlayerLogin),
+        HOOK(PLAYERHOOK_NOT_AVOID_SATISFY, PlayerState),
+        HOOK(PLAYERHOOK_NOT_VISIBLE_GLOBALLY_FOR, PlayerState),
+        HOOK(PLAYERHOOK_ON_GET_ARENA_PERSONAL_RATING, PlayerState),
+        HOOK(PLAYERHOOK_ON_GET_ARENA_TEAM_ID, PlayerState),
+        HOOK(PLAYERHOOK_ON_IS_FFA_PVP, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_FFA_PVP_STATE_UPDATE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ON_IS_PVP, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_GET_MAX_SKILL_VALUE_FOR_LEVEL, PlayerState),
+        HOOK(PLAYERHOOK_NOT_SET_ARENA_TEAM_INFO_FIELD, PlayerState),
+        HOOK(PLAYERHOOK_CAN_JOIN_LFG, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_ENTER_MAP, PlayerState),
+        HOOK(PLAYERHOOK_CAN_INIT_TRADE, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_SET_TRADE_ITEM, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_SET_SERVER_SIDE_VISIBILITY, PlayerState),
+        HOOK(PLAYERHOOK_ON_SET_SERVER_SIDE_VISIBILITY_DETECT, PlayerState),
+        HOOK(PLAYERHOOK_ON_PLAYER_RESURRECT, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD, PlayerState),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_CHAT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_GROUP_CHAT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_GUILD_CHAT, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_PLAYER_USE_CHANNEL_CHAT, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_PLAYER_LEARN_TALENTS, PlayerState),
+        HOOK(PLAYERHOOK_ON_PLAYER_ENTER_COMBAT, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_PLAYER_LEAVE_COMBAT, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_QUEST_ABANDON, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_PLAYER_QUEST_ACCEPT, PlayerState),
+        HOOK(PLAYERHOOK_ON_GET_QUEST_RATE, PlayerState),
+        HOOK(PLAYERHOOK_ON_CAN_PLAYER_FLY_IN_ZONE, PlayerUpdate),
+        HOOK(PLAYERHOOK_ANTICHEAT_SET_CAN_FLY_BY_SERVER, PlayerOpcode),
+        HOOK(PLAYERHOOK_ANTICHEAT_SET_UNDER_ACK_MOUNT, PlayerCombat),
+        HOOK(PLAYERHOOK_ANTICHEAT_SET_ROOT_ACK_UPD, PlayerCombat),
+        HOOK(PLAYERHOOK_ANTICHEAT_SET_JUMPING_BY_OPCODE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ANTICHEAT_UPDATE_MOVEMENT_INFO, PlayerOpcode),
+        HOOK(PLAYERHOOK_ANTICHEAT_HANDLE_DOUBLE_JUMP, PlayerOpcode),
+        HOOK(PLAYERHOOK_ANTICHEAT_CHECK_MOVEMENT_INFO, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_SEND_ERROR_ALREADY_LOOTED, PlayerState),
+        HOOK(PLAYERHOOK_ON_AFTER_CREATURE_LOOT, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_AFTER_CREATURE_LOOT_MONEY, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_CAN_UPDATE_SKILL, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_UPDATE_SKILL, PlayerState),
+        HOOK(PLAYERHOOK_ON_UPDATE_SKILL, PlayerState),
+        HOOK(PLAYERHOOK_ON_SET_SKILL, PlayerState),
+        HOOK(PLAYERHOOK_CAN_RESURRECT, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_CAN_GIVE_LEVEL, PlayerState),
+        HOOK(PLAYERHOOK_ON_SEND_LIST_INVENTORY, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_GIVE_REPUTATION, PlayerState),
+        HOOK(PLAYERHOOK_ON_GET_REPUTATION_PRICE_DISCOUNT, PlayerState),
+        HOOK(PLAYERHOOK_ON_LEARN_TAXI_NODE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_BEFORE_GET_LEVEL_FOR_XP_GAIN, PlayerCombat),
+        HOOK(PLAYERHOOK_ON_AFTER_TAKE_ITEM_FROM_MAIL, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_LEARN_SPELL, PlayerState),
+        HOOK(PLAYERHOOK_ON_BEFORE_RECEIVE_SPELL_LIST_FROM_TRAINER, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_GET_TRAINER_SPELL_STATE, PlayerOpcode),
+        HOOK(PLAYERHOOK_ON_AFTER_TRAIN_SPELL, PlayerOpcode),
+        HOOK(PLAYERHOOK_CAN_UPDATE_OWN_VISIBILITY_ON_RELOCATION, PlayerUpdate),
+    };
+
+#undef HOOK
+
+    // Each table lists its whole enum in enum order, so a table's index is the hook value
+    template <std::size_t Count>
+    constexpr bool IsValidHookTable(HookEntry const (&entries)[Count])
+    {
+        for (std::size_t i = 0; i < Count; ++i)
+        {
+            HookEntry const& entry = entries[i];
+            if (entry.hook != i || !entry.name || !*entry.name || !entry.reason || !*entry.reason || !entry.evidence ||
+                !IsValidEvidence(entry.evidence) || !entry.classifiedAt || !*entry.classifiedAt)
+                return false;
+        }
+
+        return true;
+    }
+
+    static_assert(std::size(AllCreatureHookEntries) == ALLCREATUREHOOK_END,
+        "AllCreatureHook table: add a row for each new hook");
+    static_assert(std::size(AllSpellHookEntries) == ALLSPELLHOOK_END,
+        "AllSpellHook table: add a row for each new hook");
+    static_assert(std::size(AllMapHookEntries) == ALLMAPHOOK_END, "AllMapHook table: add a row for each new hook");
+    static_assert(std::size(PlayerHookEntries) == PLAYERHOOK_END, "PlayerHook table: add a row for each new hook");
+    static_assert(std::size(AllItemHookEntries) == MapThreading::ALL_ITEM_SCRIPT_HOOKS + 1,
+        "AllItemScript table: one row for every hook");
+
+    static_assert(IsValidHookTable(AllCreatureHookEntries) && IsValidHookTable(AllSpellHookEntries) &&
+        IsValidHookTable(AllMapHookEntries) && IsValidHookTable(AllItemHookEntries) &&
+        IsValidHookTable(PlayerHookEntries),
+        "hook tables: a row out of enum order, or a missing name, reason, evidence or commit");
+
+    constexpr MapThreading::HookTable HookTables[] =
+    {
+        { AllCreatureHookEntries, std::size(AllCreatureHookEntries) },
+        { AllSpellHookEntries, std::size(AllSpellHookEntries) },
+        { AllMapHookEntries, std::size(AllMapHookEntries) },
+        { AllItemHookEntries, std::size(AllItemHookEntries) },
+        { PlayerHookEntries, std::size(PlayerHookEntries) },
+    };
+
+    static_assert(std::size(HookTables) == static_cast<std::size_t>(ScriptHookKind::Max),
+        "one hook table per ScriptHookKind, in enum order");
+
+    // Scripts in this repository whose hooks can fire inside a colour pass. Uncertified rows record why, so the
+    // startup report can say it; a script without a certified row for a colour-pass hook it enables is reported.
+    constexpr ScriptAllowEntry ScriptEntries[] =
+    {
+        { "LFGPlayerScript", ScriptHookKind::Player, MapThreading::ANY_HOOK, MapThreading::AllowScope::World,
+            "refused: changes the LFG manager's queues and player states, shared by every map",
+            "review:LFGPlayerScript hooks call sLFGMgr setters", MapThreading::UNCERTIFIED },
+        { "MidsummerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_UPDATE_ZONE, MapThreading::AllowScope::World,
+            "refused: reads the holiday state and the bonfire table, which game events and bonfire AI change",
+            "review:OnPlayerUpdateZone reads BonfireStateStore and IsHolidayActive", MapThreading::UNCERTIFIED },
+        { "ChatLogScript", ScriptHookKind::Player, MapThreading::ANY_HOOK, MapThreading::AllowScope::AnyDistance,
+            "not reviewed: logs the line; reads the receiver's name, the group leader's name and the guild name",
+            "review:OnPlayerCanUseChat overloads read other objects' names", MapThreading::UNCERTIFIED },
+        { "QuestApprenticeAnglerPlayerScript", ScriptHookKind::Player, PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST,
+            MapThreading::AllowScope::Self,
+            "not reviewed: pays the player, updates its achievement criteria and saves it to the database",
+            "review:OnPlayerCompleteQuest calls ModifyMoney and SaveToDB on the player", MapThreading::UNCERTIFIED },
+    };
+
+    constexpr bool IsValidScriptTable()
+    {
+        for (std::size_t i = 0; i < std::size(ScriptEntries); ++i)
+        {
+            ScriptAllowEntry const& entry = ScriptEntries[i];
+            if (!entry.scriptName || !*entry.scriptName || entry.kind >= ScriptHookKind::Max)
+                return false;
+
+            if (entry.hook != MapThreading::ANY_HOOK && entry.hook >= HookTables[static_cast<uint8>(entry.kind)].count)
+                return false;
+
+            if (!entry.reason || !*entry.reason || !entry.evidence || !IsValidEvidence(entry.evidence) ||
+                !entry.certifiedAt || !*entry.certifiedAt)
+                return false;
+
+            for (std::size_t j = 0; j < i; ++j)
+                if (ScriptEntries[j].kind == entry.kind && ScriptEntries[j].hook == entry.hook &&
+                    std::string_view(ScriptEntries[j].scriptName) == entry.scriptName)
+                    return false;
+        }
+
+        return true;
+    }
+
+    static_assert(IsValidScriptTable(),
+        "script allowlist: an unknown kind or hook, a duplicate, or a missing name/reason/evidence/commit");
+}
+
+MapThreading::HookTable MapThreading::GetHookTable(ScriptHookKind kind)
+{
+    if (kind >= ScriptHookKind::Max)
+        return { nullptr, 0 };
+
+    return HookTables[static_cast<uint8>(kind)];
+}
+
+MapThreading::HookEntry const* MapThreading::FindHook(ScriptHookKind kind, uint16 hook)
+{
+    HookTable const table = GetHookTable(kind);
+    if (hook >= table.count)
+        return nullptr;
+
+    return &table.entries[hook];
+}
+
+bool MapThreading::CanFireInColourPass(ScriptHookKind kind, uint16 hook)
+{
+    HookEntry const* entry = FindHook(kind, hook);
+    return !entry || entry->pass == HookPass::ColourPass;
+}
+
+char const* MapThreading::GetScriptHookKindName(ScriptHookKind kind)
+{
+    switch (kind)
+    {
+        case ScriptHookKind::AllCreature:
+            return "AllCreatureScript";
+        case ScriptHookKind::AllSpell:
+            return "AllSpellScript";
+        case ScriptHookKind::AllMap:
+            return "AllMapScript";
+        case ScriptHookKind::AllItem:
+            return "AllItemScript";
+        case ScriptHookKind::Player:
+            return "PlayerScript";
+        default:
+            return "unknown script type";
+    }
+}
+
+MapThreading::ScriptAllowTable MapThreading::GetScriptAllowTable()
+{
+    return { ScriptEntries, std::size(ScriptEntries) };
+}
+
+bool MapThreading::IsScriptEntryCertified(ScriptAllowEntry const& entry)
+{
+    return entry.scope != AllowScope::World && std::string_view(entry.certifiedAt) != UNCERTIFIED;
 }
