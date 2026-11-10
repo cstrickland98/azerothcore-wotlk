@@ -2592,17 +2592,24 @@ bool AchievementGlobalMgr::IsAverageCriteria(AchievementCriteriaEntry const* cri
 
 bool AchievementGlobalMgr::IsRealmCompleted(AchievementEntry const* achievement) const
 {
-    auto itr = _allCompletedAchievements.find(achievement->ID);
-    if (itr == _allCompletedAchievements.end())
+    // Copied under the lock; the script hooks below run without it
+    SystemTimePoint completionTime;
+    {
+        std::lock_guard<std::mutex> guard(_allCompletedAchievementsLock);
+        auto itr = _allCompletedAchievements.find(achievement->ID);
+        if (itr == _allCompletedAchievements.end())
+            return false;
+
+        completionTime = itr->second;
+    }
+
+    if (completionTime == SystemTimePoint::min())
         return false;
 
-    if (itr->second == SystemTimePoint::min())
+    if (!sScriptMgr->IsRealmCompleted(this, achievement, completionTime))
         return false;
 
-    if (!sScriptMgr->IsRealmCompleted(this, achievement, itr->second))
-        return false;
-
-    if (itr->second == SystemTimePoint::max())
+    if (completionTime == SystemTimePoint::max())
         return true;
 
     // Allow completing the realm first kill for configurable time window after first person did it
@@ -2615,7 +2622,7 @@ bool AchievementGlobalMgr::IsRealmCompleted(AchievementEntry const* achievement)
         if (windowSeconds == 0s)
             return true;
 
-        return (GameTime::GetSystemTime() - itr->second) > windowSeconds;
+        return (GameTime::GetSystemTime() - completionTime) > windowSeconds;
     }
 
     sScriptMgr->SetRealmCompleted(achievement);
@@ -2628,6 +2635,7 @@ void AchievementGlobalMgr::SetRealmCompleted(AchievementEntry const* achievement
     if (IsRealmCompleted(achievement))
         return;
 
+    std::lock_guard<std::mutex> guard(_allCompletedAchievementsLock);
     _allCompletedAchievements[achievement->ID] = GameTime::GetSystemTime();
 }
 
@@ -2955,6 +2963,8 @@ void AchievementGlobalMgr::LoadCompletedAchievements()
     uint32 oldMSTime = getMSTime();
 
     QueryResult result = CharacterDatabase.Query("SELECT achievement FROM character_achievement GROUP BY achievement");
+
+    std::lock_guard<std::mutex> guard(_allCompletedAchievementsLock);
 
     // Populate _allCompletedAchievements with all realm first achievement ids to make multithreaded access safer
     // while it will not prevent races, it will prevent crashes that happen because std::unordered_map key was added

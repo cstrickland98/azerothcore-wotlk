@@ -21,6 +21,7 @@
 #include "Item.h"
 #include "LootMgr.h"
 #include <list>
+#include <mutex>
 
 struct StoredLootItem
 {
@@ -67,7 +68,11 @@ public:
     void RemoveStoredLoot(ObjectGuid containerGUID);
 
 private:
-    LootItemContainer lootItemStore;
+    // Players open, loot and destroy their containers from their own map threads at once; each entry belongs to one
+    // item, but the store itself is shared
+    std::mutex _lootItemStoreLock;
+    // mt-check: allow MT010 every access holds _lootItemStoreLock
+    LootItemContainer lootItemStore;        // guarded by _lootItemStoreLock
 };
 
 #define sLootItemStorage LootItemStorage::instance()

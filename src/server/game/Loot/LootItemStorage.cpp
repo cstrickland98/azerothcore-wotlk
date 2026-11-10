@@ -39,6 +39,7 @@ LootItemStorage* LootItemStorage::instance()
 void LootItemStorage::LoadStorageFromDB()
 {
     uint32 oldMSTime = getMSTime();
+    std::lock_guard<std::mutex> guard(_lootItemStoreLock);
     lootItemStore.clear();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_ITEMCONTAINER_ITEMS);
@@ -82,6 +83,7 @@ void LootItemStorage::RemoveEntryFromDB(ObjectGuid containerGUID, uint32 itemid,
 
 void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* /*player*/)
 {
+    std::lock_guard<std::mutex> guard(_lootItemStoreLock);
     if (lootItemStore.find(loot->containerGUID) != lootItemStore.end())
     {
         LOG_INFO("misc", "LootItemStorage::AddNewStoredLoot (A1) - {}!", loot->containerGUID.ToString());
@@ -170,6 +172,8 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
     }
 
     Loot* loot = &item->loot;
+    // Released before FillNotNormalLootFor, which works on the player alone
+    std::unique_lock<std::mutex> guard(_lootItemStoreLock);
     LootItemContainer::iterator itr = lootItemStore.find(loot->containerGUID);
     if (itr == lootItemStore.end())
         return false;
@@ -223,6 +227,8 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
         }
     }
 
+    guard.unlock();
+
     if (loot->unlootedCount)
     {
         loot->FillNotNormalLootFor(player);
@@ -235,6 +241,7 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
 
 void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 itemid, uint32 count, Loot* loot, uint32 itemIndex)
 {
+    std::lock_guard<std::mutex> guard(_lootItemStoreLock);
     LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
     if (itr == lootItemStore.end())
         return;
@@ -256,6 +263,7 @@ void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 item
 
 void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot)
 {
+    std::lock_guard<std::mutex> guard(_lootItemStoreLock);
     LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
     if (itr == lootItemStore.end())
         return;
@@ -277,7 +285,10 @@ void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot
 
 void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID)
 {
-    lootItemStore.erase(containerGUID);
+    {
+        std::lock_guard<std::mutex> guard(_lootItemStoreLock);
+        lootItemStore.erase(containerGUID);
+    }
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 

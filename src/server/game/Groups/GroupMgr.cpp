@@ -41,9 +41,10 @@ GroupMgr* GroupMgr::instance()
 
 void GroupMgr::InitGroupIds()
 {
-    _nextGroupId = 1;
-
     QueryResult result = CharacterDatabase.Query("SELECT MAX(guid) FROM `groups`");
+
+    std::lock_guard<std::mutex> guard(_groupIdsLock);
+    _nextGroupId = 1;
     if (result)
     {
         uint32 maxId = (*result)[0].Get<uint32>();
@@ -53,6 +54,8 @@ void GroupMgr::InitGroupIds()
 
 void GroupMgr::RegisterGroupId(ObjectGuid::LowType groupId)
 {
+    std::lock_guard<std::mutex> guard(_groupIdsLock);
+
     // InitGroupIds() sizes the bitmap to the local MAX(guid) at startup. In cluster mode the
     // group service assigns ids (auto-increment), which can exceed that bound, so grow on demand.
     if (groupId >= _groupIds.size())
@@ -68,6 +71,7 @@ void GroupMgr::RegisterGroupId(ObjectGuid::LowType groupId)
 
 ObjectGuid::LowType GroupMgr::GenerateGroupId()
 {
+    std::lock_guard<std::mutex> guard(_groupIdsLock);
     ObjectGuid::LowType newGroupId = _nextGroupId;
 
     // find the lowest available id starting from the current _nextGroupId
@@ -84,6 +88,7 @@ ObjectGuid::LowType GroupMgr::GenerateGroupId()
 
 Group* GroupMgr::GetGroupByGUID(ObjectGuid::LowType groupId) const
 {
+    std::shared_lock<std::shared_mutex> guard(_groupStoreLock);
     GroupContainer::const_iterator itr = GroupStore.find(groupId);
     if (itr != GroupStore.end())
         return itr->second;
@@ -93,11 +98,13 @@ Group* GroupMgr::GetGroupByGUID(ObjectGuid::LowType groupId) const
 
 void GroupMgr::AddGroup(Group* group)
 {
+    std::unique_lock<std::shared_mutex> guard(_groupStoreLock);
     GroupStore[group->GetGUID().GetCounter()] = group;
 }
 
 void GroupMgr::RemoveGroup(Group* group)
 {
+    std::unique_lock<std::shared_mutex> guard(_groupStoreLock);
     GroupStore.erase(group->GetGUID().GetCounter());
 }
 

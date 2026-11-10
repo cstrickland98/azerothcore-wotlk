@@ -19,9 +19,12 @@
 #include "ChatPackets.h"
 #include "RBAC.h"
 #include "GameTime.h"
+#include "MapMgr.h"
+#include "MapThreading.h"
 #include "Metric.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 
@@ -438,6 +441,26 @@ void WorldSessionMgr::UpdateMaxSessionCounters()
 
 /// Send a packet to all players (except self if mentioned)
 void WorldSessionMgr::SendGlobalMessage(WorldPacket const* packet, WorldSession* self, TeamId teamId)
+{
+    // While maps update in colour passes, other map threads run beside this one and the receivers belong to them:
+    // the packet is copied and sent on the world thread at the end of the tick. With one thread per map no tick
+    // holds a running map update, so this sends at once.
+    if (MapThreading::IsMapUpdateRunning())
+    {
+        // The sender's session is found again by account: it may be gone by the end of the tick
+        sMapMgr->AtTickEnd([packetCopy = WorldPacket(*packet), selfAccountId = self ? self->GetAccountId() : 0,
+            teamId]()
+        {
+            WorldSessionMgr* const mgr = sWorldSessionMgr;
+            mgr->SendGlobalMessageNow(&packetCopy, selfAccountId ? mgr->FindSession(selfAccountId) : nullptr, teamId);
+        });
+        return;
+    }
+
+    SendGlobalMessageNow(packet, self, teamId);
+}
+
+void WorldSessionMgr::SendGlobalMessageNow(WorldPacket const* packet, WorldSession* self, TeamId teamId)
 {
     SessionMap::const_iterator itr;
     for (itr = _sessions.begin(); itr != _sessions.end(); ++itr)

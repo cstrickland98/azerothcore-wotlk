@@ -19,7 +19,11 @@
 #define _GROUPMGR_H
 
 #include "Group.h"
+#include <mutex>
+#include <shared_mutex>
 
+// Map updates create, find and remove groups from several threads at once (battleground raid groups, group
+// creation and disband), so the id generator and the store each take a lock
 class GroupMgr
 {
 private:
@@ -43,9 +47,13 @@ public:
 
 protected:
     typedef std::vector<bool> GroupIds;
-    GroupIds            _groupIds;
-    ObjectGuid::LowType _nextGroupId;
-    GroupContainer      GroupStore;
+    std::mutex          _groupIdsLock;
+    // mt-check: allow MT010 every access holds _groupIdsLock
+    GroupIds            _groupIds;              // guarded by _groupIdsLock
+    ObjectGuid::LowType _nextGroupId;           // guarded by _groupIdsLock
+    mutable std::shared_mutex _groupStoreLock;
+    // mt-check: allow MT010 every access holds _groupStoreLock
+    GroupContainer      GroupStore;             // guarded by _groupStoreLock
 };
 
 #define sGroupMgr GroupMgr::instance()

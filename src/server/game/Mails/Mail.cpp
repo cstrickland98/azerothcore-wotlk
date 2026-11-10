@@ -25,11 +25,36 @@
 #include "Item.h"
 #include "Log.h"
 #include "MailMgr.h"
+#include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include <memory>
+#include <vector>
+
+namespace
+{
+    // A mail for an online receiver, handed to the world thread: owns the mail and its items until they reach the
+    // receiver's mailbox, and frees them if the receiver is gone
+    struct PendingMailDelivery
+    {
+        std::unique_ptr<Mail> mail;
+        std::vector<Item*> items;
+
+        PendingMailDelivery() = default;
+        PendingMailDelivery(PendingMailDelivery const&) = delete;
+        PendingMailDelivery& operator=(PendingMailDelivery const&) = delete;
+
+        ~PendingMailDelivery()
+        {
+            for (Item* item : items)
+                MapThreading::DeferDelete(item);
+        }
+    };
+}
 
 MailSender::MailSender(Object* sender, MailStationery stationery) : m_stationery(stationery)
 {
@@ -286,6 +311,36 @@ void MailDraft::SendMailTo(CharacterDatabaseTransaction trans, MailReceiver cons
         m->deliver_time = deliver_time;
         m->checked = checked;
         m->state = MAIL_STATE_UNCHANGED;
+
+        // While maps update in colour passes the receiver may belong to another thread: the mail and its items,
+        // which nothing else reaches yet, go to the receiver on the world thread at the end of the tick. The
+        // database rows are already in trans, so a receiver gone by then reads them at the next login.
+        if (MapThreading::IsMapUpdateRunning())
+        {
+            auto delivery = std::make_shared<PendingMailDelivery>();
+            delivery->mail.reset(m);
+            for (auto const& [itemGuid, item] : m_items)
+                delivery->items.push_back(item);
+
+            m_items.clear();
+
+            // mt-check: allow MT030 the delivery owns the mail and items alone; no other thread can free them
+            sMapMgr->AtTickEnd([receiverGuid = pReceiver->GetGUID(), deliver_time, delivery]()
+            {
+                // mt-check: allow MT031 the receiver can be on any map or loading one, as the direct path allows
+                Player* receiver = ObjectAccessor::FindConnectedPlayer(receiverGuid);
+                if (!receiver)
+                    return;
+
+                receiver->AddMail(delivery->mail.release());
+                for (Item* item : delivery->items)
+                    receiver->AddMItem(item);
+
+                delivery->items.clear();
+                receiver->AddNewMailDeliverTime(deliver_time);
+            });
+            return;
+        }
 
         pReceiver->AddMail(m);                           // to insert new mail to beginning of maillist
 

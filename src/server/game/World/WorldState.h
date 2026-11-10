@@ -22,6 +22,8 @@
 #include "Player.h"
 #include "WorldStateDefines.h"
 #include <atomic>
+#include <mutex>
+#include <shared_mutex>
 
 enum WorldStateCondition
 {
@@ -296,6 +298,9 @@ class WorldState
         void HandlePlayerLeaveZone(Player* player, AreaTableIDs zoneId);
         bool IsConditionFulfilled(uint32 conditionId, uint32 state = WORLD_STATE_CONDITION_STATE_NONE) const;
         void HandleConditionStateChange(WorldStateCondition conditionId, WorldStateConditionState state);
+        // These change state shared by every map and reach players on other maps. During a tick of maps updated in
+        // colour passes (MapThreading::IsMapUpdateRunning) they run on the world thread at the end of the tick;
+        // otherwise at once.
         void HandleExternalEvent(WorldStateEvent eventId, uint32 param);
         void Update(uint32 diff);
         void AddSunwellGateProgress(uint32 questId);
@@ -308,8 +313,15 @@ class WorldState
         void HandleSunwellGateTransition(uint32 newGate);
         void SetSunwellGateCounter(SunwellGateCounters index, uint32 value);
     private:
+        void HandleExternalEventNow(WorldStateEvent eventId, uint32 param);
+        void AddSunwellGateProgressNow(uint32 questId);
+        void AddSunsReachProgressNow(uint32 questId);
+
         typedef std::map<uint32, uint64> WorldStatesMap;
-        WorldStatesMap _worldstates;
+        // Map scripts and conditions read and write world states from every map thread
+        mutable std::shared_mutex _worldstatesLock;
+        // mt-check: allow MT010 every access holds _worldstatesLock
+        WorldStatesMap _worldstates;                // guarded by _worldstatesLock
         void SendWorldstateUpdate(std::mutex& mutex, GuidVector const& guids, uint32 value, uint32 worldStateId);
         void StopSunsReachPhase(bool forward);
         void StartSunsReachPhase(bool initial = false);

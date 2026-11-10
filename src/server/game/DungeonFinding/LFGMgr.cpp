@@ -31,6 +31,8 @@
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
 #include "Language.h"
+#include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -2335,6 +2337,24 @@ namespace lfg
        @param[in]     dungeonId Dungeonid
     */
     void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* currMap)
+    {
+        // The LFG update and other maps' threads use the LFG state beside this one. With one thread per map no
+        // tick holds a running map update, so this runs at once.
+        if (currMap && MapThreading::IsMapUpdateRunning())
+        {
+            sMapMgr->AtTickEnd([gguid, dungeonId, mapId = currMap->GetId(), instanceId = currMap->GetInstanceId()]()
+            {
+                // Players are rewarded only on the map the dungeon was finished on, so a map gone by now rewards nobody
+                if (Map const* map = sMapMgr->FindMap(mapId, instanceId))
+                    sLFGMgr->FinishDungeonNow(gguid, dungeonId, map);
+            });
+            return;
+        }
+
+        FinishDungeonNow(gguid, dungeonId, currMap);
+    }
+
+    void LFGMgr::FinishDungeonNow(ObjectGuid gguid, const uint32 dungeonId, Map const* currMap)
     {
         uint32 gDungeonId = GetDungeon(gguid);
         if (gDungeonId != dungeonId)

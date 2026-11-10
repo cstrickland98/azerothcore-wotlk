@@ -20,11 +20,13 @@
 #include "GameEventMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "Player.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
 #include "UnitAI.h"
 #include "Weather.h"
+#include "World.h"
 #include "WorldState.h"
 #include "WorldConfig.h"
 #include "WorldStateDefines.h"
@@ -148,6 +150,7 @@ void WorldState::LoadWorldStates()
         return;
     }
 
+    std::unique_lock<std::shared_mutex> guard(_worldstatesLock);
     do
     {
         Field* fields = result->Fetch();
@@ -161,6 +164,8 @@ void WorldState::LoadWorldStates()
 // Setting a worldstate will save it to DB
 void WorldState::setWorldState(uint32 index, uint64 timeValue)
 {
+    std::unique_lock<std::shared_mutex> guard(_worldstatesLock);
+
     // Crossrealm nodes must not persist worldstates: their CharacterDatabase is
     // the routing proxy and the write would land in an arbitrary realm DB. The
     // in-memory value still has to be updated so read-modify-write users
@@ -189,6 +194,7 @@ void WorldState::setWorldState(uint32 index, uint64 timeValue)
 
 uint64 WorldState::getWorldState(uint32 index) const
 {
+    std::shared_lock<std::shared_mutex> guard(_worldstatesLock);
     auto const& itr = _worldstates.find(index);
     return itr != _worldstates.end() ? itr->second : 0;
 }
@@ -270,6 +276,19 @@ Map* WorldState::GetMap(uint32 mapId, Position const& invZone)
 }
 
 void WorldState::HandleExternalEvent(WorldStateEvent eventId, uint32 param)
+{
+    // While maps update in colour passes, the players this buffs belong to other threads. With one thread per map
+    // no tick holds a running map update, so this runs at once.
+    if (MapThreading::IsMapUpdateRunning())
+    {
+        sMapMgr->AtTickEnd([eventId, param]() { sWorldState->HandleExternalEventNow(eventId, param); });
+        return;
+    }
+
+    HandleExternalEventNow(eventId, param);
+}
+
+void WorldState::HandleExternalEventNow(WorldStateEvent eventId, uint32 param)
 {
     std::lock_guard<std::mutex> guard(_mutex);
     switch (eventId)
@@ -573,6 +592,19 @@ enum WorldStateSunsReachQuests
 };
 
 void WorldState::AddSunsReachProgress(uint32 questId)
+{
+    // Counters, phase changes and game events shared by every map: on the world thread while maps update in colour
+    // passes, as HandleExternalEvent
+    if (MapThreading::IsMapUpdateRunning())
+    {
+        sMapMgr->AtTickEnd([questId]() { sWorldState->AddSunsReachProgressNow(questId); });
+        return;
+    }
+
+    AddSunsReachProgressNow(questId);
+}
+
+void WorldState::AddSunsReachProgressNow(uint32 questId)
 {
     uint32 counter = 0;
     int32 otherCounter = -1;
@@ -1149,6 +1181,18 @@ enum WorldStateSunwellGateQuests
 };
 
 void WorldState::AddSunwellGateProgress(uint32 questId)
+{
+    // As AddSunsReachProgress
+    if (MapThreading::IsMapUpdateRunning())
+    {
+        sMapMgr->AtTickEnd([questId]() { sWorldState->AddSunwellGateProgressNow(questId); });
+        return;
+    }
+
+    AddSunwellGateProgressNow(questId);
+}
+
+void WorldState::AddSunwellGateProgressNow(uint32 questId)
 {
     uint32 counter = 0;
     int32 worldState = 0;

@@ -23,6 +23,7 @@
 #include "CreatureAIImpl.h"
 #include "DBCEnums.h"
 #include "SpinLock.h"
+#include <mutex>
 #include <unordered_map>
 
 typedef std::map<uint32, Battleground*> BattlegroundContainer;
@@ -156,6 +157,9 @@ private:
 
     std::vector<uint64> m_QueueUpdateScheduler;   // filled from map threads (a battleground losing a player), drained by Update
     Acore::SpinLock m_QueueUpdateSchedulerLock;
+    // Battleground maps add and remove themselves from the free-slot queues while other maps update; the queue
+    // update walks them on the world thread between ticks (GetBGFreeSlotQueueStore), when no map writes
+    std::mutex m_BGFreeSlotQueueLock;
     bool   m_ArenaTesting;
     bool   m_Testing;
     Seconds m_NextAutoDistributionTime;

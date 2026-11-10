@@ -25,6 +25,7 @@
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -136,6 +137,26 @@ void GameEventMgr::StartInternalEvent(uint16 eventId)
 
 bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
 {
+    // While maps update in colour passes, map threads read the event state beside this one, and starting an event
+    // spawns on every map. With one thread per map no tick holds a running map update, so this runs at once.
+    if (MapThreading::IsMapUpdateRunning())
+    {
+        // Another call queued in the same tick may have changed the event first; then this one is dropped, as the
+        // caller would have seen the new state had the first call run at once
+        bool const wasActive = IsActiveEvent(eventId);
+        sMapMgr->AtTickEnd([eventId, overwrite, wasActive]()
+        {
+            if (sGameEventMgr->IsActiveEvent(eventId) == wasActive)
+                sGameEventMgr->StartEventNow(eventId, overwrite);
+        });
+        return false;
+    }
+
+    return StartEventNow(eventId, overwrite);
+}
+
+bool GameEventMgr::StartEventNow(uint16 eventId, bool overwrite)
+{
     if (sDisableMgr->IsDisabledFor(DISABLE_TYPE_GAME_EVENT, eventId, nullptr) && !overwrite)
         return false;
 
@@ -192,6 +213,23 @@ bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
 }
 
 void GameEventMgr::StopEvent(uint16 eventId, bool overwrite)
+{
+    if (MapThreading::IsMapUpdateRunning())
+    {
+        // As in StartEvent: dropped when a call queued before it changed the event
+        bool const wasActive = IsActiveEvent(eventId);
+        sMapMgr->AtTickEnd([eventId, overwrite, wasActive]()
+        {
+            if (sGameEventMgr->IsActiveEvent(eventId) == wasActive)
+                sGameEventMgr->StopEventNow(eventId, overwrite);
+        });
+        return;
+    }
+
+    StopEventNow(eventId, overwrite);
+}
+
+void GameEventMgr::StopEventNow(uint16 eventId, bool overwrite)
 {
     GameEventData& data = _gameEvent[eventId];
     bool serverwide_evt = data.State != GAMEEVENT_NORMAL && data.State != GAMEEVENT_INTERNAL;
@@ -1324,10 +1362,10 @@ uint32 GameEventMgr::Update()                               // return the next e
         // start the event
         // returns true the started event completed
         // in that case, initiate next update in 1 second
-        if (StartEvent(*itr))
+        if (StartEventNow(*itr, false))
             nextEventDelay = 0;
     for (std::set<uint16>::iterator itr = deactivate.begin(); itr != deactivate.end(); ++itr)
-        StopEvent(*itr);
+        StopEventNow(*itr, false);
 
     LOG_DEBUG("gameevent", "Next game event check in {} seconds.", nextEventDelay + 1);
     return (nextEventDelay + 1) * IN_MILLISECONDS;           // Add 1 second to be sure event has started/stopped at next call
@@ -1790,53 +1828,69 @@ GameEventMgr::GameEventMgr() : _isSystemInit(false)
 void GameEventMgr::HandleQuestComplete(uint32 quest_id)
 {
     // translate the quest to event and condition
+    // _questToEventConditions is only written while loading, so any thread may look the quest up
     QuestIdToEventConditionMap::iterator itr = _questToEventConditions.find(quest_id);
     // quest is registered
-    if (itr != _questToEventConditions.end())
+    if (itr == _questToEventConditions.end())
+        return;
+
+    uint16 const eventId = itr->second.EventId;
+    uint32 const condition = itr->second.Condition;
+    float const num = itr->second.Num;
+
+    if (MapThreading::IsMapUpdateRunning())
     {
-        uint16 eventId = itr->second.EventId;
-        uint32 condition = itr->second.Condition;
-        float num = itr->second.Num;
-
-        // the event is not active, so return, don't increase condition finishes
-        if (!IsActiveEvent(eventId))
-            return;
-        // not in correct phase, return
-        if (_gameEvent[eventId].State != GAMEEVENT_WORLD_CONDITIONS)
-            return;
-        GameEventConditionMap::iterator citr = _gameEvent[eventId].Conditions.find(condition);
-        // condition is registered
-        if (citr != _gameEvent[eventId].Conditions.end())
+        sMapMgr->AtTickEnd([eventId, condition, num]()
         {
-            // increase the done count, only if less then the req
-            if (citr->second.Done < citr->second.ReqNum)
+            sGameEventMgr->HandleQuestCompleteNow(eventId, condition, num);
+        });
+        return;
+    }
+
+    HandleQuestCompleteNow(eventId, condition, num);
+}
+
+void GameEventMgr::HandleQuestCompleteNow(uint16 eventId, uint32 condition, float num)
+{
+    // the event is not active, so return, don't increase condition finishes
+    if (!IsActiveEvent(eventId))
+        return;
+    // not in correct phase, return
+    if (_gameEvent[eventId].State != GAMEEVENT_WORLD_CONDITIONS)
+        return;
+    GameEventConditionMap::iterator citr = _gameEvent[eventId].Conditions.find(condition);
+    // condition is registered
+    if (citr != _gameEvent[eventId].Conditions.end())
+    {
+        // increase the done count, only if less then the req
+        if (citr->second.Done < citr->second.ReqNum)
+        {
+            citr->second.Done += num;
+            // check max limit
+            if (citr->second.Done > citr->second.ReqNum)
+                citr->second.Done = citr->second.ReqNum;
+            // save the change to db
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+
+            CharacterDatabasePreparedStatement* stmt =
+                CharacterDatabase.GetPreparedStatement(CHAR_DEL_GAME_EVENT_CONDITION_SAVE);
+            stmt->SetData(0, uint8(eventId));
+            stmt->SetData(1, condition);
+            trans->Append(stmt);
+
+            stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_GAME_EVENT_CONDITION_SAVE);
+            stmt->SetData(0, uint8(eventId));
+            stmt->SetData(1, condition);
+            stmt->SetData(2, citr->second.Done);
+            trans->Append(stmt);
+            CharacterDatabase.CommitTransaction(trans);
+            // check if all conditions are met, if so, update the event state
+            if (CheckOneGameEventConditions(eventId))
             {
-                citr->second.Done += num;
-                // check max limit
-                if (citr->second.Done > citr->second.ReqNum)
-                    citr->second.Done = citr->second.ReqNum;
-                // save the change to db
-                CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
-                CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GAME_EVENT_CONDITION_SAVE);
-                stmt->SetData(0, uint8(eventId));
-                stmt->SetData(1, condition);
-                trans->Append(stmt);
-
-                stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_GAME_EVENT_CONDITION_SAVE);
-                stmt->SetData(0, uint8(eventId));
-                stmt->SetData(1, condition);
-                stmt->SetData(2, citr->second.Done);
-                trans->Append(stmt);
-                CharacterDatabase.CommitTransaction(trans);
-                // check if all conditions are met, if so, update the event state
-                if (CheckOneGameEventConditions(eventId))
-                {
-                    // changed, save to DB the gameevent state
-                    SaveWorldEventStateToDB(eventId);
-                    // force update events to set timer
-                    sWorld->ForceGameEventUpdate();
-                }
+                // changed, save to DB the gameevent state
+                SaveWorldEventStateToDB(eventId);
+                // force update events to set timer
+                sWorld->ForceGameEventUpdate();
             }
         }
     }

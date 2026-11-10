@@ -1757,6 +1757,10 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
     //clamp amount to MAX_MONEY_AMOUNT, Players can't hold more than that anyway
     amount = std::min(amount, uint32(MAX_MONEY_AMOUNT));
 
+    // Repairs pay from the bank on the repairing member's map thread, so members on two maps can withdraw at once:
+    // the check and the withdrawal hold the members lock, which also guards the bank log
+    std::lock_guard<std::recursive_mutex> guard(_membersLock);
+
     if (m_bankMoney < amount)                               // Not enough money in bank
         return false;
 

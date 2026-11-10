@@ -7665,22 +7665,23 @@ uint32 ObjectMgr::GenerateAuctionID()
 
 uint64 ObjectMgr::GenerateEquipmentSetGuid()
 {
-    if (_equipmentSetGuid >= uint64(0xFFFFFFFFFFFFFFFELL))
+    uint64 const setGuid = _equipmentSetGuid.fetch_add(1, std::memory_order_relaxed);
+    if (setGuid >= uint64(0xFFFFFFFFFFFFFFFELL))
     {
         LOG_ERROR("server.worldserver", "EquipmentSet guid overflow!! Can't continue, shutting down server. ");
         World::StopNow(ERROR_EXIT_CODE);
     }
-    return _equipmentSetGuid++;
+    return setGuid;
 }
 
 uint32 ObjectMgr::GenerateMailID()
 {
+    std::lock_guard<std::mutex> guard(_mailIdMutex);
     if (_mailId >= 0xFFFFFFFE)
     {
         LOG_ERROR("server.worldserver", "Mail ids overflow!! Can't continue, shutting down server. ");
         World::StopNow(ERROR_EXIT_CODE);
     }
-    std::lock_guard<std::mutex> guard(_mailIdMutex);
     return _mailId++;
 }
 

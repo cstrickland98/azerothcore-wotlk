@@ -445,7 +445,9 @@ namespace lfg
         void Update(uint32 diff, uint8 task);
 
         // World.cpp
-        /// Finish the dungeon for the given group. All check are performed using internal lfg data
+        /// Finish the dungeon for the given group. All check are performed using internal lfg data.
+        /// LFG state is world-thread-only: during a tick of maps updated in colour passes
+        /// (MapThreading::IsMapUpdateRunning) the group finishes on the world thread at the end of the tick.
         void FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map const* currMap);
         /// Loads rewards for random dungeons
         void LoadRewards();
@@ -592,6 +594,7 @@ namespace lfg
         LFGDungeonData const* GetLFGDungeon(uint32 id);
 
     private:
+        void FinishDungeonNow(ObjectGuid gguid, uint32 dungeonId, Map const* currMap);
         TeamId GetTeam(ObjectGuid guid);
         void RestoreState(ObjectGuid guid, char const* debugMsg);
         void ClearState(ObjectGuid guid, char const* debugMsg);

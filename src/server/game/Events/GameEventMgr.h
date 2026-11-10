@@ -115,6 +115,9 @@ public:
     bool IsActiveEvent(uint16 eventId) { return (_activeEvents.find(eventId) != _activeEvents.end()); }
     uint32 StartSystem();
     void Initialize();
+    // The event state is world-thread-only. During a tick of maps updated in colour passes
+    // (MapThreading::IsMapUpdateRunning) these queue the change to the end of the tick, where it applies only if the
+    // event is still as active as the caller saw it, and StartEvent returns false; otherwise they run at once.
     void StartInternalEvent(uint16 event_id);
     bool StartEvent(uint16 event_id, bool overwrite = false);
     void StopEvent(uint16 event_id, bool overwrite = false);
@@ -125,6 +128,10 @@ public:
     [[nodiscard]] uint32 GetHolidayEventId(uint32 holidayId) const;
     [[nodiscard]] uint8 GetHolidayMainStage(uint32 holidayId) const;
 private:
+    bool StartEventNow(uint16 eventId, bool overwrite);
+    void StopEventNow(uint16 eventId, bool overwrite);
+    void HandleQuestCompleteNow(uint16 eventId, uint32 condition, float num);
+
     void LoadEvents();
     void LoadEventSaveData();
     void LoadEventPrerequisiteData();

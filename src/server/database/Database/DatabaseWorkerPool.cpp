@@ -37,8 +37,33 @@
 #include <vector>
 
 #ifdef ACORE_DEBUG
+#include <algorithm>
 #include <boost/stacktrace.hpp>
+#include <mutex>
 #include <sstream>
+#include <unordered_set>
+
+namespace
+{
+    // Frames that name a sync query site: the pool's own frames, the caller, and a few of its callers
+    constexpr std::size_t SYNC_QUERY_SITE_FRAMES = 8;
+
+    // Whether trace is the first sync query seen from its site, so each site is logged once. Debug builds only, and
+    // only on threads that warn (map threads).
+    bool IsNewSyncQuerySite(boost::stacktrace::stacktrace const& trace)
+    {
+        std::size_t site = 0;
+        std::size_t const frames = std::min(trace.size(), SYNC_QUERY_SITE_FRAMES);
+        for (std::size_t i = 0; i < frames; ++i)
+            site = site * 31 + std::hash<void const*>()(trace[i].address());
+
+        static std::mutex lock;
+        // mt-check: allow MT020 every access holds the lock above; debug builds only
+        static std::unordered_set<std::size_t> seenSites;
+        std::lock_guard<std::mutex> guard(lock);
+        return seenSites.insert(site).second;
+    }
+}
 #endif
 
 template <class T>
@@ -478,9 +503,14 @@ T* DatabaseWorkerPool<T>::GetFreeConnection()
 #ifdef ACORE_DEBUG
     if (_warnSyncQueries)
     {
-        std::ostringstream ss;
-        ss << boost::stacktrace::stacktrace();
-        LOG_WARN("sql.performances", "Sync query at:\n{}", ss.str());
+        // Resolving symbols costs far more than capturing the frames, so only a new site is printed
+        boost::stacktrace::stacktrace const trace;
+        if (IsNewSyncQuerySite(trace))
+        {
+            std::ostringstream ss;
+            ss << trace;
+            LOG_WARN("sql.performances", "Sync query at (logged once per site):\n{}", ss.str());
+        }
     }
 #endif
 

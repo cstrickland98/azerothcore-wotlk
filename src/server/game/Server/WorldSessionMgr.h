@@ -23,6 +23,7 @@
 #include "IWorld.h"
 #include "LockedQueue.h"
 #include "ObjectGuid.h"
+#include <atomic>
 #include <list>
 #include <map>
 #include <unordered_map>
@@ -73,20 +74,26 @@ public:
     uint32 GetMaxQueuedSessionCount() const { return _maxQueuedSessionCount; }
     uint32 GetMaxActiveSessionCount() const { return _maxActiveSessionCount; }
     /// Get number of players
-    inline uint32 GetPlayerCount() const { return _playerCount; }
-    inline uint32 GetMaxPlayerCount() const { return _maxPlayerCount; }
+    inline uint32 GetPlayerCount() const { return _playerCount.load(std::memory_order_relaxed); }
+    inline uint32 GetMaxPlayerCount() const { return _maxPlayerCount.load(std::memory_order_relaxed); }
     /// Active session server limit
     void SetPlayerAmountLimit(uint32 limit) { _playerLimit = limit; }
     uint32 GetPlayerAmountLimit() const { return _playerLimit; }
 
-    /// Increase/Decrease number of players
+    /// Increase/Decrease number of players. Players are created and freed on map threads too (modules' bots).
     inline void IncreasePlayerCount()
     {
-        _playerCount++;
-        _maxPlayerCount = std::max(_maxPlayerCount, _playerCount);
+        uint32 const count = _playerCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        // compare_exchange_weak reloads max when another thread changed it first
+        uint32 max = _maxPlayerCount.load(std::memory_order_relaxed);
+        while (max < count)
+            if (_maxPlayerCount.compare_exchange_weak(max, count, std::memory_order_relaxed))
+                break;
     }
-    inline void DecreasePlayerCount() { _playerCount--; }
+    inline void DecreasePlayerCount() { _playerCount.fetch_sub(1, std::memory_order_relaxed); }
 
+    // During a tick of maps updated in colour passes (MapThreading::IsMapUpdateRunning), the packet is copied and
+    // sent on the world thread at the end of the tick, so the session list and the receivers are read there
     void SendGlobalMessage(WorldPacket const* packet, WorldSession* self = nullptr, TeamId teamId = TEAM_NEUTRAL);
     void SendGlobalGMMessage(WorldPacket const* packet, WorldSession* self = nullptr, TeamId teamId = TEAM_NEUTRAL);
     void SendServerMessage(ServerMessageType messageID, std::string stringParam = "", Player* player = nullptr);
@@ -94,6 +101,8 @@ public:
     void DoForAllOnlinePlayers(std::function<void(Player*)> exec);
 
 private:
+    void SendGlobalMessageNow(WorldPacket const* packet, WorldSession* self, TeamId teamId);
+
     LockedQueue<WorldSession*> _addSessQueue;
     void AddSession_(WorldSession* session);
 
@@ -110,8 +119,8 @@ private:
     uint32 _playerLimit;
     uint32 _maxActiveSessionCount;
     uint32 _maxQueuedSessionCount;
-    uint32 _playerCount;
-    uint32 _maxPlayerCount;
+    std::atomic<uint32> _playerCount;
+    std::atomic<uint32> _maxPlayerCount;
     uint32 _stalePruneTimer;
 };
 

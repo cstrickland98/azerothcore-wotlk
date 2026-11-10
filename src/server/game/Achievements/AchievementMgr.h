@@ -24,6 +24,7 @@
 #include "DatabaseEnv.h"
 #include "ObjectGuid.h"
 #include <map>
+#include <mutex>
 #include <string>
 
 typedef std::list<AchievementCriteriaEntry const*> AchievementCriteriaEntryList;
@@ -438,7 +439,10 @@ private:
     AchievementListByReferencedId _achievementListByReferencedId;
 
     typedef std::unordered_map<uint32 /*achievementId*/, SystemTimePoint /*completionTime*/> AllCompletedAchievements;
-    AllCompletedAchievements _allCompletedAchievements;
+    // Players on every map thread check and set realm firsts; a realm first must be seen by the next check at once
+    mutable std::mutex _allCompletedAchievementsLock;
+    // mt-check: allow MT010 every access holds _allCompletedAchievementsLock
+    AllCompletedAchievements _allCompletedAchievements;     // guarded by _allCompletedAchievementsLock
 
     AchievementRewards _achievementRewards;
     AchievementRewardLocales _achievementRewardLocales;
