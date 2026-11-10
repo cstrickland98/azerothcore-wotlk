@@ -382,6 +382,23 @@ public:
         else
             fn(target, other);
     }
+    // RunOnOwnerAtPassEnd on map, or fn now when there is no map (an object outside any map)
+    template<class Fn>
+    static void RunOnOwnerAtPassEnd(Map* map, WorldObject* target, Fn&& fn)
+    {
+        if (map)
+            map->RunOnOwnerAtPassEnd(target, std::forward<Fn>(fn));
+        else if (target)
+            fn(target);
+    }
+    template<class Fn>
+    static void RunOnOwnerAtPassEnd(Map* map, WorldObject* target, WorldObject* other, Fn&& fn)
+    {
+        if (map)
+            map->RunOnOwnerAtPassEnd(target, other, std::forward<Fn>(fn));
+        else if (target)
+            fn(target, other);
+    }
     // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
     // work that changes two objects with different owners as one operation.
     void AtPassEnd(std::function<void()> fn);
@@ -835,7 +852,8 @@ private:
     // summoner, nullptr when obj is its own) when obj stands in that task's owned area, otherwise its own grid's;
     // nullptr without a valid grid
     MapGridTask* GetUpdateTask(WorldObject const* obj, Unit const* root);
-    // Notes the controller group and formation of obj, a member with a serial lane of its own, in _serialLaneGroups
+    // Notes the controller group, formation and vehicle of obj, a member with a serial lane of its own, in
+    // _serialLaneGroups and _serialVehicles
     void NoteSerialLaneGroups(WorldObject const* obj);
     // The lane reasons obj takes from its groups this tick (MapThreading::LANE_FOLDED); root as for GetUpdateTask
     [[nodiscard]] uint8 GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const;
@@ -1031,6 +1049,9 @@ private:
     // Controller group roots and formations with a serial-lane member, found by BuildGridTasks on full ticks
     // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
     std::unordered_set<void const*> _serialLaneGroups;
+    // Outermost vehicle bases with a serial-lane passenger or base, found with _serialLaneGroups
+    // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
+    std::unordered_set<Unit const*> _serialVehicles;
     std::vector<WorldObject*> _updatableRemovals;
     std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick;   // see FindObjectForDeferredOp
     std::mutex _retiredLock;

@@ -52,6 +52,33 @@ namespace
     }
 }
 
+Transport::Transport() : GameObject()
+{
+    ApplyLaneReasons(MapThreading::LANE_TRANSPORT, MapThreading::LANE_TRANSPORT);
+}
+
+bool Transport::QueuePassengerChange(WorldObject* passenger, bool withAll, bool add)
+{
+    Map* map = FindMap();
+    if (!map || map->CanWriteNow(this))
+        return false;
+
+    map->RunOnOwner(this, [passengerGuid = passenger->GetGUID(), withAll, add](WorldObject* obj)
+    {
+        GameObject* go = obj->ToGameObject();
+        Transport* transport = go ? go->ToTransport() : nullptr;
+        WorldObject* found = transport ? obj->GetMap()->FindObjectForDeferredOp(passengerGuid) : nullptr;
+        if (!found)
+            return;
+
+        if (!add)
+            transport->RemovePassenger(found, withAll);
+        else if (found->IsInWorld())
+            transport->AddPassenger(found, withAll);
+    });
+    return true;
+}
+
 MotionTransport::MotionTransport() : Transport(), _transportInfo(nullptr), _isMoving(true), _pendingStop(false), _triggeredArrivalEvent(false), _triggeredDepartureEvent(false), _passengersLoaded(false), _delayedTeleport(false),
     _requiresFirstDepartureSync(false), _firstDepartureTime(transportStartDate)
 {
@@ -349,6 +376,10 @@ void MotionTransport::UpdatePosition(float x, float y, float z, float o)
 
 void MotionTransport::AddPassenger(WorldObject* passenger, bool withAll)
 {
+    if (QueuePassengerChange(passenger, withAll, true))
+        return;
+
+    MT_ASSERT_WRITABLE(this);
     std::lock_guard<std::mutex> guard(Lock);
     if (_passengers.insert(passenger).second)
     {
@@ -378,6 +409,10 @@ void MotionTransport::AddPassenger(WorldObject* passenger, bool withAll)
 
 void MotionTransport::RemovePassenger(WorldObject* passenger, bool withAll)
 {
+    if (QueuePassengerChange(passenger, withAll, false))
+        return;
+
+    MT_ASSERT_WRITABLE(this);
     std::lock_guard<std::mutex> guard(Lock);
     if (_passengers.erase(passenger) || _staticPassengers.erase(passenger))
     {
@@ -1127,6 +1162,10 @@ void StaticTransport::UpdatePassengerPositions()
 
 void StaticTransport::AddPassenger(WorldObject* passenger, bool withAll)
 {
+    if (QueuePassengerChange(passenger, withAll, true))
+        return;
+
+    MT_ASSERT_WRITABLE(this);
     if (_passengers.insert(passenger).second)
     {
         if (Player* plr = passenger->ToPlayer())
@@ -1151,6 +1190,10 @@ void StaticTransport::AddPassenger(WorldObject* passenger, bool withAll)
 
 void StaticTransport::RemovePassenger(WorldObject* passenger, bool withAll)
 {
+    if (QueuePassengerChange(passenger, withAll, false))
+        return;
+
+    MT_ASSERT_WRITABLE(this);
     if (_passengers.erase(passenger))
     {
         if (Player* plr = passenger->ToPlayer())

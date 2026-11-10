@@ -3907,11 +3907,11 @@ void Unit::_RemoveAuraFromUpdateList(Aura* aura)
 void Unit::_DeleteRemovedAuras(bool ownerDestroyed)
 {
     // An aura whose removal had to queue the unapply of a far target's application to the map
-    // phase's serial step (Aura::QueueRemoteUnapply) is still referenced by that op: keep it
-    // until the next update. Never the case outside a parallel phase.
+    // phase's serial step (Aura::QueueRemoteUnapply), or with a periodic tick queued there, is still
+    // referenced by that op: keep it until the next update. Never the case outside a parallel phase.
     for (AuraList::iterator itr = m_removedAuras.begin(); itr != m_removedAuras.end();)
     {
-        if ((*itr)->HasPendingRemoteUnapply())
+        if ((*itr)->HasPendingRemoteUnapply() || (*itr)->HasPendingDeferredTick())
         {
             ++itr;
             continue;
@@ -3996,10 +3996,12 @@ void Unit::_UpdateSpells(uint32 time)
     }
 
     // remove expired auras - do that after updates(used in scripts?)
+    // An aura with a tick queued to the end of the colour pass is removed there, after the tick
+    // (Aura::ReleaseDeferredTick)
     for (std::size_t i = 0; i < m_auraUpdateList.size();)
     {
         Aura* aura = m_auraUpdateList[i];
-        if (aura->IsExpired())
+        if (aura->IsExpired() && !aura->HasPendingDeferredTick())
             RemoveOwnedAura(aura, AURA_REMOVE_BY_EXPIRE);
         else if (aura->GetSpellInfo()->IsChanneled() && aura->GetCasterGUID() != GetGUID() && !ObjectAccessor::GetWorldObject(*this, aura->GetCasterGUID()))
             RemoveOwnedAura(aura, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
@@ -11717,8 +11719,13 @@ void Unit::setDeathState(DeathState s, bool despawn)
         SetUInt32Value(UNIT_NPC_EMOTESTATE, 0);
 
         // players in instance don't have ZoneScript, but they have InstanceScript
+        // A zone script is shared by every grid of its zone: in a colour pass it hears of the death at the pass end
         if (ZoneScript* zoneScript = GetZoneScript() ? GetZoneScript() : (ZoneScript*)GetInstanceScript())
-            zoneScript->OnUnitDeath(this);
+            Map::RunOnOwnerAtPassEnd(FindMap(), this, [zoneScript](WorldObject* obj)
+            {
+                if (Unit* unit = obj->ToUnit())
+                    zoneScript->OnUnitDeath(unit);
+            });
     }
     else if (s == DeathState::JustRespawned)
     {
@@ -14374,14 +14381,23 @@ namespace
                     sScriptMgr->OnPlayerCreatureKillCredit(player, victim->ToCreature());
                 break;
             case KillerStage::OutdoorPvP:
+                // The zone scripts are shared by every grid of their zone: in a colour pass they hear of the kill at
+                // the end of the pass
                 if (player)
-                {
-                    if (OutdoorPvP* pvp = player->GetOutdoorPvP())
-                        pvp->HandleKill(player, victim);
+                    Map::RunOnOwnerAtPassEnd(player->FindMap(), player, victim, [](WorldObject* playerObj,
+                        WorldObject* victimObj)
+                    {
+                        Player* killerPlayer = playerObj->ToPlayer();
+                        Unit* killed = victimObj ? victimObj->ToUnit() : nullptr;
+                        if (!killerPlayer || !killed)
+                            return;
 
-                    if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(player->GetZoneId()))
-                        bf->HandleKill(player, victim);
-                }
+                        if (OutdoorPvP* pvp = killerPlayer->GetOutdoorPvP())
+                            pvp->HandleKill(killerPlayer, killed);
+
+                        if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(killerPlayer->GetZoneId()))
+                            bf->HandleKill(killerPlayer, killed);
+                    });
                 break;
             case KillerStage::PvPKillHooks:
                 if (Player* killerPlr = killer ? killer->ToPlayer() : nullptr)

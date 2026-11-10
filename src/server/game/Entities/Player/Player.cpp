@@ -4740,7 +4740,12 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     uint32 newzone, newarea;
     GetZoneAndAreaId(newzone, newarea);
     UpdateZone(newzone, newarea, true);
-    sOutdoorPvPMgr->HandlePlayerResurrects(this, newzone);
+    // The outdoor PvP scripts are shared by every grid of their zone: in a colour pass they hear of it at the pass end
+    Map::RunOnOwnerAtPassEnd(FindMap(), this, [newzone](WorldObject* obj)
+    {
+        if (Player* player = obj->ToPlayer())
+            sOutdoorPvPMgr->HandlePlayerResurrects(player, newzone);
+    });
 
     if (Battleground* bg = GetBattleground())
         bg->HandlePlayerResurrect(this);

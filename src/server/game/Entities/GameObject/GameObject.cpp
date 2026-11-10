@@ -240,8 +240,14 @@ void GameObject::AddToWorld()
     ///- Register the gameobject for guid lookup
     if (!IsInWorld())
     {
-        if (m_zoneScript)
-            m_zoneScript->OnGameObjectCreate(this);
+        // A zone script is shared by every grid of its zone: in a colour pass it hears of the gameobject at the end
+        // of the pass, once it is in the world
+        if (ZoneScript* zoneScript = m_zoneScript)
+            GetMap()->RunOnOwnerAtPassEnd(this, [zoneScript](WorldObject* obj)
+            {
+                if (GameObject* go = obj->ToGameObject())
+                    zoneScript->OnGameObjectCreate(go);
+            });
 
         {
             auto storeGuard = GetMap()->LockObjectsStoreForWrite();
@@ -273,8 +279,13 @@ void GameObject::RemoveFromWorld()
     {
         sScriptMgr->OnGameObjectRemoveWorld(this);
 
-        if (m_zoneScript)
-            m_zoneScript->OnGameObjectRemove(this);
+        // At the end of a colour pass, as OnGameObjectCreate; the gameobject is found there out of the world
+        if (ZoneScript* zoneScript = m_zoneScript)
+            GetMap()->RunOnOwnerAtPassEnd(this, [zoneScript](WorldObject* obj)
+            {
+                if (GameObject* go = obj->ToGameObject())
+                    zoneScript->OnGameObjectRemove(go);
+            });
 
         RemoveFromOwner();
 
@@ -434,6 +445,10 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
     Object::_Create(guidlow, goinfo->entry, HighGuid::GameObject);
 
     m_goInfo = goinfo;
+
+    // Also a transport-type gameobject that is not a Transport (those set it in their constructor)
+    if (IsTransport())
+        SetLaneReasons(MapThreading::LANE_TRANSPORT, MapThreading::LANE_TRANSPORT);
 
     if (goinfo->type >= MAX_GAMEOBJECT_TYPE)
     {
@@ -2284,12 +2299,23 @@ void GameObject::Use(Unit* user)
         return;
 
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+    // The outdoor PvP scripts are shared by every grid of their zone: in a colour pass they hear of the spell at the
+    // end of the pass
     if (!spellInfo)
     {
-        if (!user->IsPlayer() || !sOutdoorPvPMgr->HandleCustomSpell(user->ToPlayer(), spellId, this))
-            LOG_ERROR("entities.gameobject", "WORLD: unknown spell id {} at use action for gameobject (Entry: {} GoType: {})", spellId, GetEntry(), GetGoType());
-        else
-            LOG_DEBUG("outdoorpvp", "WORLD: {} non-dbc spell was handled by OutdoorPvP", spellId);
+        Map::RunOnOwnerAtPassEnd(FindMap(), user, this, [spellId](WorldObject* userObj, WorldObject* goObj)
+        {
+            GameObject* go = goObj ? goObj->ToGameObject() : nullptr;
+            if (!go)
+                return;
+
+            Player* player = userObj->ToPlayer();
+            if (!player || !sOutdoorPvPMgr->HandleCustomSpell(player, spellId, go))
+                LOG_ERROR("entities.gameobject", "WORLD: unknown spell id {} at use action for gameobject (Entry: {} "
+                    "GoType: {})", spellId, go->GetEntry(), go->GetGoType());
+            else
+                LOG_DEBUG("outdoorpvp", "WORLD: {} non-dbc spell was handled by OutdoorPvP", spellId);
+        });
         return;
     }
 
@@ -2297,7 +2323,11 @@ void GameObject::Use(Unit* user)
         triggeredFlags |= TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE;
 
     if (Player* player = user->ToPlayer())
-        sOutdoorPvPMgr->HandleCustomSpell(player, spellId, this);
+        Map::RunOnOwnerAtPassEnd(FindMap(), player, this, [spellId](WorldObject* playerObj, WorldObject* goObj)
+        {
+            if (GameObject* go = goObj ? goObj->ToGameObject() : nullptr)
+                sOutdoorPvPMgr->HandleCustomSpell(playerObj->ToPlayer(), spellId, go);
+        });
 
     if (spellCaster)
     {
@@ -2376,8 +2406,12 @@ void GameObject::EventInform(uint32 eventId)
     if (AI())
         AI()->EventInform(eventId);
 
-    if (m_zoneScript)
-        m_zoneScript->ProcessEvent(this, eventId);
+    // A zone script is shared by every grid of its zone: in a colour pass it hears of the event at the end of the pass
+    if (ZoneScript* zoneScript = m_zoneScript)
+        Map::RunOnOwnerAtPassEnd(FindMap(), this, [zoneScript, eventId](WorldObject* obj)
+        {
+            zoneScript->ProcessEvent(obj, eventId);
+        });
 }
 
 uint32 GameObject::GetScriptId() const

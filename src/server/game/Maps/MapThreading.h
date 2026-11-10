@@ -93,14 +93,20 @@ namespace MapThreading
         // A player with a client (not a headless session). Its session and update run first, in the serial
         // prologue, in the same order as with one thread: its packets reach every handler as they always did.
         LANE_REAL_PLAYER        = 0x04,
+        // An object an outdoor PvP or battlefield script stores or spawns: the script reads and changes it from its
+        // own update and hooks, which run outside the colour passes
+        LANE_ZONE_SCRIPT        = 0x08,
+        // A transport: its update moves passengers that stand in several grids, and boarding changes its passenger set
+        LANE_TRANSPORT          = 0x10,
         // Folded in when the grid tasks are built, because a member of the object's group is serial: the members
         // change each other directly, so the group runs in one lane, its most restrictive member's
+        LANE_VEHICLE            = 0x20,     // vehicle: its base and every passenger, nested vehicles included
         LANE_CONTROLLER_GROUP   = 0x40,     // controller group: charmer or owner or summoner, and the units it controls
         LANE_FORMATION          = 0x80      // creature formation
     };
 
     // The reasons Map::BuildGridTasks folds in; every other reason is the object's own (WorldObject::SetLaneReasons)
-    constexpr uint8 LANE_FOLDED = LANE_CONTROLLER_GROUP | LANE_FORMATION;
+    constexpr uint8 LANE_FOLDED = LANE_VEHICLE | LANE_CONTROLLER_GROUP | LANE_FORMATION;
 
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr

@@ -1567,8 +1567,18 @@ void Spell::EffectSendEvent(SpellEffIndex effIndex)
 
     LOG_DEBUG("spells.aura", "Spell ScriptStart {} for spellid {} in EffectSendEvent ", m_spellInfo->Effects[effIndex].MiscValue, m_spellInfo->Id);
 
+    // A zone script is shared by every grid of its zone: in a colour pass it hears of the event at the end of the pass
     if (ZoneScript* zoneScript = m_caster->GetZoneScript())
-        zoneScript->ProcessEvent(target, m_spellInfo->Effects[effIndex].MiscValue);
+    {
+        uint32 const eventId = m_spellInfo->Effects[effIndex].MiscValue;
+        if (target)
+            Map::RunOnOwnerAtPassEnd(target->FindMap(), target, [zoneScript, eventId](WorldObject* obj)
+            {
+                zoneScript->ProcessEvent(obj, eventId);
+            });
+        else
+            m_caster->GetMap()->AtPassEnd([zoneScript, eventId]() { zoneScript->ProcessEvent(nullptr, eventId); });
+    }
     else if (InstanceScript* instanceScript = m_caster->GetInstanceScript())    // needed in case Player is the caster
         instanceScript->ProcessEvent(target, m_spellInfo->Effects[effIndex].MiscValue);
 

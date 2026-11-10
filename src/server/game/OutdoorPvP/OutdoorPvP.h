@@ -127,6 +127,12 @@ public:
 
     void AddGO(uint32 type, ObjectGuid::LowType guid, uint32 entry = 0);
     void AddCre(uint32 type, ObjectGuid::LowType guid, uint32 entry = 0);
+    // Whether the objective spawned the gameobject or creature with this spawn id (AddGO, AddCre)
+    [[nodiscard]] bool HasObjectSpawn(ObjectGuid::LowType spawnId) const { return _objectTypes.count(spawnId) != 0; }
+    [[nodiscard]] bool HasCreatureSpawn(ObjectGuid::LowType spawnId) const
+    {
+        return _creatureTypes.count(spawnId) != 0;
+    }
 
     bool SetCapturePointData(uint32 entry, uint32 map, float x, float y, float z, float o = 0,
                              float rotation0 = 0, float rotation1 = 0, float rotation2 = 0, float rotation3 = 0);

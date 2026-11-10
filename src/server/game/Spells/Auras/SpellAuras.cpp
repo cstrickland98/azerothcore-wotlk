@@ -18,6 +18,7 @@
 #include "ArenaSpectator.h"
 #include "CellImpl.h"
 #include "Common.h"
+#include "DynamicObject.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
@@ -431,6 +432,7 @@ Aura::~Aura()
 
     ASSERT(m_applications.Lock()->map.empty());
     ASSERT(!m_pendingRemoteUnapplies);
+    ASSERT(!m_pendingDeferredTicks);
     _DeleteRemovedApplications(true);
 }
 
@@ -641,6 +643,19 @@ void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode
     });
     // deferred ops run in queue order: this runs after the unapply above (or in its place when the target is gone)
     map->DeferToPhaseEnd([this]() { --m_pendingRemoteUnapplies; });
+}
+
+void Aura::ReleaseDeferredTick()
+{
+    ASSERT(m_pendingDeferredTicks);
+    if (--m_pendingDeferredTicks || IsRemoved() || !IsExpired())
+        return;
+
+    // The owner's update left the expiry to the last queued tick: removed now, right after that tick
+    if (Unit* unit = m_owner->ToUnit())
+        unit->RemoveOwnedAura(this, AURA_REMOVE_BY_EXPIRE);
+    else if (DynamicObject* dynObj = m_owner->ToDynObject())
+        dynObj->Remove();
 }
 
 // paladin auras of the same spell may coexist on a target (one per caster) so Aura Mastery works

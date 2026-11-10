@@ -1008,6 +1008,27 @@ namespace
 
         return root;
     }
+
+    // The outermost base of obj's vehicle: obj itself for a vehicle no other vehicle carries, nullptr when obj is
+    // neither a vehicle nor a passenger
+    Unit const* FindVehicleRoot(WorldObject const* obj)
+    {
+        Unit const* const unit = obj->ToUnit();
+        if (!unit || (!unit->GetVehicle() && !unit->GetVehicleKit()))
+            return nullptr;
+
+        Unit const* root = unit;
+        for (uint32 step = 0; step < MaxControllerChain; ++step)
+        {
+            Unit const* const base = root->GetVehicleBase();
+            if (!base || base == unit)
+                break;
+
+            root = base;
+        }
+
+        return root;
+    }
 }
 
 void Map::NoteSerialLaneGroups(WorldObject const* obj)
@@ -1018,6 +1039,9 @@ void Map::NoteSerialLaneGroups(WorldObject const* obj)
     if (Creature const* creature = obj->ToCreature())
         if (CreatureGroup const* formation = creature->GetFormation())
             _serialLaneGroups.insert(formation);
+
+    if (Unit const* vehicleRoot = FindVehicleRoot(obj))
+        _serialVehicles.insert(vehicleRoot);
 }
 
 uint8 Map::GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const
@@ -1033,6 +1057,10 @@ uint8 Map::GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const
     CreatureGroup const* formation = creature ? creature->GetFormation() : nullptr;
     if (formation && _serialLaneGroups.count(formation))
         folded |= MapThreading::LANE_FORMATION;
+
+    if (!_serialVehicles.empty())
+        if (Unit const* vehicleRoot = FindVehicleRoot(obj); vehicleRoot && _serialVehicles.count(vehicleRoot))
+            folded |= MapThreading::LANE_VEHICLE;
 
     return folded;
 }
@@ -1081,12 +1109,13 @@ void Map::BuildGridTasks(bool fullTick)
     int32 gridX = 0;
     int32 gridY = 0;
 
-    // A controller group or formation with a member in the serial lane runs serially as a whole, so it is found before
-    // any member is placed. The tasks are built before the first pass, so the folded lanes take effect at a pass
-    // boundary. Between full ticks only players update, with the lanes the last full tick gave them.
+    // A controller group, formation or vehicle with a member in the serial lane runs serially as a whole, so it is
+    // found before any member is placed. The tasks are built before the first pass, so the folded lanes take effect at
+    // a pass boundary. Between full ticks only players update, with the lanes the last full tick gave them.
     if (fullTick)
     {
         _serialLaneGroups.clear();
+        _serialVehicles.clear();
         for (MapReference const& ref : m_mapRefMgr)
             if (Player const* player = ref.GetSource(); player && player->IsInWorld()
                 && (player->GetLaneReasons() & ~MapThreading::LANE_FOLDED))
@@ -1124,13 +1153,7 @@ void Map::BuildGridTasks(bool fullTick)
             if (!obj->IsInWorld())
                 continue;
 
-            // Transports update alone: they relocate passengers that can stand in other tasks' grids
-            if (obj->IsGameObject() && obj->ToGameObject()->IsTransport())
-            {
-                _serialUpdatables.push_back(obj);
-                continue;
-            }
-
+            // Transports have a lane of their own (MapThreading::LANE_TRANSPORT)
             Unit const* const root = FindControllerRoot(obj);
             obj->ApplyLaneReasons(MapThreading::LANE_FOLDED, GetFoldedLaneReasons(obj, root));
 

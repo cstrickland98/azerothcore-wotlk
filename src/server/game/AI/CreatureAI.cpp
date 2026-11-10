@@ -410,8 +410,13 @@ bool CreatureAI::_EnterEvadeMode(EvadeReason /*why*/)
     me->ClearLastLeashExtensionTimePtr();
     me->SetCannotReachTarget();
 
+    // A zone script is shared by every grid of its zone: in a colour pass it hears of the evade at the end of the pass
     if (ZoneScript* zoneScript = me->GetZoneScript() ? me->GetZoneScript() : (ZoneScript*)me->GetInstanceScript())
-        zoneScript->OnCreatureEvade(me);
+        Map::RunOnOwnerAtPassEnd(me->FindMap(), me, [zoneScript](WorldObject* obj)
+        {
+            if (Creature* creature = obj->ToCreature())
+                zoneScript->OnCreatureEvade(creature);
+        });
 
     if (CreatureGroup* formation = me->GetFormation())
         formation->MemberEvaded(me);

@@ -21,6 +21,7 @@
 #include "Group.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
@@ -689,6 +690,15 @@ void OutdoorPvP::OnGameObjectCreate(GameObject* go)
     GoScriptPair sp(go->GetGUID().GetCounter(), go);
     _goScriptStore.insert(sp);
 
+    // The capture points and the objects they spawned are the ones this script changes
+    if (go->GetSpawnId())
+        for (auto const& [spawnId, capturePoint] : _capturePoints)
+            if (spawnId == go->GetSpawnId() || capturePoint->HasObjectSpawn(go->GetSpawnId()))
+            {
+                go->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+                break;
+            }
+
     if (go->GetGoType() != GAMEOBJECT_TYPE_CAPTURE_POINT)
     {
         return;
@@ -719,6 +729,15 @@ void OutdoorPvP::OnCreatureCreate(Creature* creature)
 {
     CreatureScriptPair sp(creature->GetGUID().GetCounter(), creature);
     _creatureScriptStore.insert(sp);
+
+    // The creatures the capture points spawned are the ones this script changes
+    if (creature->GetSpawnId())
+        for (auto const& [spawnId, capturePoint] : _capturePoints)
+            if (capturePoint->HasCreatureSpawn(creature->GetSpawnId()))
+            {
+                creature->SetLaneReasons(MapThreading::LANE_ZONE_SCRIPT, MapThreading::LANE_ZONE_SCRIPT);
+                break;
+            }
 }
 
 void OutdoorPvP::OnCreatureRemove(Creature* creature)

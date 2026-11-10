@@ -949,28 +949,26 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
                     continue;
 
                 // a target that left the owner's area this tick (teleported out of an area aura) belongs to
-                // another task now: its tick runs at the end of the pass, on the application found again there
-                // (the next target map update drops it). So does a tick from another unit when either carries aura
-                // scripts that run code on hits without an allowlist entry (a far caster's part is queued anyway).
+                // another task now: its tick runs at the end of the pass (the next target map update drops the
+                // application). So does a tick from another unit when either carries aura scripts that run code on
+                // hits without an allowlist entry (a far caster's part is queued anyway). The aura is held until
+                // then, so the tick lands as it would have here even when the aura expires or is removed meanwhile.
                 Unit* target = aurApp->GetTarget();
                 Map* map = target->FindMap();
                 if (map && (!map->CanWriteNow(target) || (caster && caster != target && map->CanWriteNow(caster)
                     && MapThreading::IsSerialInteraction(caster, target))))
                 {
-                    map->RunOnOwnerAtPassEnd(target, [spellId = GetId(), casterGuid = GetCasterGUID(),
-                        castItemGuid = GetBase()->GetCastItemGUID(), effIndex = GetEffIndex()](WorldObject* obj)
+                    // The held aura keeps this effect alive, and a removed application is freed on the next map
+                    // update at the earliest (DeferDelete)
+                    GetBase()->HoldForDeferredTick();
+                    // mt-check: allow MT030 the held aura keeps aurEff and aurApp alive until this ran
+                    map->AtPassEnd([map, aurEff = this, aurApp, targetGuid = target->GetGUID()]()
                     {
-                        Unit* unit = obj->ToUnit();
-                        if (!unit || !unit->IsInWorld())
-                            return;
+                        WorldObject* obj = map->FindObjectForDeferredOp(targetGuid);
+                        if (obj && obj->IsInWorld() && obj == aurApp->GetTarget())
+                            aurEff->PeriodicTick(aurApp, aurEff->GetCaster());
 
-                        AuraApplication* app = unit->GetAuraApplication(spellId, casterGuid, castItemGuid,
-                            uint8(1 << effIndex));
-                        if (!app || app->GetRemoveMode() || !app->HasEffect(effIndex))
-                            return;
-
-                        if (AuraEffect* aurEff = app->GetBase()->GetEffect(effIndex))
-                            aurEff->PeriodicTick(app, app->GetBase()->GetCaster());
+                        aurEff->GetBase()->ReleaseDeferredTick();
                     });
                     continue;
                 }
@@ -4106,7 +4104,13 @@ void AuraEffect::HandleAuraModEffectImmunity(AuraApplication const* aurApp, uint
                 bg->EventPlayerDroppedFlag(player);
         }
         else
-            sOutdoorPvPMgr->HandleDropFlag(player, GetSpellInfo()->Id);
+            // The outdoor PvP scripts are shared by every grid of their zone: in a colour pass they hear of the drop
+            // at the end of the pass
+            Map::RunOnOwnerAtPassEnd(player->FindMap(), player, [spellId = GetSpellInfo()->Id](WorldObject* obj)
+            {
+                if (Player* dropper = obj->ToPlayer())
+                    sOutdoorPvPMgr->HandleDropFlag(dropper, spellId);
+            });
     }
 }
 

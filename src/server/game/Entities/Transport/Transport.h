@@ -29,7 +29,7 @@ struct CreatureData;
 class Transport : public GameObject, public TransportBase
 {
 public:
-    Transport() : GameObject() {}
+    Transport();
     void CalculatePassengerPosition(float& x, float& y, float& z, float* o = nullptr) const override { TransportBase::CalculatePassengerPosition(x, y, z, o, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation()); }
     void CalculatePassengerOffset(float& x, float& y, float& z, float* o = nullptr) const override { TransportBase::CalculatePassengerOffset(x, y, z, o, GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation()); }
 
@@ -44,6 +44,11 @@ public:
     void SetPathProgress(uint32 val) { m_goValue.Transport.PathProgress = val; }
 
 protected:
+    // Boarding and leaving change the transport, which runs only in the serial steps (MapThreading::LANE_TRANSPORT):
+    // from a colour pass they run on the transport's owner at the end of the pass, with the passenger found again by
+    // GUID (also one that left the world meanwhile, so it still leaves). Returns whether the change was queued.
+    bool QueuePassengerChange(WorldObject* passenger, bool withAll, bool add);
+
     PassengerSet _passengers;
 };
 

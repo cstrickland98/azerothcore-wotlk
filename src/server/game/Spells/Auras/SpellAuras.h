@@ -256,6 +256,13 @@ public:
     // an unapply of an application whose target the running map task may not write was queued
     // to the phase's serial step; the aura must not be deleted before it ran (Unit::_DeleteRemovedAuras)
     bool HasPendingRemoteUnapply() const { return m_pendingRemoteUnapplies != 0; }
+    // A periodic tick of this aura was queued to the end of the colour pass (AuraEffect::Update). Until it ran the
+    // aura is not deleted (Unit::_DeleteRemovedAuras) nor removed on expiry by its owner's update, so the tick lands
+    // on the same effect and application as it would have inline, even as the aura's last tick.
+    bool HasPendingDeferredTick() const { return m_pendingDeferredTicks != 0; }
+    void HoldForDeferredTick() { ++m_pendingDeferredTicks; }
+    // Called by the queued tick once it ran; the last one removes an expired aura, as its owner's update would have
+    void ReleaseDeferredTick();
 
     void SetNeedClientUpdateForTargets() const;
     void HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, bool apply, bool onReapply);
@@ -364,6 +371,7 @@ protected:
     };
     Acore::Synchronized<Applications> m_applications;
     uint32 m_pendingRemoteUnapplies = 0;                // queued QueueRemoteUnapply ops not run yet (owner task / serial step only)
+    uint32 m_pendingDeferredTicks = 0;                  // queued periodic ticks not run yet (owner task / serial step)
 
     // whether the running map task may write target now (always true outside a parallel phase)
     bool CanWriteTargetNow(Unit const* target) const;

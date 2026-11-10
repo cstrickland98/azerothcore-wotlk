@@ -334,10 +334,14 @@ void Creature::AddToWorld()
             GetVehicleKit()->Install();
         }
 
-        if (GetZoneScript())
-        {
-            GetZoneScript()->OnCreatureCreate(this);
-        }
+        // A zone script is shared by every grid of its zone: in a colour pass it hears of the creature at the end of
+        // the pass
+        if (ZoneScript* zoneScript = GetZoneScript())
+            GetMap()->RunOnOwnerAtPassEnd(this, [zoneScript](WorldObject* obj)
+            {
+                if (Creature* creature = obj->ToCreature())
+                    zoneScript->OnCreatureCreate(creature);
+            });
 
         loot.sourceWorldObjectGUID = GetGUID();
 
@@ -351,8 +355,13 @@ void Creature::RemoveFromWorld()
     {
         sScriptMgr->OnCreatureRemoveWorld(this);
 
-        if (GetZoneScript())
-            GetZoneScript()->OnCreatureRemove(this);
+        // At the end of a colour pass, as OnCreatureCreate; the creature is found there out of the world
+        if (ZoneScript* zoneScript = GetZoneScript())
+            GetMap()->RunOnOwnerAtPassEnd(this, [zoneScript](WorldObject* obj)
+            {
+                if (Creature* creature = obj->ToCreature())
+                    zoneScript->OnCreatureRemove(creature);
+            });
 
         if (m_formation)
             sFormationMgr->RemoveCreatureFromGroup(m_formation, this);
