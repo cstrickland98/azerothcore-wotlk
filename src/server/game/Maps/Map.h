@@ -207,6 +207,7 @@ struct MapWorkerScratch
     uint32 heaviestTaskY{0};
     uint32 heaviestTaskPlayers{0};
     uint32 heaviestTaskAlliance{0}; // Alliance players among heaviestTaskPlayers
+    double passBusyMs{0.0};         // time this worker spent in grid tasks during the current pass
 
     // Grid of the task this worker is running (y * MAX_NUMBER_OF_GRIDS + x), -1 when idle. Read by the stall
     // report from another thread; makes the struct immovable, so the scratch vector is built at its final size.
@@ -749,6 +750,10 @@ private:
     // it is freed in FinishPhase instead.
     void DeleteCorpse(Corpse* corpse);
     void LogThreadingStats();
+    // Adds a finished pass's worker load to _passMetrics and clears each worker's pass time
+    void RecordPassLoad(double passMs);
+    // The per-minute report's figures from _passMetrics, logged and sent as metrics, then cleared
+    void LogPassMetrics(MapThreading::ViolationCounts const& violations);
 
     template<class T> void InitializeObject(T* obj);
     void AddCreatureToMoveList(Creature* c);
@@ -912,6 +917,7 @@ private:
     MapThreading::RetireList _retired;                      // guarded by _retiredLock; see FreeRetiredObjects
     MapThreadingStats _threadingStats;
     uint32 _threadingStatsTimer{0};
+    MapThreading::PassMetrics _passMetrics;                 // read and written by the map's update thread only
 
     mutable std::shared_mutex _objectsStoreLock;
     mutable std::mutex _corpseLock;

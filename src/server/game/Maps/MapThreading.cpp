@@ -22,6 +22,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapMgr.h"
+#include "Metric.h"
 #include "Object.h"
 #include "StringFormat.h"
 #include "World.h"
@@ -539,4 +540,121 @@ void MapThreading::Detail::Retire(RetiredObject const& retired, Map* ownMap, boo
     }
 
     sMapMgr->RetireToWorldDrain(retired);
+}
+
+MapThreading::ViolationCounts MapThreading::TakeViolationCounts(Map const* map)
+{
+    uint32 const mapId = map ? map->GetId() : 0;
+    std::vector<std::pair<std::string, uint64>> sites;
+
+    {
+        std::lock_guard<std::mutex> guard(ViolationLock);
+        for (auto& [site, entry] : ViolationSites)
+        {
+            auto itr = entry.sinceLastSummary.find(mapId);
+            if (itr == entry.sinceLastSummary.end() || !itr->second)
+                continue;
+
+            sites.emplace_back(site, itr->second);
+            itr->second = 0;
+        }
+    }
+
+    ViolationCounts counts;
+    if (sites.empty())
+    {
+        counts.summary = "none";
+        return counts;
+    }
+
+    auto const busiestFirst = [](auto const& a, auto const& b) { return a.second > b.second; };
+    std::sort(sites.begin(), sites.end(), busiestFirst);
+
+    // Sites are keyed "<rule> <site>"
+    std::unordered_map<std::string, uint64> byRule;
+    for (auto const& [site, count] : sites)
+    {
+        if (!counts.summary.empty())
+            counts.summary += ", ";
+
+        counts.summary += site + "=" + std::to_string(count);
+        byRule[site.substr(0, site.find(' '))] += count;
+    }
+
+    counts.byRule.assign(byRule.begin(), byRule.end());
+    std::sort(counts.byRule.begin(), counts.byRule.end(), busiestFirst);
+    return counts;
+}
+
+namespace
+{
+    constexpr uint32 TICK_END_REPORT_INTERVAL_MS = 60 * IN_MILLISECONDS;
+
+    struct QueueDepthProvider
+    {
+        std::string name;
+        std::function<std::size_t()> depth;
+    };
+
+    std::mutex QueueDepthProvidersLock;
+    // mt-check: allow MT020 every access holds QueueDepthProvidersLock
+    std::vector<QueueDepthProvider> QueueDepthProviders;
+
+    // What RecordTickEnd adds up between two reports
+    struct TickEndTotals
+    {
+        uint32 ticks = 0;
+        uint64 ops = 0;
+        std::size_t mostOps = 0;
+        double tickEndMs = 0.0;
+        double drainMs = 0.0;
+        uint32 elapsedMs = 0;
+    };
+
+    // mt-check: allow MT020 read and written only by RecordTickEnd, which MapMgr::Update calls on the world thread
+    TickEndTotals TickEndStats;
+}
+
+void MapThreading::RegisterQueueDepthProvider(std::string name, std::function<std::size_t()> depth)
+{
+    if (!depth)
+        return;
+
+    std::lock_guard<std::mutex> guard(QueueDepthProvidersLock);
+    QueueDepthProviders.push_back({ std::move(name), std::move(depth) });
+}
+
+void MapThreading::RecordTickEnd(std::size_t tickEndOps, double tickEndMs, double drainMs, uint32 diff)
+{
+    TickEndTotals& totals = TickEndStats;
+    ++totals.ticks;
+    totals.ops += tickEndOps;
+    totals.mostOps = std::max(totals.mostOps, tickEndOps);
+    totals.tickEndMs += tickEndMs;
+    totals.drainMs += drainMs;
+    totals.elapsedMs += diff;
+    if (totals.elapsedMs < TICK_END_REPORT_INTERVAL_MS)
+        return;
+
+    double const ticks = double(totals.ticks);
+    std::string queues;
+    {
+        std::lock_guard<std::mutex> guard(QueueDepthProvidersLock);
+        for (QueueDepthProvider const& provider : QueueDepthProviders)
+        {
+            uint64 const depth = provider.depth();
+            queues += Acore::StringFormat("{}{}={}", queues.empty() ? "" : ", ", provider.name, depth);
+            METRIC_VALUE("map_threading_queue_depth", depth, METRIC_TAG("queue", provider.name));
+        }
+    }
+
+    LOG_INFO("maps.threading", "Tick end ({} ticks): tick-end queue {} ops ({:.1f}/tick, most {}), {:.2f} ms/tick; "
+        "world drain {:.2f} ms/tick; queue depths: {}", totals.ticks, totals.ops, double(totals.ops) / ticks,
+        totals.mostOps, totals.tickEndMs / ticks, totals.drainMs / ticks, queues.empty() ? "none registered" : queues);
+
+    METRIC_VALUE("map_threading_tick_end_ops", totals.ops);
+    METRIC_VALUE("map_threading_tick_end_ms", totals.tickEndMs / ticks);
+    METRIC_VALUE("map_threading_world_drain_ms", totals.drainMs / ticks);
+
+    totals = TickEndTotals();
 }

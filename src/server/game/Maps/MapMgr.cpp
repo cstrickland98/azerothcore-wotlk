@@ -43,6 +43,7 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -604,8 +605,21 @@ void MapMgr::Update(uint32 diff)
     if (m_updater.activated())
         m_updater.wait();
 
+    // Measured for the per-minute tick-end report only while some map updates in colour passes
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point tickEndStart;
+    std::size_t tickEndOps = 0;
+    if (deferFrees)
+    {
+        tickEndStart = Clock::now();
+        std::lock_guard<std::mutex> guard(_tickEndLock);
+        tickEndOps = _tickEndWork.size();
+    }
+
     // Before DelayedUpdate, so objects removed from the world this tick are still allocated
     RunTickEndWork();
+    double const tickEndMs = deferFrees
+        ? std::chrono::duration<double, std::milli>(Clock::now() - tickEndStart).count() : 0.0;
     _mapsUpdating.store(false, std::memory_order_release);
 
     // Map exits before the remove lists, as one thread would have left the map during its update
@@ -625,7 +639,12 @@ void MapMgr::Update(uint32 diff)
     }
 
     // After the remove lists: cross-map objects freed this tick
+    Clock::time_point const drainStart = deferFrees ? Clock::now() : Clock::time_point();
     RunWorldDrain();
+
+    if (deferFrees)
+        MapThreading::RecordTickEnd(tickEndOps, tickEndMs,
+            std::chrono::duration<double, std::milli>(Clock::now() - drainStart).count(), diff);
 
     if (deferFrees)
         MapThreading::EndMapUpdate();

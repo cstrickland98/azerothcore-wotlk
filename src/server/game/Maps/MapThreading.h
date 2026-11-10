@@ -23,6 +23,7 @@
 #include <functional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 class Group;
@@ -301,6 +302,41 @@ namespace MapThreading
         if (obj)
             Detail::Deleter::Free<T>(obj);
     }
+
+    // What a map updating in colour passes adds up between two of its per-minute reports (Map::LogThreadingStats)
+    struct PassMetrics
+    {
+        uint32 passes = 0;
+        double busyMs = 0.0;            // grid task time, summed over the workers and the passes
+        double capacityMs = 0.0;        // each pass's wall time times the threads that ran its tasks, summed
+        double busiestWorkerMs = 0.0;   // each pass's busiest worker's task time, summed
+        double meanWorkerMs = 0.0;      // each pass's task time per thread, summed
+        double passEndMs = 0.0;         // merging and replaying at the end of each pass (Map::FinishPhase)
+        uint64 ownerOps = 0;            // changes queued for the owning grid task (Map::RunOnOwner)
+        uint64 passEndOps = 0;          // work queued for the end of the pass (Map::DeferToPhaseEnd), which holds
+                                        // the spell hits deferred on targets outside the casting task's area
+        double retireMs = 0.0;          // freeing the map's retire list at the start of its updates
+    };
+
+    // Broken rules of one map since the last call, as TakeViolationSummary gives them and added up by rule ID. Resets
+    // the same counts TakeViolationSummary does.
+    struct ViolationCounts
+    {
+        std::string summary;                                    // "<rule> <site>=count, ...", busiest first; "none"
+        std::vector<std::pair<std::string, uint64>> byRule;     // rule ID and hits, busiest first
+    };
+
+    ViolationCounts TakeViolationCounts(Map const* map);
+
+    // A queue outside the core whose depth the per-minute tick-end report shows, such as a module's world-thread
+    // processor. Register from the world thread. depth runs on the world thread once a minute, and only while some
+    // map updates in colour passes; it must be cheap and safe to call there.
+    void RegisterQueueDepthProvider(std::string name, std::function<std::size_t()> depth);
+
+    // The world thread's work at the end of a tick (MapMgr::Update), recorded only while some map updates in colour
+    // passes: the size of the tick-end queue (MapMgr::AtTickEnd) and the time it and the world drain took. Logs the
+    // totals with each registered queue's depth, and sends them as metrics, once a minute. World thread only.
+    void RecordTickEnd(std::size_t tickEndOps, double tickEndMs, double drainMs, uint32 diff);
 }
 
 // In a colour pass: reports a change the running task may not make. In a serial step of a map update: logs, once per

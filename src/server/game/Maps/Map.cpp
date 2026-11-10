@@ -480,7 +480,15 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     MapThreading::ScopedMapUpdate updating(this);
 
     // Before anything else touches objects: the previous tick ended on every thread, so none still holds them
-    FreeRetiredObjects();
+    if (_colourPasses)
+    {
+        std::chrono::steady_clock::time_point const retireStart = std::chrono::steady_clock::now();
+        FreeRetiredObjects();
+        _passMetrics.retireMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()
+            - retireStart).count();
+    }
+    else
+        FreeRetiredObjects();
 
     if (_colourPasses)
     {
@@ -1038,6 +1046,7 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
 
         double const ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
         MapWorkerScratch& scratch = _scratch[workerIndex];
+        scratch.passBusyMs += ms;
         if (ms > scratch.heaviestTaskMs)
         {
             scratch.heaviestTaskMs = ms;
@@ -1132,6 +1141,9 @@ void Map::FinishPhase()
     Balance();
 
     _threadingStats.deferredOps += deferred.size();
+    for (MapWorkerScratch::DeferredOp const& op : deferred)
+        ++(op.target.IsEmpty() ? _passMetrics.passEndOps : _passMetrics.ownerOps);
+
     for (MapWorkerScratch::DeferredOp& op : deferred)
     {
         if (op.target.IsEmpty())
@@ -1295,6 +1307,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
         double const passMs = std::chrono::duration<double, std::milli>(Clock::now() - phaseStart).count();
         _threadingStats.phaseMs[colour] += passMs;
+        RecordPassLoad(passMs);
 
         // Also covers a stuck worker 0, which the stall report cannot see while it is the one running the task
         if (passMs > double(SlowPassThreshold.count()))
@@ -1309,7 +1322,9 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
                 heaviest->heaviestTaskMs, heaviest->heaviestTaskPlayers);
         }
 
+        Clock::time_point const passEndStart = Clock::now();
         FinishPhase();
+        _passMetrics.passEndMs += std::chrono::duration<double, std::milli>(Clock::now() - passEndStart).count();
     }
 
     // Players and objects without a valid grid update alone, outside the phases
@@ -1400,6 +1415,7 @@ void Map::LogThreadingStats()
 {
     MapThreadingStats const& stats = _threadingStats;
     double const ticks = stats.ticks ? double(stats.ticks) : 1.0;
+    MapThreading::ViolationCounts const violations = MapThreading::TakeViolationCounts(this);
 
     LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, phase ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
         "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players ({} alliance, "
@@ -1408,9 +1424,76 @@ void Map::LogThreadingStats()
         stats.phaseMs[0] / ticks, stats.phaseMs[1] / ticks, stats.phaseMs[2] / ticks, stats.phaseMs[3] / ticks,
         stats.serialMs / ticks, stats.heaviestTaskMs, stats.heaviestTaskX, stats.heaviestTaskY,
         stats.heaviestTaskPlayers, stats.heaviestTaskAlliance, stats.heaviestTaskPlayers - stats.heaviestTaskAlliance,
-        stats.deferredOps, stats.gridLoadsDeferred, MapThreading::TakeViolationSummary(this));
+        stats.deferredOps, stats.gridLoadsDeferred, violations.summary);
 
+    LogPassMetrics(violations);
     _threadingStats = MapThreadingStats();
+}
+
+void Map::RecordPassLoad(double passMs)
+{
+    // A degraded map runs every task on its own thread
+    uint32 const threads = _degraded ? 1 : _threadsPerMap;
+
+    double busyMs = 0.0;
+    double busiestMs = 0.0;
+    for (MapWorkerScratch& scratch : _scratch)
+    {
+        busyMs += scratch.passBusyMs;
+        busiestMs = std::max(busiestMs, scratch.passBusyMs);
+        scratch.passBusyMs = 0.0;
+    }
+
+    ++_passMetrics.passes;
+    _passMetrics.busyMs += busyMs;
+    _passMetrics.capacityMs += passMs * threads;
+    _passMetrics.busiestWorkerMs += busiestMs;
+    _passMetrics.meanWorkerMs += busyMs / threads;
+}
+
+void Map::LogPassMetrics(MapThreading::ViolationCounts const& violations)
+{
+    MapThreading::PassMetrics const& metrics = _passMetrics;
+    double const ticks = _threadingStats.ticks ? double(_threadingStats.ticks) : 1.0;
+
+    // Utilisation: the share of the threads' pass time spent in grid tasks. Imbalance: how much longer the busiest
+    // worker of a pass ran than the average one; 1 is an even spread.
+    double const utilisation = metrics.capacityMs > 0.0 ? metrics.busyMs / metrics.capacityMs : 0.0;
+    double const imbalance = metrics.meanWorkerMs > 0.0 ? metrics.busiestWorkerMs / metrics.meanWorkerMs : 1.0;
+
+    std::string byRule;
+    for (auto const& [rule, count] : violations.byRule)
+        byRule += Acore::StringFormat("{}{}={}", byRule.empty() ? "" : ", ", rule, count);
+
+    LOG_INFO("maps.threading", "Map {} colour passes: {} passes, utilisation {:.0f}%, imbalance {:.2f}, end-of-pass "
+        "ms/tick {:.2f}, replayed: owner ops {}, pass-end ops {} (deferred spell targets among them), retire ms/tick "
+        "{:.2f}, violations by ID: {}", GetId(), metrics.passes, utilisation * 100.0, imbalance,
+        metrics.passEndMs / ticks, metrics.ownerOps, metrics.passEndOps, metrics.retireMs / ticks,
+        byRule.empty() ? "none" : byRule);
+
+    std::string const mapId = std::to_string(GetId());
+    std::string const instanceId = std::to_string(GetInstanceId());
+    METRIC_VALUE("map_threading_utilisation", utilisation, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    METRIC_VALUE("map_threading_imbalance", imbalance, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    METRIC_VALUE("map_threading_heaviest_grid_ms", _threadingStats.heaviestTaskMs, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    METRIC_VALUE("map_threading_pass_end_ms", metrics.passEndMs / ticks, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    METRIC_VALUE("map_threading_owner_ops", metrics.ownerOps, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    METRIC_VALUE("map_threading_pass_end_ops", metrics.passEndOps, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    METRIC_VALUE("map_threading_retire_ms", metrics.retireMs / ticks, METRIC_TAG("map_id", mapId),
+        METRIC_TAG("map_instanceid", instanceId));
+    for (auto const& [rule, count] : violations.byRule)
+    {
+        METRIC_VALUE("map_threading_violations", count, METRIC_TAG("map_id", mapId),
+            METRIC_TAG("map_instanceid", instanceId), METRIC_TAG("rule", rule));
+    }
+
+    _passMetrics = MapThreading::PassMetrics();
 }
 
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
