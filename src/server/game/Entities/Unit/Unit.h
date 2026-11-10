@@ -923,11 +923,13 @@ public:
     void CastStop(uint32 except_spellid = 0, bool withInstant = true);
     bool AttackStop();
     void RemoveAllAttackers();
-    [[nodiscard]] AttackerSet const& getAttackers() const { return m_attackers; }
-    // Use where a far unit may attack or stop attacking this one: copies the set into `copy` under the link lock
-    // during a parallel map phase and returns it, otherwise returns the set itself
+    // Whether any unit attacks this one, and how many: locked only while this unit's map runs a parallel phase
+    [[nodiscard]] bool HasAttackers() const;
+    [[nodiscard]] std::size_t GetAttackerCount() const;
+    // Use where a far unit may attack or stop attacking this one: copies the set into `copy` under its lock during a
+    // parallel map phase and returns it, otherwise returns the set itself
     [[nodiscard]] AttackerSet const& GetAttackersForIteration(AttackerSet& copy) const;
-    // True while this unit's map runs a parallel phase; the cross-unit link sets then need GetLinkLock()
+    // True while this unit's map runs a parallel phase; the attacker set and the threat links then need their locks
     [[nodiscard]] bool IsLinkLockNeeded() const;
     std::mutex& GetLinkLock() const { return _linkLock; }
     [[nodiscard]] bool GetMeleeAttackPoint(Unit* attacker, Position& pos);
@@ -2251,9 +2253,10 @@ protected:
 
     float m_createStats[MAX_STATS];
 
-    AttackerSet m_attackers;
+    // Written by the attackers, which may be updated by other tasks: locked while the map runs a parallel phase
+    Acore::Synchronized<AttackerSet> m_attackers;
     Unit* m_attacking;
-    // Guards m_attackers and the ThreatManager threatened-by-me map, which other units write.
+    // Guards the ThreatManager threatened-by-me map, which other units write.
     // Lock order: hold at most one unit's link lock at a time and call nothing that can take another while held.
     mutable std::mutex _linkLock;
 

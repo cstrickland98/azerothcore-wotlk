@@ -141,7 +141,6 @@ MT010	src/server/game/Entities/Player/Player.h	std::vector<Unit*> m_newVisible; 
 MT010	src/server/game/Entities/Player/SocialMgr.h	SocialMap m_socialMap;
 MT010	src/server/game/Entities/Transport/Transport.h	PassengerSet _passengers;
 MT010	src/server/game/Entities/Transport/Transport.h	PassengerSet _staticPassengers;
-MT010	src/server/game/Entities/Unit/Unit.h	AttackerSet m_attackers;
 MT010	src/server/game/Entities/Unit/Unit.h	AuraApplicationList m_interruptableAuras; // auras which have interrupt mask applied on unit
 MT010	src/server/game/Entities/Unit/Unit.h	AuraEffectList m_modAuras[TOTAL_AURAS];
 MT010	src/server/game/Entities/Unit/Unit.h	AuraList m_removedAuras;

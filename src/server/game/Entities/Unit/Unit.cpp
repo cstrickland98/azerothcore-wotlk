@@ -487,7 +487,7 @@ Unit::~Unit()
 
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
-    ASSERT(m_attackers.empty());
+    ASSERT(m_attackers.Lock()->empty());
 
     ASSERT(m_Controlled.empty());
     ASSERT(m_appliedAuras.empty());
@@ -899,7 +899,7 @@ bool Unit::GetRandomContactPoint(Unit const* obj, float& x, float& y, float& z, 
     if (combat_reach < 0.1f) // sometimes bugged for players
         combat_reach = DEFAULT_COMBAT_REACH;
 
-    uint32 attacker_number = getAttackers().size();
+    uint32 attacker_number = GetAttackerCount();
     if (attacker_number > 0)
         --attacker_number;
     Creature const* c = obj->ToCreature();
@@ -943,14 +943,12 @@ Unit* Unit::getAttackerForHelper() const
 
     if (IsLinkLockNeeded())
     {
-        std::lock_guard<std::mutex> lock(_linkLock);
-        return m_attackers.empty() ? nullptr : *(m_attackers.begin());
+        auto attackers = m_attackers.Lock();
+        return attackers->empty() ? nullptr : *(attackers->begin());
     }
 
-    if (!m_attackers.empty())
-        return *(m_attackers.begin());
-
-    return nullptr;
+    AttackerSet const& attackers = m_attackers.Unguarded();
+    return attackers.empty() ? nullptr : *(attackers.begin());
 }
 
 void Unit::UpdateInterruptMask()
@@ -3022,12 +3020,9 @@ bool Unit::GetMeleeAttackPoint(Unit* attacker, Position& pos)
 
     AttackerSet attackers;
     if (IsLinkLockNeeded())
-    {
-        std::lock_guard<std::mutex> lock(_linkLock);
-        attackers = m_attackers;
-    }
+        attackers = *m_attackers.Lock();
     else
-        attackers = m_attackers;
+        attackers = m_attackers.Unguarded();
 
     if (attackers.size() <= 1) // if the attackers are not more than one
     {
@@ -7759,29 +7754,44 @@ void Unit::RemoveAllAttackers()
         return;
     }
 
-    while (!m_attackers.empty())
+    // no parallel phase: only this thread reaches the set, and each AttackStop erases its attacker from it
+    AttackerSet& attackers = m_attackers.Unguarded();
+    while (!attackers.empty())
     {
-        AttackerSet::iterator iter = m_attackers.begin();
+        AttackerSet::iterator iter = attackers.begin();
         if (!(*iter)->AttackStop())
         {
             LOG_ERROR("entities.unit", "WORLD: Unit has an attacker that isn't attacking it!");
-            std::lock_guard<std::mutex> lock(_linkLock);
-            m_attackers.erase(iter);
+            attackers.erase(iter);
         }
     }
+}
+
+bool Unit::HasAttackers() const
+{
+    if (!IsLinkLockNeeded())
+        return !m_attackers.Unguarded().empty();
+
+    return !m_attackers.Lock()->empty();
+}
+
+std::size_t Unit::GetAttackerCount() const
+{
+    if (!IsLinkLockNeeded())
+        return m_attackers.Unguarded().size();
+
+    return m_attackers.Lock()->size();
 }
 
 void Unit::_addAttacker(Unit* pAttacker)
 {
     MT_ASSERT_WRITABLE(this);
-    std::lock_guard<std::mutex> lock(_linkLock);
-    m_attackers.insert(pAttacker);
+    m_attackers.Lock()->insert(pAttacker);
 }
 
 void Unit::_removeAttacker(Unit* pAttacker)
 {
-    std::lock_guard<std::mutex> lock(_linkLock);
-    m_attackers.erase(pAttacker);
+    m_attackers.Lock()->erase(pAttacker);
 }
 
 bool Unit::IsLinkLockNeeded() const
@@ -7793,10 +7803,9 @@ bool Unit::IsLinkLockNeeded() const
 Unit::AttackerSet const& Unit::GetAttackersForIteration(AttackerSet& copy) const
 {
     if (!IsLinkLockNeeded())
-        return m_attackers;
+        return m_attackers.Unguarded();
 
-    std::lock_guard<std::mutex> lock(_linkLock);
-    copy = m_attackers;
+    copy = *m_attackers.Lock();
     return copy;
 }
 
@@ -16614,7 +16623,8 @@ void Unit::StopAttackFaction(uint32 faction_id)
     }
     else
     {
-        AttackerSet const& attackers = getAttackers();
+        // no parallel phase: only this thread reaches the set, and each AttackStop erases its attacker from it
+        AttackerSet const& attackers = m_attackers.Unguarded();
         for (AttackerSet::const_iterator itr = attackers.begin(); itr != attackers.end();)
         {
             if ((*itr)->GetFactionTemplateEntry()->faction == faction_id)
@@ -16675,7 +16685,8 @@ void Unit::StopAttackingInvalidTarget()
         return;
     }
 
-    AttackerSet const& attackers = getAttackers();
+    // no parallel phase: only this thread reaches the set, and each AttackStop erases its attacker from it
+    AttackerSet const& attackers = m_attackers.Unguarded();
     for (AttackerSet::const_iterator itr = attackers.begin(); itr != attackers.end();)
     {
         Unit* attacker = (*itr);

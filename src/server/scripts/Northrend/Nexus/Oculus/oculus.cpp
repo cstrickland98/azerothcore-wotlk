@@ -754,7 +754,7 @@ class spell_oculus_soar_aura : public AuraScript
         if (!caster)
             return;
 
-        if (!caster->getAttackers().empty())
+        if (caster->HasAttackers())
         {
             if (caster->HasAura(SPELL_SOAR_BUFF))
                 caster->RemoveAurasDueToSpell(SPELL_SOAR_BUFF);

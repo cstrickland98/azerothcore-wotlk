@@ -1144,7 +1144,7 @@ class spell_pal_righteous_defense : public SpellScript
 
         if (Unit* target = GetExplTargetUnit())
         {
-            if (!target->IsFriendlyTo(caster) || target->getAttackers().empty())
+            if (!target->IsFriendlyTo(caster) || !target->HasAttackers())
                 return SPELL_FAILED_BAD_TARGETS;
         }
         else
