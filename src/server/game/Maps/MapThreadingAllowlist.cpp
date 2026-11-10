@@ -517,7 +517,7 @@ namespace
         "SmartAI target allowlist index is wrong");
 
     template <std::size_t Size, std::size_t Count>
-    AllowEntry const* Find(AllowEntry const (&entries)[Count], std::array<uint8, Size> const& index, uint32 value)
+    AllowEntry const* FindListed(AllowEntry const (&entries)[Count], std::array<uint8, Size> const& index, uint32 value)
     {
         if (value >= Size || index[value] == NOT_LISTED)
             return nullptr;
@@ -534,17 +534,17 @@ namespace
 
 Acore::MapThreading::AllowEntry const* Acore::MapThreading::FindSmartAction(SMART_ACTION action)
 {
-    return Find(SmartActionEntries, SmartActionIndex, static_cast<uint32>(action));
+    return FindListed(SmartActionEntries, SmartActionIndex, static_cast<uint32>(action));
 }
 
 Acore::MapThreading::AllowEntry const* Acore::MapThreading::FindSmartEvent(SMART_EVENT event)
 {
-    return Find(SmartEventEntries, SmartEventIndex, static_cast<uint32>(event));
+    return FindListed(SmartEventEntries, SmartEventIndex, static_cast<uint32>(event));
 }
 
 Acore::MapThreading::AllowEntry const* Acore::MapThreading::FindSmartTarget(SMARTAI_TARGETS target)
 {
-    return Find(SmartTargetEntries, SmartTargetIndex, static_cast<uint32>(target));
+    return FindListed(SmartTargetEntries, SmartTargetIndex, static_cast<uint32>(target));
 }
 
 bool Acore::MapThreading::IsSmartActionCertified(SMART_ACTION action)
