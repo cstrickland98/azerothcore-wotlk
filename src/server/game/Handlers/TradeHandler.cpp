@@ -19,6 +19,7 @@
 #include "Item.h"
 #include "Language.h"
 #include "Log.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -537,7 +538,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                     stmt->SetData(0, myItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
 
-                    delete myItems[i];
+                    MapThreading::DeferDelete(myItems[i]);
 
                     myItems[i] = newItem;
                 }
@@ -570,7 +571,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                     stmt->SetData(0, hisItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
 
-                    delete hisItems[i];
+                    MapThreading::DeferDelete(hisItems[i]);
 
                     hisItems[i] = newItem;
                 }

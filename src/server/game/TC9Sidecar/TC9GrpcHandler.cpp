@@ -19,6 +19,7 @@
 #include "Bag.h"
 #include "BattlegroundMgr.h"
 #include "Item.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 
@@ -132,7 +133,7 @@ RemoveItemsWithGuidsFromPlayerResponse ToCloud9GrpcHandler::RemoveItemsWithGuids
         item->SetState(ITEM_CHANGED);
         item->SaveToDB(trans);
 
-        delete item;
+        MapThreading::DeferDelete(item);
     }
 
     if (itemsFound > 0)

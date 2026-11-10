@@ -883,7 +883,7 @@ void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
     else
     {
         player->SendMailResult(mailId, MAIL_MADE_PERMANENT, MAIL_ERR_EQUIP_ERROR, msg);
-        delete bodyItem;
+        delete bodyItem; // mt-check: allow MT001 not stored, so it never entered the world
     }
 }
 

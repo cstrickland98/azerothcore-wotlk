@@ -27,6 +27,7 @@
 #include "GuildPackets.h"
 #include "Language.h"
 #include "Log.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -424,7 +425,7 @@ bool Guild::BankTab::LoadItemFromDB(Field* fields)
 }
 
 // Deletes contents of the tab from the world (and from DB if necessary)
-void Guild::BankTab::Delete(CharacterDatabaseTransaction trans, bool removeItemsFromDB)
+void Guild::BankTab::Delete(CharacterDatabaseTransaction trans, bool removeItemsFromDB, bool guildDestroyed)
 {
     for (uint8 slotId = 0; slotId < GUILD_BANK_MAX_SLOTS; ++slotId)
         if (Item* pItem = m_items[slotId])
@@ -432,7 +433,14 @@ void Guild::BankTab::Delete(CharacterDatabaseTransaction trans, bool removeItems
             pItem->RemoveFromWorld();
             if (removeItemsFromDB)
                 pItem->DeleteFromDB(trans);
-            delete pItem;
+
+            // A player viewing the bank may still hold the item; from the guild's destructor the guild was freed
+            // after every such thread moved on, and its items are its private sub-objects
+            if (guildDestroyed)
+                MapThreading::FreeWithOwner(pItem);
+            else
+                MapThreading::DeferDelete(pItem);
+
             pItem = nullptr;
         }
 }
@@ -926,7 +934,7 @@ Item* Guild::BankMoveItemData::_StoreItem(CharacterDatabaseTransaction trans, Ba
         {
             pItem->RemoveFromWorld();
             pItem->DeleteFromDB(trans);
-            delete pItem;
+            MapThreading::DeferDelete(pItem);
         }
         return pItemDest;
     }
@@ -1050,7 +1058,7 @@ Guild::Guild():
 Guild::~Guild()
 {
     CharacterDatabaseTransaction temp(nullptr);
-    _DeleteBankItems(temp);
+    _DeleteBankItems(temp, false, true);
 }
 
 // Creates new guild with default data and saves it to database.
@@ -2583,11 +2591,11 @@ bool Guild::_IsLeader(Player* player) const
     return false;
 }
 
-void Guild::_DeleteBankItems(CharacterDatabaseTransaction trans, bool removeItemsFromDB)
+void Guild::_DeleteBankItems(CharacterDatabaseTransaction trans, bool removeItemsFromDB, bool guildDestroyed)
 {
     for (uint8 tabId = 0; tabId < _GetPurchasedTabsSize(); ++tabId)
     {
-        m_bankTabs[tabId].Delete(trans, removeItemsFromDB);
+        m_bankTabs[tabId].Delete(trans, removeItemsFromDB, guildDestroyed);
     }
     m_bankTabs.clear();
 }

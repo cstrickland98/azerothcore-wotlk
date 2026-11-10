@@ -20,6 +20,7 @@
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "ItemEnchantmentMgr.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -397,7 +398,7 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                 if (!isInTransaction)
                     CharacterDatabase.CommitTransaction(trans);
 
-                delete this;
+                MapThreading::DeferDelete(this);
                 return;
             }
         case ITEM_UNCHANGED:
@@ -715,7 +716,7 @@ void Item::SetState(ItemUpdateState state, Player* forplayer)
             RemoveFromUpdateQueueOf(forplayer);
             forplayer->DeleteRefundReference(GetGUID());
         }
-        delete this;
+        MapThreading::DeferDelete(this);
         return;
     }
     if (state != ITEM_UNCHANGED)

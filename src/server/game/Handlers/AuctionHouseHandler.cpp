@@ -21,6 +21,7 @@
 #include "GameTime.h"
 #include "Language.h"
 #include "Log.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -384,7 +385,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
                     item2->DeleteFromInventoryDB(trans);
                     item2->DeleteFromDB(trans);
                     CharacterDatabase.CommitTransaction(trans);
-                    delete item2;
+                    MapThreading::DeferDelete(item2);
                 }
                 else // Item stack count is bigger than required count, update item stack count and save to database - cloned item will be used for auction
                 {

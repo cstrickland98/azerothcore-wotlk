@@ -169,7 +169,7 @@ void MailDraft::deleteIncludedItems(CharacterDatabaseTransaction trans, bool inD
             trans->Append(stmt);
         }
 
-        delete item;
+        MapThreading::DeferDelete(item);
     }
 
     m_items.clear();

@@ -569,7 +569,8 @@ private:
 
         void LoadFromDB(Field* fields);
         bool LoadItemFromDB(Field* fields);
-        void Delete(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false);
+        // Frees the tab's items: through MapThreading::DeferDelete, or at once from the guild's destructor
+        void Delete(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false, bool guildDestroyed = false);
 
         void SetInfo(std::string_view name, std::string_view icon);
         void SetText(std::string_view text);
@@ -857,7 +858,8 @@ private:
     // Update account number when member added/removed from guild
     void _UpdateAccountsNumber();
     bool _IsLeader(Player* player) const;
-    void _DeleteBankItems(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false);
+    void _DeleteBankItems(CharacterDatabaseTransaction trans, bool removeItemsFromDB = false,
+        bool guildDestroyed = false);
     bool _ModifyBankMoney(CharacterDatabaseTransaction trans, uint64 amount, bool add);
     void _SetLeaderGUID(Member& pLeader);
 

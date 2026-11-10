@@ -3603,7 +3603,7 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         InventoryResult msg = CanBankItem(dstbag, dstslot, dest, pNewItem, false);
         if (msg != EQUIP_ERR_OK)
         {
-            delete pNewItem;
+            delete pNewItem; // mt-check: allow MT001 the split stack was never stored, so it never entered the world
             pSrcItem->SetCount(pSrcItem->GetCount() + count);
             SendEquipError(msg, pSrcItem, nullptr);
             return;
@@ -3623,7 +3623,7 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         InventoryResult msg = CanEquipItem(dstslot, dest, pNewItem, false);
         if (msg != EQUIP_ERR_OK)
         {
-            delete pNewItem;
+            delete pNewItem; // mt-check: allow MT001 the split stack was never stored, so it never entered the world
             pSrcItem->SetCount(pSrcItem->GetCount() + count);
             SendEquipError(msg, pSrcItem, nullptr);
             return;
