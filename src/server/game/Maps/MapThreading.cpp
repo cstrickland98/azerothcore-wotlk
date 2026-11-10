@@ -139,8 +139,8 @@ namespace
         if (obj && !otherMap)
         {
             Map::GetObjectGridCoord(obj, info.objectGridX, info.objectGridY);
-            info.distance = std::sqrt(SquaredGridUnitsFromTaskGrid(context, obj->GetPositionX(),
-                obj->GetPositionY())) * SIZE_OF_GRIDS;
+            info.distance = std::sqrt(SquaredGridUnitsFromTaskGrid(context, obj->GetPublishedPositionX(),
+                obj->GetPublishedPositionY())) * SIZE_OF_GRIDS;
         }
 
         return info;
@@ -203,8 +203,25 @@ bool MapThreading::IsWritable(WorldObject const* obj)
     // An object outside the world (being created, or already removed this tick) has no position that says which task
     // owns it: it belongs to the task that created it or took it out of the world, and to no other. AddToWorld clears
     // the owner, and a task token is never 0, so an object that left the world in a serial step belongs to no task.
-    if (!obj->IsInWorld())
+    if (!obj->GetPublishedInWorld())
         return context.task && obj->GetOutOfWorldOwnerTask() == context.task;
+
+    return IsInOwnedArea(obj, context.gridX, context.gridY);
+}
+
+bool MapThreading::CanReadContainers(WorldObject const* obj)
+{
+    Context const& context = CurrentContext;
+    if (!context.map || !obj)
+        return true;
+
+    if (IsWritable(obj))
+        return true;
+
+    // Not changeable by this task, yet frozen for the pass when it stands in the owned area: no other task owns that
+    // area, and whatever this task may not change there is changed only outside the colour passes
+    if (IsOnOtherMap(obj, context.map) || obj->GetParkedByTask() || !obj->GetPublishedInWorld())
+        return false;
 
     return IsInOwnedArea(obj, context.gridX, context.gridY);
 }
@@ -233,7 +250,7 @@ bool MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 grid
         return false;
 
     // A neighbour grid can touch two tasks of one colour: each owns the half facing it, strictly under half a grid
-    return SquaredGridUnitsFromGrid(gridX, gridY, obj->GetPositionX(), obj->GetPositionY()) < 0.25f;
+    return SquaredGridUnitsFromGrid(gridX, gridY, obj->GetPublishedPositionX(), obj->GetPublishedPositionY()) < 0.25f;
 }
 
 uint32 MapThreading::NewUpdateTick()

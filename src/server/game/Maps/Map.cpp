@@ -759,7 +759,8 @@ bool Map::GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY)
         return true;
     }
 
-    GridCoord const gridCoord = Acore::ComputeGridCoord(obj->GetPositionX(), obj->GetPositionY());
+    // Another task may be moving obj: read the position it publishes
+    GridCoord const gridCoord = Acore::ComputeGridCoord(obj->GetPublishedPositionX(), obj->GetPublishedPositionY());
     if (!gridCoord.IsCoordValid())
         return false;
 

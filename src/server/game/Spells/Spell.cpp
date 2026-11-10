@@ -776,6 +776,8 @@ void Spell::Unlink()
         // If this error is repeating, we may have to add an ASSERT to better track down how we get into this case.
         LOG_ERROR("spells", "Spell::~Spell: deleting spell for spell ID {}. However, spell still referenced.", m_spellInfo->Id);
         *m_selfContainer = nullptr;
+        if (Unit* unitCaster = m_caster ? m_caster->ToUnit() : nullptr)
+            unitCaster->PublishCurrentSpellIds();
     }
 }
 
@@ -4371,7 +4373,11 @@ void Spell::cancel(bool bySelf)
 
     SetReferencedFromCurrent(false);
     if (m_selfContainer && *m_selfContainer == this)
+    {
         *m_selfContainer = nullptr;
+        if (unitCaster)
+            unitCaster->PublishCurrentSpellIds();
+    }
 
     // Do not remove current far sight object (already done in Spell::EffectAddFarsight) to prevent from reset viewpoint to player
     if (!(bySelf && m_spellInfo->HasEffect(SPELL_EFFECT_ADD_FARSIGHT)))

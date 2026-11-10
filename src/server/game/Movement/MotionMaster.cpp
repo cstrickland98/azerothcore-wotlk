@@ -190,6 +190,8 @@ void MotionMaster::DirectExpire(bool reset)
     while (!empty() && !top())
         --_top;
 
+    PublishCurrentType();
+
     if (empty())
         Initialize();
     else if (needInitTop())
@@ -210,6 +212,8 @@ void MotionMaster::DelayedExpire()
 
     while (!empty() && !top())
         --_top;
+
+    PublishCurrentType();
 }
 
 void MotionMaster::DirectExpireSlot(MovementSlot slot, bool reset)
@@ -228,6 +232,8 @@ void MotionMaster::DirectExpireSlot(MovementSlot slot, bool reset)
 
     while (!empty() && !top())
         --_top;
+
+    PublishCurrentType();
 
     if (empty())
         Initialize();
@@ -1008,6 +1014,7 @@ void MotionMaster::Mutate(MovementGenerator* m, MovementSlot slot)
         _top = slot;
 
     Impl[slot] = m;
+    PublishCurrentType();
     if (_top > slot)
         _needInit[slot] = true;
     else
@@ -1097,6 +1104,11 @@ MovementGeneratorType MotionMaster::GetCurrentMovementGeneratorType() const
         return IDLE_MOTION_TYPE;
 
     return top()->GetMovementGeneratorType();
+}
+
+void MotionMaster::PublishCurrentType()
+{
+    Acore::RelaxedStore(_publishedType, GetCurrentMovementGeneratorType());
 }
 
 MovementGeneratorType MotionMaster::GetMotionSlotType(int slot) const

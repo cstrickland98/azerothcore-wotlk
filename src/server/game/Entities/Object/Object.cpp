@@ -183,7 +183,7 @@ void Object::AddToWorld()
 
     ASSERT(m_uint32Values);
 
-    m_inWorld = true;
+    Acore::RelaxedStore(m_inWorld, true);
 
     // synchronize values mirror with values array (changes will send in updatecreate opcode any way
     ASSERT(!m_objectUpdated);
@@ -195,7 +195,7 @@ void Object::RemoveFromWorld()
     if (!m_inWorld)
         return;
 
-    m_inWorld = false;
+    Acore::RelaxedStore(m_inWorld, false);
 
     // if we remove from world then sending changes not required
     ClearUpdateMask(true);
@@ -365,6 +365,20 @@ void Object::DestroyForPlayer(Player* target, bool onDeath) const
 {
     ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, false));
     return *((ObjectGuid*) &(m_uint32Values[index]));
+}
+
+uint32 Object::GetPublishedUInt32Value(uint16 index) const
+{
+    ASSERT(index < m_valuesCount || PrintIndexError(index, false));
+    return Acore::RelaxedLoad(m_uint32Values[index]);
+}
+
+ObjectGuid Object::GetPublishedGuidValue(uint16 index) const
+{
+    ASSERT(index + 1 < m_valuesCount || PrintIndexError(index, false));
+    uint64 const low = Acore::RelaxedLoad(m_uint32Values[index]);
+    uint64 const high = Acore::RelaxedLoad(m_uint32Values[index + 1]);
+    return ObjectGuid(low | (high << 32));
 }
 
 void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
@@ -672,7 +686,7 @@ void Object::SetInt32Value(uint16 index, int32 value)
 
     if (m_int32Values[index] != value)
     {
-        m_int32Values[index] = value;
+        Acore::RelaxedStore(m_int32Values[index], value);
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -686,7 +700,7 @@ void Object::SetUInt32Value(uint16 index, uint32 value)
 
     if (m_uint32Values[index] != value)
     {
-        m_uint32Values[index] = value;
+        Acore::RelaxedStore(m_uint32Values[index], value);
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -698,7 +712,7 @@ void Object::UpdateUInt32Value(uint16 index, uint32 value)
     MT_ASSERT_FIELDS_WRITABLE();
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
-    m_uint32Values[index] = value;
+    Acore::RelaxedStore(m_uint32Values[index], value);
     _changesMask.SetBit(index);
 }
 
@@ -709,8 +723,8 @@ void Object::SetUInt64Value(uint16 index, uint64 value)
 
     if (*((uint64*) & (m_uint32Values[index])) != value)
     {
-        m_uint32Values[index] = PAIR64_LOPART(value);
-        m_uint32Values[index + 1] = PAIR64_HIPART(value);
+        Acore::RelaxedStore(m_uint32Values[index], PAIR64_LOPART(value));
+        Acore::RelaxedStore(m_uint32Values[index + 1], PAIR64_HIPART(value));
         _changesMask.SetBit(index);
         _changesMask.SetBit(index + 1);
 
@@ -725,7 +739,8 @@ bool Object::AddGuidValue(uint16 index, ObjectGuid value)
 
     if (value && !*((ObjectGuid*)&(m_uint32Values[index])))
     {
-        *((ObjectGuid*)&(m_uint32Values[index])) = value;
+        Acore::RelaxedStore(m_uint32Values[index], PAIR64_LOPART(value.GetRawValue()));
+        Acore::RelaxedStore(m_uint32Values[index + 1], PAIR64_HIPART(value.GetRawValue()));
         _changesMask.SetBit(index);
         _changesMask.SetBit(index + 1);
 
@@ -744,8 +759,8 @@ bool Object::RemoveGuidValue(uint16 index, ObjectGuid value)
 
     if (value && *((ObjectGuid*)&(m_uint32Values[index])) == value)
     {
-        m_uint32Values[index] = 0;
-        m_uint32Values[index + 1] = 0;
+        Acore::RelaxedStore(m_uint32Values[index], 0);
+        Acore::RelaxedStore(m_uint32Values[index + 1], 0);
         _changesMask.SetBit(index);
         _changesMask.SetBit(index + 1);
 
@@ -764,7 +779,8 @@ void Object::SetGuidValue(uint16 index, ObjectGuid value)
 
     if (*((ObjectGuid*)&(m_uint32Values[index])) != value)
     {
-        *((ObjectGuid*)&(m_uint32Values[index])) = value;
+        Acore::RelaxedStore(m_uint32Values[index], PAIR64_LOPART(value.GetRawValue()));
+        Acore::RelaxedStore(m_uint32Values[index + 1], PAIR64_HIPART(value.GetRawValue()));
         _changesMask.SetBit(index);
         _changesMask.SetBit(index + 1);
 
@@ -779,7 +795,7 @@ void Object::SetFloatValue(uint16 index, float value)
 
     if (m_floatValues[index] != value)
     {
-        m_floatValues[index] = value;
+        Acore::RelaxedStore(m_floatValues[index], value);
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -799,8 +815,8 @@ void Object::SetByteValue(uint16 index, uint8 offset, uint8 value)
 
     if (uint8(m_uint32Values[index] >> (offset * 8)) != value)
     {
-        m_uint32Values[index] &= ~uint32(uint32(0xFF) << (offset * 8));
-        m_uint32Values[index] |= uint32(uint32(value) << (offset * 8));
+        Acore::RelaxedStore(m_uint32Values[index], (m_uint32Values[index] & ~uint32(uint32(0xFF) << (offset * 8)))
+            | uint32(uint32(value) << (offset * 8)));
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -820,8 +836,8 @@ void Object::SetUInt16Value(uint16 index, uint8 offset, uint16 value)
 
     if (uint16(m_uint32Values[index] >> (offset * 16)) != value)
     {
-        m_uint32Values[index] &= ~uint32(uint32(0xFFFF) << (offset * 16));
-        m_uint32Values[index] |= uint32(uint32(value) << (offset * 16));
+        Acore::RelaxedStore(m_uint32Values[index], (m_uint32Values[index] & ~uint32(uint32(0xFFFF) << (offset * 16)))
+            | uint32(uint32(value) << (offset * 16)));
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -885,7 +901,7 @@ void Object::SetFlag(uint16 index, uint32 newFlag)
 
     if (oldval != newval)
     {
-        m_uint32Values[index] = newval;
+        Acore::RelaxedStore(m_uint32Values[index], newval);
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -903,7 +919,7 @@ void Object::RemoveFlag(uint16 index, uint32 oldFlag)
 
     if (oldval != newval)
     {
-        m_uint32Values[index] = newval;
+        Acore::RelaxedStore(m_uint32Values[index], newval);
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -957,7 +973,7 @@ void Object::SetByteFlag(uint16 index, uint8 offset, uint8 newFlag)
 
     if (!(uint8(m_uint32Values[index] >> (offset * 8)) & newFlag))
     {
-        m_uint32Values[index] |= uint32(uint32(newFlag) << (offset * 8));
+        Acore::RelaxedStore(m_uint32Values[index], m_uint32Values[index] | uint32(uint32(newFlag) << (offset * 8)));
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -977,7 +993,7 @@ void Object::RemoveByteFlag(uint16 index, uint8 offset, uint8 oldFlag)
 
     if (uint8(m_uint32Values[index] >> (offset * 8)) & oldFlag)
     {
-        m_uint32Values[index] &= ~uint32(uint32(oldFlag) << (offset * 8));
+        Acore::RelaxedStore(m_uint32Values[index], m_uint32Values[index] & ~uint32(uint32(oldFlag) << (offset * 8)));
         _changesMask.SetBit(index);
 
         AddToObjectUpdateIfNeeded();
@@ -2276,8 +2292,8 @@ void WorldObject::SetMap(Map* map)
     }
 
     m_currMap = map;
-    m_mapId = map->GetId();
-    m_InstanceId = map->GetInstanceId();
+    Acore::RelaxedStore(m_mapId, map->GetId());
+    Acore::RelaxedStore(m_InstanceId, map->GetInstanceId());
 
     sScriptMgr->OnWorldObjectSetMap(this, map);
 }

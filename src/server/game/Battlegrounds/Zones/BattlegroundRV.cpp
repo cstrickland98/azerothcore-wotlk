@@ -44,7 +44,7 @@ void BattlegroundRV::TeleportUnitToNewZ(Unit* unit, float newZ, bool casting)
         return;
 
     unit->NearTeleportTo(unit->GetPositionX(), unit->GetPositionY(), newZ, unit->GetOrientation(), casting);
-    unit->m_positionZ = newZ;
+    unit->Relocate(unit->GetPositionX(), unit->GetPositionY(), newZ);
 }
 
 void BattlegroundRV::CheckPositionForUnit(Unit* unit)

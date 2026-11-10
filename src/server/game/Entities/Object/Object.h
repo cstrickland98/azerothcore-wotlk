@@ -31,6 +31,7 @@
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "Position.h"
+#include "RelaxedAtomic.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
 #include "UpdateData.h"
@@ -117,6 +118,8 @@ class Object
     friend struct MapThreading::Detail::Deleter;
 public:
     [[nodiscard]] bool IsInWorld() const { return m_inWorld; }
+    // IsInWorld for other threads, which may read it while this object's owner adds it to or removes it from the world
+    [[nodiscard]] bool GetPublishedInWorld() const { return Acore::RelaxedLoad(m_inWorld); }
 
     virtual void AddToWorld();
     virtual void RemoveFromWorld();
@@ -155,6 +158,12 @@ public:
     [[nodiscard]] uint8 GetByteValue(uint16 index, uint8 offset) const;
     [[nodiscard]] uint16 GetUInt16Value(uint16 index, uint8 offset) const;
     [[nodiscard]] ObjectGuid GetGuidValue(uint16 index) const;
+
+    // An update field for other threads, which may read it while this object's owner changes it: every write of an
+    // update field after creation is a relaxed atomic store (the Set*Value family). A 64-bit value is read in two
+    // halves that may come from different writes: a hint to look up again, never to dereference.
+    [[nodiscard]] uint32 GetPublishedUInt32Value(uint16 index) const;
+    [[nodiscard]] ObjectGuid GetPublishedGuidValue(uint16 index) const;
 
     void SetInt32Value(uint16 index, int32 value);
     void SetUInt32Value(uint16 index, uint32 value);
@@ -553,6 +562,50 @@ public:
 
     [[nodiscard]] uint32 GetInstanceId() const { return m_InstanceId; }
 
+    // Position, map id and instance id are published fields: other threads read them through GetPublished*() while
+    // this object's owner moves it, so every write of them is a relaxed atomic store. These hide Position's writers of
+    // the same names for every world object; the owner's own reads (GetPositionX, ...) stay plain.
+    void Relocate(float x, float y)
+    {
+        Acore::RelaxedStore(m_positionX, x);
+        Acore::RelaxedStore(m_positionY, y);
+    }
+
+    void Relocate(float x, float y, float z)
+    {
+        Relocate(x, y);
+        Acore::RelaxedStore(m_positionZ, z);
+    }
+
+    void Relocate(float x, float y, float z, float orientation)
+    {
+        Relocate(x, y, z);
+        Acore::RelaxedStore(m_orientation, orientation);
+    }
+
+    void Relocate(Position const& pos)
+    {
+        Relocate(pos.m_positionX, pos.m_positionY, pos.m_positionZ, pos.m_orientation);
+    }
+
+    void Relocate(Position const* pos) { Relocate(*pos); }
+    void SetOrientation(float orientation) { Acore::RelaxedStore(m_orientation, orientation); }
+
+    [[nodiscard]] float GetPublishedPositionX() const { return Acore::RelaxedLoad(m_positionX); }
+    [[nodiscard]] float GetPublishedPositionY() const { return Acore::RelaxedLoad(m_positionY); }
+    [[nodiscard]] float GetPublishedPositionZ() const { return Acore::RelaxedLoad(m_positionZ); }
+    [[nodiscard]] float GetPublishedOrientation() const { return Acore::RelaxedLoad(m_orientation); }
+    [[nodiscard]] Position GetPublishedPosition() const
+    {
+        Position pos;
+        pos.Relocate(GetPublishedPositionX(), GetPublishedPositionY(), GetPublishedPositionZ(),
+            GetPublishedOrientation());
+        return pos;
+    }
+
+    [[nodiscard]] uint32 GetPublishedMapId() const { return Acore::RelaxedLoad(m_mapId); }
+    [[nodiscard]] uint32 GetPublishedInstanceId() const { return Acore::RelaxedLoad(m_InstanceId); }
+
     virtual void SetPhaseMask(uint32 newPhaseMask, bool update);
     [[nodiscard]] uint32 GetPhaseMask() const { return m_phaseMask; }
     bool InSamePhase(WorldObject const* obj) const { return InSamePhase(obj->GetPhaseMask()); }
@@ -843,8 +896,8 @@ protected:
     //these functions are used mostly for Relocate() and Corpse/Player specific stuff...
     //use them ONLY in LoadFromDB()/Create() funcs and nowhere else!
     //mapId/instanceId should be set in SetMap() function!
-    void SetLocationMapId(uint32 _mapId) { m_mapId = _mapId; }
-    void SetLocationInstanceId(uint32 _instanceId) { m_InstanceId = _instanceId; }
+    void SetLocationMapId(uint32 _mapId) { Acore::RelaxedStore(m_mapId, _mapId); }
+    void SetLocationInstanceId(uint32 _instanceId) { Acore::RelaxedStore(m_InstanceId, _instanceId); }
 
     [[nodiscard]] virtual bool IsNeverVisible() const { return !IsInWorld(); }
     virtual bool IsAlwaysVisibleFor(WorldObject const* /*seer*/) const { return false; }

@@ -22,6 +22,7 @@
 #include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "Position.h"
+#include "RelaxedAtomic.h"
 #include "SharedDefines.h"
 #include "Spline/MoveSpline.h"
 #include <optional>
@@ -149,6 +150,8 @@ private:
         Impl[_top] = nullptr;
         while (!empty() && !top())
             --_top;
+
+        PublishCurrentType();
     }
 
     [[nodiscard]] bool needInitTop() const
@@ -271,6 +274,13 @@ public:
         bool forceDestination = true, MovementSlot slot = MOTION_SLOT_ACTIVE, float orientation = 0.0f);
 
     [[nodiscard]] MovementGeneratorType GetCurrentMovementGeneratorType() const;
+    // GetCurrentMovementGeneratorType for any thread: the owner publishes it with every change of the top of the
+    // stack, and readers never touch the generators, which the owner frees at any time
+    [[nodiscard]] MovementGeneratorType GetCurrentMovementGeneratorTypeRelaxed() const
+    {
+        return Acore::RelaxedLoad(_publishedType);
+    }
+
     [[nodiscard]] MovementGeneratorType GetMotionSlotType(int slot) const;
     bool HasMovementGeneratorType(MovementGeneratorType type) const;
     [[nodiscard]] uint32 GetCurrentSplineId() const; // Xinef: Escort system
@@ -291,6 +301,10 @@ private:
     void DirectExpireSlot(MovementSlot slot, bool reset);
     void DelayedExpire();
 
+    // Stores GetCurrentMovementGeneratorType for GetCurrentMovementGeneratorTypeRelaxed; called after every change of
+    // the top of the stack
+    void PublishCurrentType();
+
     typedef std::vector<_Ty> ExpireList;
     ExpireList* _expList;
     _Ty Impl[MAX_MOTION_SLOT];
@@ -298,5 +312,6 @@ private:
     Unit* _owner;
     bool _needInit[MAX_MOTION_SLOT];
     uint8 _cleanFlag;
+    MovementGeneratorType _publishedType{IDLE_MOTION_TYPE};    // see GetCurrentMovementGeneratorTypeRelaxed
 };
 #endif

@@ -93,6 +93,13 @@ namespace MapThreading
     //   (WorldObject::GetOutOfWorldOwnerTask): whoever holds its pointer otherwise may be running at the same time;
     // - an object in the world is the task's when it is in the task's grid or the half of a neighbour grid facing it.
     bool IsWritable(WorldObject const* obj);
+    // Whether the running task may read obj's containers, strings and sub-objects (current spell, motion master,
+    // vehicle kit, charm info), not only its published fields (GetPublished*). True outside a phase, and in a phase
+    // for an object the task may change (IsWritable) or an object of this map in the world, in no other task's
+    // parking, standing in the task's owned area: whatever its lane, nothing changes such an object while the pass
+    // runs. Any other object (another map, beyond the owned area, out of the world) may be changed by another thread
+    // at this moment. A read test only: it never allows a change.
+    bool CanReadContainers(WorldObject const* obj);
     // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a phase.
     bool IsPositionWritable(float x, float y);
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
@@ -406,6 +413,20 @@ namespace MapThreading
     } while (0)
 #else
 #define MT_ASSERT_WRITABLE(obj) ((void)0)
+#endif
+
+// In a colour pass: reports a read of a container or sub-object (current spell, motion master, vehicle kit, charm
+// info) of an object another thread may be changing at this moment (MapThreading::CanReadContainers). Such a read goes
+// through a published field instead (GetPublished*, GetCurrentSpellIdRelaxed, GetMovementTypeRelaxed).
+#ifdef ACORE_MAP_THREAD_CHECKS
+#define MT_ASSERT_READABLE(obj) \
+    do \
+    { \
+        if (!MapThreading::CanReadContainers(obj)) \
+            MapThreading::ReportViolation(__FUNCTION__, obj); \
+    } while (0)
+#else
+#define MT_ASSERT_READABLE(obj) ((void)0)
 #endif
 
 // Opens a MapThreading::ScopedPairLockedWrite for the rest of the enclosing scope. Only the checks above read it, so

@@ -1353,7 +1353,12 @@ public:
     /*********************************************************/
     /***         METHODS RELATED TO CHARM SYSTEM           ***/
     /*********************************************************/
-    CharmInfo* GetCharmInfo() { return m_charmInfo; }
+    CharmInfo* GetCharmInfo()
+    {
+        MT_ASSERT_READABLE(this);
+        return m_charmInfo;
+    }
+
     CharmInfo* InitCharmInfo();
 
     [[nodiscard]] Unit* GetCharmer() const;
@@ -1662,8 +1667,30 @@ public:
     /***            METHODS RELATED TO SPELLS              ***/
     /*********************************************************/
     [[nodiscard]] Player* GetSpellModOwner() const override;
-    [[nodiscard]] Spell* GetCurrentSpell(CurrentSpellTypes spellType) const { return m_currentSpells[spellType]; }
-    [[nodiscard]] Spell* GetCurrentSpell(uint32 spellType) const { return m_currentSpells[spellType]; }
+    // Only for a unit whose containers the caller may read (MapThreading::CanReadContainers): the owner frees the
+    // spell at any time. Other threads read GetCurrentSpellIdRelaxed.
+    [[nodiscard]] Spell* GetCurrentSpell(CurrentSpellTypes spellType) const
+    {
+        MT_ASSERT_READABLE(this);
+        return m_currentSpells[spellType];
+    }
+
+    [[nodiscard]] Spell* GetCurrentSpell(uint32 spellType) const
+    {
+        MT_ASSERT_READABLE(this);
+        return m_currentSpells[spellType];
+    }
+
+    // The id of the spell in a current spell slot, 0 when empty, for any thread: the owner rewrites it with every
+    // change of the slots (PublishCurrentSpellIds). It may lag the slot by the one change being made.
+    [[nodiscard]] uint32 GetCurrentSpellIdRelaxed(CurrentSpellTypes spellType) const
+    {
+        return Acore::RelaxedLoad(_publishedCurrentSpellIds[spellType]);
+    }
+
+    // Publishes the current spell slots for GetCurrentSpellIdRelaxed; called after every change of the slots
+    void PublishCurrentSpellIds();
+
     [[nodiscard]] Spell* GetFirstCurrentCastingSpell() const;
     [[nodiscard]] Spell* FindCurrentSpellBySpellId(uint32 spell_id) const;
     [[nodiscard]] int32 GetCurrentSpellCastTime(uint32 spell_id) const;
@@ -1843,8 +1870,26 @@ public:
     void SetFeatherFall(bool enable);
     void SetHover(bool enable);
 
-    MotionMaster* GetMotionMaster() { return i_motionMaster; }
-    [[nodiscard]] MotionMaster const* GetMotionMaster() const { return i_motionMaster; }
+    // Only for a unit whose containers the caller may read (MapThreading::CanReadContainers): the owner frees the
+    // movement generators at any time. Other threads read GetMovementTypeRelaxed.
+    MotionMaster* GetMotionMaster()
+    {
+        MT_ASSERT_READABLE(this);
+        return i_motionMaster;
+    }
+
+    [[nodiscard]] MotionMaster const* GetMotionMaster() const
+    {
+        MT_ASSERT_READABLE(this);
+        return i_motionMaster;
+    }
+
+    // GetMotionMaster()->GetCurrentMovementGeneratorType() for any thread. The motion master lives as long as the unit.
+    [[nodiscard]] MovementGeneratorType GetMovementTypeRelaxed() const
+    {
+        return i_motionMaster->GetCurrentMovementGeneratorTypeRelaxed();
+    }
+
     [[nodiscard]] virtual MovementGeneratorType GetDefaultMovementType() const;
 
     [[nodiscard]] bool IsStopped() const { return !(HasUnitState(UNIT_STATE_MOVING)); }
@@ -1884,6 +1929,31 @@ public:
     [[nodiscard]] bool IsAlive() const { return (m_deathState == DeathState::Alive); };
     [[nodiscard]] bool isDying() const { return (m_deathState == DeathState::JustDied); };
     [[nodiscard]] bool isDead() const { return (m_deathState == DeathState::Dead || m_deathState == DeathState::Corpse); };
+
+    // Published fields, for code that may not read this unit's containers (MapThreading::CanReadContainers): another
+    // thread may be changing them, so each is read with a relaxed atomic load. Values of different fields may come
+    // from different moments; the target is a hint to look up again.
+    [[nodiscard]] uint32 GetPublishedHealth() const { return GetPublishedUInt32Value(UNIT_FIELD_HEALTH); }
+    [[nodiscard]] uint32 GetPublishedMaxHealth() const { return GetPublishedUInt32Value(UNIT_FIELD_MAXHEALTH); }
+    [[nodiscard]] uint32 GetPublishedPower(Powers power) const
+    {
+        return GetPublishedUInt32Value(static_cast<uint16>(UNIT_FIELD_POWER1) + power);
+    }
+
+    [[nodiscard]] uint32 GetPublishedMaxPower(Powers power) const
+    {
+        return GetPublishedUInt32Value(static_cast<uint16>(UNIT_FIELD_MAXPOWER1) + power);
+    }
+
+    [[nodiscard]] DeathState GetPublishedDeathState() const { return Acore::RelaxedLoad(m_deathState); }
+    [[nodiscard]] UnitFlags GetPublishedUnitFlags() const
+    {
+        return UnitFlags(GetPublishedUInt32Value(UNIT_FIELD_FLAGS));
+    }
+
+    [[nodiscard]] ObjectGuid GetPublishedTarget() const { return GetPublishedGuidValue(UNIT_FIELD_TARGET); }
+    [[nodiscard]] uint8 GetPublishedLevel() const { return uint8(GetPublishedUInt32Value(UNIT_FIELD_LEVEL)); }
+    [[nodiscard]] uint32 GetPublishedFaction() const { return GetPublishedUInt32Value(UNIT_FIELD_FACTIONTEMPLATE); }
 
     // Spell Aura helpers
     [[nodiscard]] bool HasGhostAura()               const { return HasAuraType(SPELL_AURA_GHOST); };
@@ -2026,7 +2096,12 @@ public:
 
     bool CreateVehicleKit(uint32 id, uint32 creatureEntry);
     void RemoveVehicleKit();
-    [[nodiscard]] Vehicle* GetVehicleKit()const { return m_vehicleKit; }
+    [[nodiscard]] Vehicle* GetVehicleKit()const
+    {
+        MT_ASSERT_READABLE(this);
+        return m_vehicleKit;
+    }
+
     [[nodiscard]] Vehicle* GetVehicle()   const { return m_vehicle; }
     bool IsOnVehicle(Unit const* vehicle) const { return m_vehicle && m_vehicle == vehicle->GetVehicleKit(); }
     [[nodiscard]] Unit* GetVehicleBase()  const;
@@ -2274,6 +2349,7 @@ protected:
     uint32 m_transform;
 
     Spell* m_currentSpells[CURRENT_MAX_SPELL];
+    uint32 _publishedCurrentSpellIds[CURRENT_MAX_SPELL] = {};   // see GetCurrentSpellIdRelaxed
 
     AuraMap m_ownedAuras;
     AuraApplicationMap m_appliedAuras;

@@ -3954,6 +3954,7 @@ void Unit::_UpdateSpells(uint32 time)
         {
             m_currentSpells[i]->SetReferencedFromCurrent(false);
             m_currentSpells[i] = nullptr;                      // remove pointer
+            PublishCurrentSpellIds();
         }
     }
 
@@ -4203,6 +4204,13 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
     pSpell->SetReferencedFromCurrent(true);
 
     pSpell->m_selfContainer = &(m_currentSpells[pSpell->GetCurrentContainer()]);
+    PublishCurrentSpellIds();
+}
+
+void Unit::PublishCurrentSpellIds()
+{
+    for (uint8 i = 0; i < CURRENT_MAX_SPELL; ++i)
+        Acore::RelaxedStore(_publishedCurrentSpellIds[i], m_currentSpells[i] ? m_currentSpells[i]->m_spellInfo->Id : 0);
 }
 
 void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool withInstant, bool bySelf)
@@ -4227,6 +4235,7 @@ void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool wi
         else
         {
             m_currentSpells[spellType] = nullptr;
+            PublishCurrentSpellIds();
             spell->SetReferencedFromCurrent(false);
         }
 
@@ -11624,7 +11633,7 @@ void Unit::setDeathState(DeathState s, bool despawn)
 
     // death state needs to be updated before RemoveAllAurasOnDeath() calls HandleChannelDeathItem(..) so that
     // it can be used to check creation of death items (such as soul shards).
-    m_deathState = s;
+    Acore::RelaxedStore(m_deathState, s);
 
     if (s != DeathState::Alive && s != DeathState::JustRespawned)
     {
