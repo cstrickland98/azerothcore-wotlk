@@ -150,7 +150,7 @@ TEST_F(DeferDeleteTest, NoMapUpdateRunning_FreesInline)
 
     Acore::MapThreading::DeferDelete(new Tracked(_record, 1));
 
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
     EXPECT_FALSE(_record->freedInFreeStep);
 }
 
@@ -158,7 +158,7 @@ TEST_F(DeferDeleteTest, NoMapUpdateRunning_UnlinksThenFreesInline)
 {
     Acore::MapThreading::DeferDelete(new TrackedWithUnlink(_record, 1));
 
-    EXPECT_THAT(_record->events, ElementsAre("unlink 1", "free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "unlink 1", "free 1" }));
 }
 
 TEST_F(DeferDeleteTest, Null_DoesNothing)
@@ -199,7 +199,7 @@ TEST_F(DeferDeleteTest, ColourPass_QueuedOnTaskMap_FreedAtMapsNextUpdate)
 
     sMapMgr->SetMapsUpdatingForTest(true);
     _map->FreeRetiredObjects();
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
     EXPECT_TRUE(_record->freedInFreeStep);
     sMapMgr->SetMapsUpdatingForTest(false);
 }
@@ -217,7 +217,7 @@ TEST_F(DeferDeleteTest, ColourPass_CrossMapType_FreedByWorldDrain)
     EXPECT_TRUE(_record->events.empty());
 
     sMapMgr->SetMapsUpdatingForTest(false);
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
     EXPECT_TRUE(_record->freedInFreeStep);
 }
 
@@ -229,7 +229,7 @@ TEST_F(DeferDeleteTest, OutsideTask_NoMap_FreedByWorldDrain)
     EXPECT_TRUE(_record->events.empty());
 
     sMapMgr->SetMapsUpdatingForTest(false);
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
 }
 
 // Outside a grid task the map passed in is the one that frees the object
@@ -242,7 +242,7 @@ TEST_F(DeferDeleteTest, OutsideTask_GivenMap_FreedAtThatMapsNextUpdate)
     EXPECT_TRUE(_record->events.empty());
 
     _map->FreeRetiredObjects();
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
 }
 
 // Outside a grid task a WorldObject goes to the map it is on
@@ -258,7 +258,7 @@ TEST_F(DeferDeleteTest, OutsideTask_WorldObject_FreedAtOwnMapsNextUpdate)
     EXPECT_TRUE(_record->events.empty());
 
     _map->FreeRetiredObjects();
-    EXPECT_THAT(_record->events, ElementsAre("free creature"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free creature" }));
 }
 
 // Every queued object is unlinked before any is freed, each step in queue order
@@ -270,7 +270,7 @@ TEST_F(DeferDeleteTest, Drain_UnlinksAllBeforeFreeingAny)
     Acore::MapThreading::DeferDelete(new TrackedWithUnlink(_record, 3));
     sMapMgr->SetMapsUpdatingForTest(false);
 
-    EXPECT_THAT(_record->events, ElementsAre("unlink 1", "unlink 3", "free 1", "free 2", "free 3"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "unlink 1", "unlink 3", "free 1", "free 2", "free 3" }));
 }
 
 // DeferDelete asserts while InDrainFreeStep() is true: set around the destructors only, cleared afterwards
@@ -306,7 +306,7 @@ TEST_F(DeferDeleteTest, MapDestroyedDuringTick_QueuedObjectsMoveToWorldDrain)
     EXPECT_TRUE(_record->events.empty());
 
     sMapMgr->SetMapsUpdatingForTest(false);
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
 }
 
 // A map destroyed while no map update runs frees its queued objects with it
@@ -320,7 +320,7 @@ TEST_F(DeferDeleteTest, MapDestroyedBetweenTicks_FreesQueuedObjects)
     EXPECT_TRUE(_record->events.empty());
 
     delete instance;
-    EXPECT_THAT(_record->events, ElementsAre("free 1"));
+    EXPECT_EQ(_record->events, (std::vector<std::string>{ "free 1" }));
 }
 
 } // namespace

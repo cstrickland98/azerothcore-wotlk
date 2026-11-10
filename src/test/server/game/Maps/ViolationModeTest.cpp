@@ -204,7 +204,10 @@ TEST_F(ViolationModeTest, SinkHits_CountForSummary)
     }
 
     EXPECT_EQ(_reports.size(), 2u);
-    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R01 ViolationModeTest=2"));
+    {
+        std::string const summary = Acore::MapThreading::TakeViolationSummary(_map);
+        EXPECT_NE(summary.find("MT-R01 ViolationModeTest=2"), std::string::npos) << summary;
+    }
     EXPECT_EQ(Acore::MapThreading::TakeViolationSummary(_map), "none");
 }
 
@@ -219,7 +222,10 @@ TEST_F(ViolationModeTest, EmptySink_RestoresNormalHandling)
     }
 
     EXPECT_TRUE(_reports.empty());
-    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R01 ViolationModeTest=1"));
+    {
+        std::string const summary = Acore::MapThreading::TakeViolationSummary(_map);
+        EXPECT_NE(summary.find("MT-R01 ViolationModeTest=1"), std::string::npos) << summary;
+    }
 }
 
 // A colour pass that changes another map's object breaks the cross-map rule, not the ownership rule; the object's
@@ -284,7 +290,10 @@ TEST_F(ViolationModeTest, CrossMapWrite_InSerialStep_ReportedAsPerformed)
     EXPECT_EQ(info.taskGridX, -1);
     EXPECT_EQ(info.taskGridY, -1);
     EXPECT_EQ(info.mode, Acore::MapThreading::ViolationMode::Report);
-    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R03 ViolationModeTest=2"));
+    {
+        std::string const summary = Acore::MapThreading::TakeViolationSummary(_map);
+        EXPECT_NE(summary.find("MT-R03 ViolationModeTest=2"), std::string::npos) << summary;
+    }
 }
 
 // A serial step may change its own map's objects anywhere, and nothing is checked outside a map update
@@ -314,7 +323,10 @@ TEST_F(ViolationModeTest, CrossMapWrite_InSerialStep_StopModeWithoutSink_OnlyCou
     }
 
     EXPECT_TRUE(_reports.empty());
-    EXPECT_THAT(Acore::MapThreading::TakeViolationSummary(_map), HasSubstr("MT-R03 ViolationModeTest=2"));
+    {
+        std::string const summary = Acore::MapThreading::TakeViolationSummary(_map);
+        EXPECT_NE(summary.find("MT-R03 ViolationModeTest=2"), std::string::npos) << summary;
+    }
 }
 
 } // namespace

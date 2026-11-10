@@ -101,7 +101,7 @@ TEST_F(AtTickEndTest, QueuedWork_RunsInOrder)
     sMapMgr->AtTickEnd([record]() { record->order.push_back(3); });
     sMapMgr->SetMapsUpdatingForTest(false);
 
-    EXPECT_THAT(record->order, ElementsAre(1, 2, 3));
+    EXPECT_EQ(record->order, (std::vector<int>{ 1, 2, 3 }));
 }
 
 // Work queued while the queue runs waits for the next tick instead of growing the running one
