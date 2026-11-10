@@ -187,6 +187,7 @@ Options in `worldserver.conf`:
 | `MapUpdate.ThreadsPerMap.OnViolation` | What a broken rule does: `Report` logs the first hits per rule and site and counts the rest; `Degrade` logs at ERROR and runs that map on one thread from its next update (the bad change has already happened and may have corrupted memory); `Stop` stops the server with a crash dump. Reloadable. |
 | `MapUpdate.ThreadsPerMap.Emulate` | Runs the four colour passes and every check on one thread. For developers; slower. Read at startup. |
 | `MapUpdate.ThreadsPerMap.ShuffleSeed` | Shuffles grid and queue order to surface order dependence; 0 keeps the fixed order. For developers. Read at startup. |
+| `MapUpdate.ThreadsPerMap.Classifier` | Counts what a continent updated in colour passes runs outside them and why, and logs it once a minute: serial-lane objects by reason and entry, the prologue and epilogue, queued work by kind (owner ops, interaction replays, pass-end ops, other-map ops, owner ops whose owner had not run yet), and frees by type. Off by default; nothing on continents with one thread. Read at startup. |
 
 At startup, the `maps.threading` log category prints one line per continent with its thread count and the reason
 for any fallback to one thread. Violations, slow passes and the per-map stats line use the same category.
@@ -213,9 +214,12 @@ load per checked call, so a server with `MapUpdate.ThreadsPerMap = 1` pays nothi
 - `EventProcessor::AddEvent` on an object the task does not own ([MT-R05](#mt-r05)).
 - `Map::DoForAllPlayers` ([MT-R06](#mt-r06)).
 - `Cell::Visit` whose box (centre +- radius) leaves the task's owned area ([MT-R07](#mt-r07)).
+- ScriptMgr hook dispatch (`CALL_ENABLED_HOOKS*`, and `ExecuteScript` and friends for the script types without a hook
+  enum) of a hook that no certified allowlist entry covers, or that the hook table says never fires in a colour pass
+  ([MT-R08](#mt-r08)). The answer for each hook is worked out at startup, so a dispatch looks up one entry.
 
-Not checked at runtime yet: ScriptMgr hook dispatch and the spell and aura `CallScript*` loops for scripts not on the
-allowlist.
+Not checked at runtime yet: the spell and aura `CallScript*` loops. A unit's own aura hooks run in the colour pass by
+design, and spell scripts have no allowlist kind, so "a script not on the allowlist" does not mark a broken rule there.
 
 Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configuration only, the default) add:
 - the delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor
@@ -276,6 +280,7 @@ fails the codestyle run when one is missing.
 | [MT-R05](#mt-r05) | A task added an event to an object it does not own | I2 |
 | [MT-R06](#mt-r06) | A task walked every player of a map | I2, I5 |
 | [MT-R07](#mt-r07) | A task searched cells beyond its owned area | I5 |
+| [MT-R08](#mt-r08) | A task ran a script hook not certified for colour passes | I2, I11 |
 
 ### MT-R01
 
@@ -370,6 +375,27 @@ What to do:
 - **Developer:** a search wider than the reach (a large radius, or a centre near the edge of the owned area) cannot
   run in a colour pass. Run it at the end of the pass (`AtPassEnd`) or in a serial step, or keep the radius inside the
   reach. A map whose content needs such searches stays on one thread.
+
+### MT-R08
+
+**A task ran a script hook not certified for colour passes.**
+
+A grid task in a colour pass dispatched a ScriptMgr hook that is not cleared to run there. The message names the
+script type and hook, and either the scripts that enable it without a certified allowlist entry, or that the hook
+table (`MapThreadingAllowlist.cpp`) classifies the hook as serial or world-thread only, or that the script type has
+no classification at all. Such a script was written for one thread: it may change any object, or a manager, from
+inside the pass.
+
+With threads, a script that enables a colour-pass hook without a certified entry keeps every continent on one thread
+(the startup report names it), so outside `MapUpdate.ThreadsPerMap.Emulate` this means the hook table is wrong: the
+hook fires in a colour pass after all.
+
+What to do:
+- **Server owner:** as MT-R01.
+- **Developer:** for a misclassified hook, correct its row in the hook table (and the scripts that enable it then need
+  entries), or move its call site out of the pass (`AtPassEnd`, a serial step). For a script without an entry under
+  `Emulate`, certify it with an allowlist entry and evidence, or leave it uncertified: then continents stay on one
+  thread.
 
 ## Appendix: v1 and v2 names
 

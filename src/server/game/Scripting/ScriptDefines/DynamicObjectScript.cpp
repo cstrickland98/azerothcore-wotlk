@@ -22,6 +22,8 @@ void ScriptMgr::OnDynamicObjectUpdate(DynamicObject* dynobj, uint32 diff)
 {
     ASSERT(dynobj);
 
+    ScriptRegistry<DynamicObjectScript>::CheckColourPassWholeType(__FUNCTION__);
+
     for (auto const& [scriptID, script] : ScriptRegistry<DynamicObjectScript>::ScriptPointerList)
     {
         script->OnUpdate(dynobj, diff);

@@ -587,6 +587,8 @@ void WorldConfig::BuildConfigCache()
         ConfigValueCache::Reloadable::No);
     SetConfigValue<uint32>(CONFIG_MAP_THREADS_PER_MAP_SHUFFLE_SEED, "MapUpdate.ThreadsPerMap.ShuffleSeed", 0,
         ConfigValueCache::Reloadable::No);
+    SetConfigValue<bool>(CONFIG_MAP_THREADS_PER_MAP_CLASSIFIER, "MapUpdate.ThreadsPerMap.Classifier", false,
+        ConfigValueCache::Reloadable::No);
     SetConfigValue<uint32>(CONFIG_MAX_RESULTS_LOOKUP_COMMANDS, "Command.LookupMaxResults", 0);
 
     // Warden

@@ -221,6 +221,8 @@ struct MapWorkerScratch
     uint32 heaviestTaskPlayers{0};
     uint32 heaviestTaskAlliance{0}; // Alliance players among heaviestTaskPlayers
     double passBusyMs{0.0};         // time this worker spent in grid tasks during the current pass
+    // MapUpdate.ThreadsPerMap.Classifier: what this worker's grid tasks handed on, added up by the per-minute report
+    MapThreading::ClassifierCounts classifier;
 
     // Grid of the task this worker is running (y * MAX_NUMBER_OF_GRIDS + x), -1 when idle. Read by the stall
     // report from another thread; makes the struct immovable, so the scratch vector is built at its final size.
@@ -323,7 +325,7 @@ public:
         if (!scratch || MapThreading::CanChange(target))
             fn(target);
         else
-            QueueOnOwner(*scratch, target, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, MapThreading::QueuedKind::OwnerOp, target, std::forward<Fn>(fn));
     }
     // RunOnOwner for fn(target, other), work on target that needs a second object. Run now, fn gets both as they are
     // (other may be nullptr). Queued, both are found again by GUID: fn is skipped when target has left the world,
@@ -338,7 +340,8 @@ public:
         if (!scratch || MapThreading::CanChange(target))
             fn(target, other);
         else
-            QueueOnOwner(*scratch, target, other ? other->GetGUID() : ObjectGuid::Empty, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, MapThreading::QueuedKind::OwnerOp, target, other ? other->GetGUID()
+                : ObjectGuid::Empty, std::forward<Fn>(fn));
     }
     // RunOnOwner on map, or fn now when there is no map (an object outside any map)
     template<class Fn>
@@ -367,7 +370,7 @@ public:
             return;
 
         if (MapWorkerScratch* scratch = GetPhaseScratch())
-            QueueOnOwner(*scratch, target, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, MapThreading::QueuedKind::InteractionOp, target, std::forward<Fn>(fn));
         else
             fn(target);
     }
@@ -378,7 +381,8 @@ public:
             return;
 
         if (MapWorkerScratch* scratch = GetPhaseScratch())
-            QueueOnOwner(*scratch, target, other ? other->GetGUID() : ObjectGuid::Empty, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, MapThreading::QueuedKind::InteractionOp, target, other ? other->GetGUID()
+                : ObjectGuid::Empty, std::forward<Fn>(fn));
         else
             fn(target, other);
     }
@@ -841,10 +845,17 @@ private:
         return context.map == this ? &_scratch[context.workerIndex] : nullptr;
     }
 
-    // The queued half of RunOnOwner
-    void QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, std::function<void(WorldObject*)> fn);
-    void QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, ObjectGuid other,
+    // The queued half of RunOnOwner and RunOnOwnerAtPassEnd; kind is what the classifier counts it as
+    void QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target,
+        std::function<void(WorldObject*)> fn);
+    void QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target, ObjectGuid other,
         std::function<void(WorldObject*, WorldObject*)> fn);
+    // Counts obj's lane for the classifier, on a full tick
+    void CountLane(WorldObject const* obj);
+    // Counts one queued op for the classifier, when it is on; target may be nullptr
+    void CountQueued(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject const* target) const;
+    // The classifier's per-minute report, logged and cleared (MapUpdate.ThreadsPerMap.Classifier)
+    void LogClassifierStats();
 
     void UpdateParallel(uint32 t_diff, uint32 s_diff);
     MapGridTask* GetOrCreateGridTask(int32 gridX, int32 gridY);
@@ -1059,6 +1070,11 @@ private:
     MapThreadingStats _threadingStats;
     uint32 _threadingStatsTimer{0};
     MapThreading::PassMetrics _passMetrics;                 // read and written by the map's update thread only
+    // MapUpdate.ThreadsPerMap.Classifier, read when the map starts updating in colour passes
+    bool _classifier{false};
+    MapThreading::ClassifierStats _classifierStats;         // read and written by the map's update thread only
+    // Frees queued outside a grid task, which any thread may queue (RetireObject); guarded by _retiredLock
+    std::array<uint64, std::size_t(MapThreading::RetiredKind::Max)> _retiredOutsideTasks{};
 
     mutable std::shared_mutex _objectsStoreLock;
     mutable std::mutex _corpseLock;

@@ -1391,6 +1391,18 @@ MapUpdate.ThreadsPerMap.Emulate = 0
 MapUpdate.ThreadsPerMap.ShuffleSeed = 0
 
 #
+#    MapUpdate.ThreadsPerMap.Classifier
+#        Description: Counts, for each continent updated in colour passes, what ran outside the passes and
+#                     why: objects in the serial lane by reason and by entry, the real players' serial
+#                     prologue, the serial epilogue, work queued to the end of a pass by kind, and frees by
+#                     type. Logged once a minute in the maps.threading category. Costs a little per queued
+#                     operation; nothing on continents updated by one thread. Takes effect on startup.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+MapUpdate.ThreadsPerMap.Classifier = 0
+
+#
 #    MoveMaps.Enable
 #        Description: Enable/Disable pathfinding using mmaps - recommended.
 #        Default:     0 - (Disabled)

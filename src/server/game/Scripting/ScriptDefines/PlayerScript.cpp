@@ -602,6 +602,8 @@ Optional<bool> ScriptMgr::OnPlayerIsClass(Player const* player, Classes unitClas
     if (ScriptRegistry<PlayerScript>::EnabledHooks[PLAYERHOOK_ON_PLAYER_IS_CLASS].empty())
         return {};
 
+    ScriptRegistry<PlayerScript>::CheckColourPassHook(PLAYERHOOK_ON_PLAYER_IS_CLASS, __FUNCTION__);
+
     for (auto const& script : ScriptRegistry<PlayerScript>::EnabledHooks[PLAYERHOOK_ON_PLAYER_IS_CLASS])
     {
         Optional<bool> scriptResult = script->OnPlayerIsClass(player, unitClass, context);

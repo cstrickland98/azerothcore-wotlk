@@ -30,6 +30,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
@@ -817,6 +818,37 @@ public:
     // With this approach, we wouldn't call all available hooks in case if we override just one hook.
     static EnabledHooksVector EnabledHooks;
 
+    // Map threading, filled once at startup by ScriptMgr::CheckMapThreadingScripts and read-only after. Indexed by
+    // hook: empty when every script that enables the hook may run it in a colour pass, otherwise what the report of
+    // MapThreading::RULE_SCRIPT_HOOK says. A script type the allowlist does not classify has no entries, so any of
+    // its hooks is reported. A type without a hook enum (ColourPassWholeType) has one entry for all its hooks.
+    // mt-check: allow MT020 written once at startup before any map updates, read-only after
+    static std::vector<std::string> ColourPassRefusals;
+    // mt-check: allow MT020 written once at startup before any map updates, read-only after
+    static bool ColourPassWholeType;
+
+    // Reports a hook of this type dispatched inside a colour pass that no certified allowlist entry covers. Until a
+    // map has run a colour pass, one relaxed load.
+    static void CheckColourPassHook(std::size_t hook, char const* site)
+    {
+        if (!MapThreading::InCheckedPass())
+            return;
+
+        if (hook >= ColourPassRefusals.size())
+            MapThreading::ReportViolation(MapThreading::RULE_SCRIPT_HOOK, site, nullptr,
+                "ran a hook of a script type the map threading allowlist does not classify");
+        else if (!ColourPassRefusals[hook].empty())
+            MapThreading::ReportViolation(MapThreading::RULE_SCRIPT_HOOK, site, nullptr, ColourPassRefusals[hook]);
+    }
+
+    // The same for the dispatch of a type without a hook enum (ExecuteScript and friends); other types check their
+    // hook in CALL_ENABLED_HOOKS
+    static void CheckColourPassWholeType(char const* site)
+    {
+        if (ColourPassWholeType)
+            CheckColourPassHook(0, site);
+    }
+
     static void InitEnabledHooksIfNeeded(uint16 totalAvailableHooks)
     {
         EnabledHooks.resize(totalAvailableHooks);
@@ -978,6 +1010,8 @@ private:
 template<class TScript> std::map<uint32, TScript*> ScriptRegistry<TScript>::ScriptPointerList;
 template<class TScript> std::vector<std::pair<TScript*,std::vector<uint16>>> ScriptRegistry<TScript>::ALScripts;
 template<class TScript> std::vector<std::vector<TScript*>> ScriptRegistry<TScript>::EnabledHooks;
+template<class TScript> std::vector<std::string> ScriptRegistry<TScript>::ColourPassRefusals;
+template<class TScript> bool ScriptRegistry<TScript>::ColourPassWholeType = false;
 template<class TScript> uint32 ScriptRegistry<TScript>::_scriptIdCounter = 0;
 
 #endif

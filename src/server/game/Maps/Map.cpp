@@ -769,12 +769,32 @@ bool Map::GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY)
     return true;
 }
 
-void Map::QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, std::function<void(WorldObject*)> fn)
+void Map::CountQueued(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject const* target) const
+{
+    if (!_classifier)
+        return;
+
+    ++scratch.classifier.queued[std::size_t(kind)];
+    if (kind != MapThreading::QueuedKind::OwnerOp || !target)
+        return;
+
+    // Colours run in order 0 to 3, a grid's colour is (x & 1) | ((y & 1) << 1)
+    MapThreading::Context const& context = MapThreading::Current();
+    int32 gridX = 0;
+    int32 gridY = 0;
+    if (context.gridX >= 0 && GetObjectGridCoord(target, gridX, gridY)
+        && ((gridX & 1) | ((gridY & 1) << 1)) > ((context.gridX & 1) | ((context.gridY & 1) << 1)))
+        ++scratch.classifier.ownerOpsBeforeOwnerRan;
+}
+
+void Map::QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target,
+    std::function<void(WorldObject*)> fn)
 {
     // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
     // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
     if (Map* targetMap = target->FindMap(); targetMap && targetMap != this)
     {
+        CountQueued(scratch, MapThreading::QueuedKind::OtherMap, target);
         sMapMgr->AtTickEnd([targetMapId = targetMap->GetId(), targetInstanceId = targetMap->GetInstanceId(),
             targetGuid = target->GetGUID(), fn = std::move(fn)]()
         {
@@ -785,13 +805,14 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, std::func
         return;
     }
 
+    CountQueued(scratch, kind, target);
     scratch.deferred.push_back({ target->GetGUID(), std::move(fn) });
 }
 
-void Map::QueueOnOwner(MapWorkerScratch& scratch, WorldObject* target, ObjectGuid other,
-    std::function<void(WorldObject*, WorldObject*)> fn)
+void Map::QueueOnOwner(MapWorkerScratch& scratch, MapThreading::QueuedKind kind, WorldObject* target,
+    ObjectGuid other, std::function<void(WorldObject*, WorldObject*)> fn)
 {
-    QueueOnOwner(scratch, target, [other, fn = std::move(fn)](WorldObject* obj)
+    QueueOnOwner(scratch, kind, target, [other, fn = std::move(fn)](WorldObject* obj)
     {
         if (!obj->IsInWorld())
             return;
@@ -820,6 +841,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
         return;
     }
 
+    CountQueued(*scratch, MapThreading::QueuedKind::OwnerOp, obj);
     scratch->deferred.push_back({ target, std::move(fn) });
 }
 
@@ -841,7 +863,10 @@ void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
 void Map::AtPassEnd(std::function<void()> fn)
 {
     if (MapWorkerScratch* scratch = GetPhaseScratch())
+    {
+        CountQueued(*scratch, MapThreading::QueuedKind::PassEnd, nullptr);
         scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); } });
+    }
     else
         fn();
 }
@@ -897,11 +922,17 @@ void Map::RetireObject(MapThreading::RetiredObject const& retired)
 {
     if (MapWorkerScratch* scratch = GetPhaseScratch())
     {
+        if (_classifier)
+            ++scratch->classifier.freed[std::size_t(retired.kind)];
+
         scratch->retired.Add(retired);
         return;
     }
 
     std::lock_guard<std::mutex> guard(_retiredLock);
+    if (_classifier)
+        ++_retiredOutsideTasks[std::size_t(retired.kind)];
+
     _retired.Add(retired);
 }
 
@@ -1087,6 +1118,25 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
     return GetOrCreateGridTask(gridX, gridY);
 }
 
+void Map::CountLane(WorldObject const* obj)
+{
+    MapThreading::ClassifierStats& stats = _classifierStats;
+    uint8 const reasons = obj->GetLaneReasons();
+    if (!reasons)
+    {
+        ++stats.parallelObjects;
+        return;
+    }
+
+    ++stats.serialObjects;
+    for (std::size_t bit = 0; bit < stats.laneReasons.size(); ++bit)
+        if (reasons & (1u << bit))
+            ++stats.laneReasons[bit];
+
+    if (obj->IsCreature() || obj->IsGameObject())
+        ++stats.serialByEntry[(uint64(obj->GetTypeId()) << 32) | obj->GetEntry()];
+}
+
 void Map::BuildGridTasks(bool fullTick)
 {
     for (uint32 i = 0; i < _gridTaskCount; ++i)
@@ -1144,6 +1194,9 @@ void Map::BuildGridTasks(bool fullTick)
         }
         else
             _serialPlayers.push_back(player);
+
+        if (fullTick && _classifier)
+            CountLane(player);
     }
 
     if (fullTick)
@@ -1165,7 +1218,13 @@ void Map::BuildGridTasks(bool fullTick)
             }
             else
                 _serialUpdatables.push_back(obj);
+
+            if (_classifier)
+                CountLane(obj);
         }
+
+        if (_classifier)
+            ++_classifierStats.fullTicks;
     }
 
     // Units registered for delayed visibility before this tick run in their grid's task. A serial-lane unit's runs in
@@ -1508,6 +1567,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         _gridTaskIndex.assign(MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS, -1);
         _workerPool = std::make_unique<MapWorkerPool>(_threadsPerMap - 1);
         _shuffleSeed = sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP_SHUFFLE_SEED);
+        _classifier = sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_CLASSIFIER);
         LOG_INFO("maps.threading", "Map {} ({}) updates in colour passes on {} thread(s){}", GetId(), GetMapName(),
             _threadsPerMap, _shuffleSeed ? Acore::StringFormat(", order shuffled with seed {}", _shuffleSeed) : "");
     }
@@ -1547,7 +1607,13 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
             && MapThreading::ClaimUpdate(player, _updateTick) == MapThreading::TaskUpdate::Run)
             _prologuePlayers.push_back(player);
 
+    Clock::time_point prologueStart = Clock::now();
     UpdatePlayerSessions(_prologuePlayers, t_diff, s_diff);
+    if (_classifier)
+    {
+        _classifierStats.prologuePlayers += _prologuePlayers.size();
+        _classifierStats.prologueMs += std::chrono::duration<double, std::milli>(Clock::now() - prologueStart).count();
+    }
 
     bool const fullTick = t_diff != 0;
     bool recheck = false;
@@ -1573,7 +1639,11 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
             _AddObjectToUpdateList(obj);
         _pendingAddUpdatableObjectList.clear();
 
+        prologueStart = Clock::now();
         UpdatePlayers(_prologuePlayers, s_diff, recheck);
+        if (_classifier)
+            _classifierStats.prologueMs += std::chrono::duration<double, std::milli>(Clock::now() - prologueStart)
+                .count();
     }
 
     // After the prologue, so a unit a player took control of in it runs in that player's lane this tick
@@ -1686,7 +1756,14 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         MapGridTask serialTask;
         serialTask.players.swap(_serialPlayers);
         serialTask.objects.swap(_serialUpdatables);
+        Clock::time_point const serialTaskStart = Clock::now();
         RunGridTask(serialTask, 0, t_diff, s_diff, recheck);
+        if (_classifier)
+        {
+            _classifierStats.serialTaskObjects += serialTask.players.size() + serialTask.objects.size();
+            _classifierStats.serialTaskMs += std::chrono::duration<double, std::milli>(Clock::now()
+                - serialTaskStart).count();
+        }
         _serialPlayers.swap(serialTask.players);
         _serialUpdatables.swap(serialTask.objects);
     }
@@ -1780,7 +1857,74 @@ void Map::LogThreadingStats()
         stats.deferredOps, stats.gridLoadsDeferred, violations.summary);
 
     LogPassMetrics(violations);
+    if (_classifier)
+        LogClassifierStats();
+
     _threadingStats = MapThreadingStats();
+}
+
+void Map::LogClassifierStats()
+{
+    MapThreading::ClassifierStats& stats = _classifierStats;
+    MapThreading::ClassifierCounts counts = stats.counts;
+    for (MapWorkerScratch& scratch : _scratch)
+    {
+        counts.Add(scratch.classifier);
+        scratch.classifier = MapThreading::ClassifierCounts();
+    }
+
+    {
+        std::lock_guard<std::mutex> guard(_retiredLock);
+        for (std::size_t i = 0; i < counts.freed.size(); ++i)
+            counts.freed[i] += _retiredOutsideTasks[i];
+
+        _retiredOutsideTasks.fill(0);
+    }
+
+    double const ticks = _threadingStats.ticks ? double(_threadingStats.ticks) : 1.0;
+    double const fullTicks = stats.fullTicks ? double(stats.fullTicks) : 1.0;
+    uint64 const placed = stats.parallelObjects + stats.serialObjects;
+
+    static constexpr char const* LaneNames[8] = { "scripted", "smart rows", "real player", "zone script",
+        "transport", "vehicle", "controller group", "formation" };
+    std::string lanes;
+    for (std::size_t bit = 0; bit < stats.laneReasons.size(); ++bit)
+        if (stats.laneReasons[bit])
+            lanes += Acore::StringFormat("{}{} {:.1f}", lanes.empty() ? "" : ", ", LaneNames[bit],
+                stats.laneReasons[bit] / fullTicks);
+
+    std::string queued;
+    for (std::size_t i = 0; i < counts.queued.size(); ++i)
+        queued += Acore::StringFormat("{}{} {}", queued.empty() ? "" : ", ",
+            MapThreading::GetQueuedKindName(MapThreading::QueuedKind(i)), counts.queued[i]);
+
+    std::string freed;
+    for (std::size_t i = 0; i < counts.freed.size(); ++i)
+        if (counts.freed[i])
+            freed += Acore::StringFormat("{}{} {}", freed.empty() ? "" : ", ",
+                MapThreading::GetRetiredKindName(MapThreading::RetiredKind(i)), counts.freed[i]);
+
+    // The entries that keep the most objects serial, busiest first
+    std::vector<std::pair<uint64, uint64>> entries(stats.serialByEntry.begin(), stats.serialByEntry.end());
+    std::size_t const shown = std::min<std::size_t>(entries.size(), 10);
+    std::partial_sort(entries.begin(), entries.begin() + shown, entries.end(),
+        [](auto const& a, auto const& b) { return a.second > b.second; });
+    std::string topEntries;
+    for (std::size_t i = 0; i < shown; ++i)
+        topEntries += Acore::StringFormat("{}{} {} x{:.1f}", topEntries.empty() ? "" : ", ",
+            (entries[i].first >> 32) == TYPEID_GAMEOBJECT ? "go" : "creature", uint32(entries[i].first),
+            entries[i].second / fullTicks);
+
+    LOG_INFO("maps.threading", "Map {} classifier: objects per full tick {:.1f} in grid tasks, {:.1f} serial "
+        "({:.1f}%), serial by reason: {}; serial entries: {}; prologue {:.1f} players, {:.2f} ms/tick; serial "
+        "epilogue {:.1f} objects, {:.2f} ms/tick; queued: {}, owner ops before their owner ran {}; freed: {}", GetId(),
+        stats.parallelObjects / fullTicks, stats.serialObjects / fullTicks,
+        placed ? 100.0 * double(stats.serialObjects) / double(placed) : 0.0, lanes.empty() ? "none" : lanes,
+        topEntries.empty() ? "none" : topEntries, stats.prologuePlayers / ticks, stats.prologueMs / ticks,
+        stats.serialTaskObjects / ticks, stats.serialTaskMs / ticks, queued, counts.ownerOpsBeforeOwnerRan,
+        freed.empty() ? "none" : freed);
+
+    _classifierStats = MapThreading::ClassifierStats();
 }
 
 void Map::RecordPassLoad(double passMs)

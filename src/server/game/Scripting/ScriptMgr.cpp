@@ -133,16 +133,34 @@ namespace
         std::vector<UncertifiedScript>& found)
     {
         auto const& enabledHooks = ScriptRegistry<TScript>::EnabledHooks;
+        auto& refusals = ScriptRegistry<TScript>::ColourPassRefusals;
+        refusals.assign(enabledHooks.size(), std::string());
         for (std::size_t index = 0; index < enabledHooks.size(); ++index)
         {
             uint16 const hook = static_cast<uint16>(index);
-            if (!MapThreading::CanFireInColourPass(kind, hook))
-                continue;
-
             MapThreading::HookEntry const* entry = MapThreading::FindHook(kind, hook);
+            char const* const hookName = entry ? entry->name : "an unclassified hook";
+            if (!MapThreading::CanFireInColourPass(kind, hook))
+            {
+                // Classified as never firing in a colour pass: a dispatch there shows the classification is wrong
+                refusals[index] = Acore::StringFormat("ran {} hook {}, which the hook table says never fires in a "
+                    "colour pass", MapThreading::GetScriptHookKindName(kind), hookName);
+                continue;
+            }
+
+            std::string names;
             for (TScript const* script : enabledHooks[index])
-                if (!isCertified(script->GetName(), kind, hook))
-                    AddUncertifiedHook(found, script, kind, entry ? entry->name : "an unclassified hook");
+            {
+                if (isCertified(script->GetName(), kind, hook))
+                    continue;
+
+                AddUncertifiedHook(found, script, kind, hookName);
+                names += Acore::StringFormat("{}'{}'", names.empty() ? "" : ", ", script->GetName());
+            }
+
+            if (!names.empty())
+                refusals[index] = Acore::StringFormat("ran {} hook {} of {}, without a certified allowlist entry",
+                    MapThreading::GetScriptHookKindName(kind), hookName, names);
         }
     }
 
@@ -151,13 +169,33 @@ namespace
     void CollectUncertifiedScripts(MapThreading::ScriptHookKind kind, IsCertified const& isCertified,
         std::vector<UncertifiedScript>& found)
     {
-        if (!MapThreading::CanFireInColourPass(kind, MapThreading::ALL_SCRIPT_HOOKS))
-            return;
+        // One entry covers every hook of the type (ScriptRegistry::CheckColourPassWholeType)
+        auto& refusals = ScriptRegistry<TScript>::ColourPassRefusals;
+        refusals.assign(1, std::string());
+        ScriptRegistry<TScript>::ColourPassWholeType = true;
 
         MapThreading::HookEntry const* entry = MapThreading::FindHook(kind, MapThreading::ALL_SCRIPT_HOOKS);
+        char const* const hookName = entry ? entry->name : "an unclassified hook";
+        if (!MapThreading::CanFireInColourPass(kind, MapThreading::ALL_SCRIPT_HOOKS))
+        {
+            refusals[0] = Acore::StringFormat("ran {} hook {}, which the hook table says never fires in a colour pass",
+                MapThreading::GetScriptHookKindName(kind), hookName);
+            return;
+        }
+
+        std::string names;
         for (auto const& [scriptId, script] : ScriptRegistry<TScript>::ScriptPointerList)
-            if (!isCertified(script->GetName(), kind, MapThreading::ALL_SCRIPT_HOOKS))
-                AddUncertifiedHook(found, script, kind, entry ? entry->name : "an unclassified hook");
+        {
+            if (isCertified(script->GetName(), kind, MapThreading::ALL_SCRIPT_HOOKS))
+                continue;
+
+            AddUncertifiedHook(found, script, kind, hookName);
+            names += Acore::StringFormat("{}'{}'", names.empty() ? "" : ", ", script->GetName());
+        }
+
+        if (!names.empty())
+            refusals[0] = Acore::StringFormat("ran {} hook {} of {}, without a certified allowlist entry",
+                MapThreading::GetScriptHookKindName(kind), hookName, names);
     }
 
     template <class TScript>

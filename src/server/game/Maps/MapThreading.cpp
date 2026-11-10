@@ -732,6 +732,54 @@ void MapThreading::Detail::Retire(RetiredObject const& retired, Map* ownMap, boo
     sMapMgr->RetireToWorldDrain(retired);
 }
 
+char const* MapThreading::GetRetiredKindName(RetiredKind kind)
+{
+    switch (kind)
+    {
+        case RetiredKind::Player:
+            return "player";
+        case RetiredKind::Creature:
+            return "creature";
+        case RetiredKind::GameObject:
+            return "gameobject";
+        case RetiredKind::DynamicObject:
+            return "dynamicobject";
+        case RetiredKind::Corpse:
+            return "corpse";
+        case RetiredKind::OtherWorldObject:
+            return "other world object";
+        default:
+            return "other";
+    }
+}
+
+char const* MapThreading::GetQueuedKindName(QueuedKind kind)
+{
+    switch (kind)
+    {
+        case QueuedKind::OwnerOp:
+            return "owner ops";
+        case QueuedKind::InteractionOp:
+            return "interaction replays";
+        case QueuedKind::PassEnd:
+            return "pass-end ops";
+        case QueuedKind::OtherMap:
+            return "other-map ops";
+        default:
+            return "?";
+    }
+}
+
+void MapThreading::ClassifierCounts::Add(ClassifierCounts const& other)
+{
+    for (std::size_t i = 0; i < queued.size(); ++i)
+        queued[i] += other.queued[i];
+
+    ownerOpsBeforeOwnerRan += other.ownerOpsBeforeOwnerRan;
+    for (std::size_t i = 0; i < freed.size(); ++i)
+        freed[i] += other.freed[i];
+}
+
 MapThreading::ViolationCounts MapThreading::TakeViolationCounts(Map const* map)
 {
     uint32 const mapId = map ? map->GetId() : 0;

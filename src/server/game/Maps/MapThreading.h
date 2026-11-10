@@ -19,15 +19,21 @@
 #define ACORE_MAP_THREADING_H
 
 #include "Define.h"
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+class Corpse;
+class Creature;
+class DynamicObject;
+class GameObject;
 class Group;
 class Guild;
 class InstanceSave;
@@ -72,6 +78,7 @@ namespace MapThreading
     constexpr char const* RULE_EVENT_NOT_OWNED = "MT-R05";   // a task added an event to an object it does not own
     constexpr char const* RULE_ALL_PLAYERS = "MT-R06";       // a task walked every player of a map
     constexpr char const* RULE_SEARCH_REACH = "MT-R07";      // a task searched cells beyond its owned area
+    constexpr char const* RULE_SCRIPT_HOOK = "MT-R08";       // a task ran a script hook not certified for colour passes
 
     // One broken rule, as ReportViolation logs it or hands it to the sink
     struct ViolationInfo
@@ -319,12 +326,28 @@ namespace MapThreading
     // Both lists free in two steps: first every queued object's Unlink() (for types that have one) while all queued
     // memory is alive, then every destructor. A destructor runs in the second step and must not call DeferDelete.
 
+    // What DeferDelete frees, for the classifier counters (ClassifierStats)
+    enum class RetiredKind : uint8
+    {
+        Player,
+        Creature,           // pets and vehicles included
+        GameObject,         // transports included
+        DynamicObject,
+        Corpse,
+        OtherWorldObject,
+        Other,              // not a world object: a session, group, guild, map, ...
+        Max
+    };
+
+    char const* GetRetiredKindName(RetiredKind kind);
+
     // One object queued by DeferDelete: its address, and how to unlink and free it as its real type
     struct RetiredObject
     {
         void* object = nullptr;
         void (*unlinkObject)(void*) = nullptr;   // nullptr when the type has no Unlink()
         void (*freeObject)(void*) = nullptr;
+        RetiredKind kind = RetiredKind::Other;
     };
 
     // Objects queued by DeferDelete and freed together. Not thread-safe: whoever owns a list guards it.
@@ -422,6 +445,19 @@ namespace MapThreading
 
         retired.freeObject = &Detail::Deleter::Free<T>;
 
+        if constexpr (std::is_base_of_v<Player, T>)
+            retired.kind = RetiredKind::Player;
+        else if constexpr (std::is_base_of_v<Creature, T>)
+            retired.kind = RetiredKind::Creature;
+        else if constexpr (std::is_base_of_v<GameObject, T>)
+            retired.kind = RetiredKind::GameObject;
+        else if constexpr (std::is_base_of_v<DynamicObject, T>)
+            retired.kind = RetiredKind::DynamicObject;
+        else if constexpr (std::is_base_of_v<Corpse, T>)
+            retired.kind = RetiredKind::Corpse;
+        else if constexpr (std::is_base_of_v<WorldObject, T>)
+            retired.kind = RetiredKind::OtherWorldObject;
+
         if constexpr (std::is_base_of_v<WorldObject, T>)
         {
             if (!ownMap)
@@ -441,6 +477,52 @@ namespace MapThreading
         if (obj)
             Detail::Deleter::Free<T>(obj);
     }
+
+    // How a grid task handed work to a later point instead of doing it now, for the classifier counters
+    enum class QueuedKind : uint8
+    {
+        OwnerOp,            // RunOnOwner on an object the task may not change: runs at the end of the pass
+        InteractionOp,      // RunOnOwnerAtPassEnd: an interaction that must leave the pass (serial interaction,
+                            // melee and periodic replays, zone-script hooks)
+        PassEnd,            // AtPassEnd: work on two objects with different owners
+        OtherMap,           // RunOnOwner on an object of another map: runs on the world thread (MapMgr::AtTickEnd)
+        Max
+    };
+
+    char const* GetQueuedKindName(QueuedKind kind);
+
+    // Counted by one grid task's worker (MapWorkerScratch) or by the map's own update thread, never both
+    struct ClassifierCounts
+    {
+        std::array<uint64, std::size_t(QueuedKind::Max)> queued{};
+        // OwnerOp whose target stands in a grid of a later colour pass this tick: its owner had not run yet, so the
+        // op could have run inside the owner's task instead of at the end of the pass
+        uint64 ownerOpsBeforeOwnerRan = 0;
+        std::array<uint64, std::size_t(RetiredKind::Max)> freed{};
+
+        void Add(ClassifierCounts const& other);
+    };
+
+    // MapUpdate.ThreadsPerMap.Classifier: what a map updating in colour passes ran outside them, and why, between two
+    // per-minute reports (Map::LogClassifierStats). Kept by the map's update thread; the workers' counts are added
+    // when the report is written.
+    struct ClassifierStats
+    {
+        uint64 fullTicks = 0;
+        // Per full tick, objects (players included) placed in a grid task or in the serial lane, and the lane
+        // reasons of the serial ones: a serial object counts once for each reason it has (LaneReason bits)
+        uint64 parallelObjects = 0;
+        uint64 serialObjects = 0;
+        std::array<uint64, 8> laneReasons{};
+        // Serial-lane creatures and gameobjects by (type id << 32 | entry), object updates summed over full ticks
+        std::unordered_map<uint64, uint64> serialByEntry;
+        uint64 prologuePlayers = 0;     // real players updated in the serial prologue, summed over ticks
+        double prologueMs = 0.0;        // their session and player updates
+        uint64 serialTaskObjects = 0;   // objects and players the serial epilogue updated, lanes and leavers alike
+        double serialTaskMs = 0.0;
+        ClassifierCounts counts;        // the map thread's own (frees outside a pass are counted under the retire
+                                        // lock, see Map::RetireObject)
+    };
 
     // What a map updating in colour passes adds up between two of its per-minute reports (Map::LogThreadingStats)
     struct PassMetrics

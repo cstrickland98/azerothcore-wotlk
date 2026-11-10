@@ -26,6 +26,8 @@ inline Optional<bool> IsValidBoolScript(std::function<bool(ScriptName*)> execute
     if (ScriptRegistry<ScriptName>::ScriptPointerList.empty())
         return {};
 
+    ScriptRegistry<ScriptName>::CheckColourPassWholeType("IsValidBoolScript");
+
     for (auto const& [scriptID, script] : ScriptRegistry<ScriptName>::ScriptPointerList)
     {
         if (executeHook(script))
@@ -40,6 +42,8 @@ inline T* GetReturnAIScript(std::function<T*(ScriptName*)> executeHook)
 {
     if (ScriptRegistry<ScriptName>::ScriptPointerList.empty())
         return nullptr;
+
+    ScriptRegistry<ScriptName>::CheckColourPassWholeType("GetReturnAIScript");
 
     for (auto const& [scriptID, script] : ScriptRegistry<ScriptName>::ScriptPointerList)
     {
@@ -58,6 +62,8 @@ inline void ExecuteScript(std::function<void(ScriptName*)> executeHook)
     if (ScriptRegistry<ScriptName>::ScriptPointerList.empty())
         return;
 
+    ScriptRegistry<ScriptName>::CheckColourPassWholeType("ExecuteScript");
+
     for (auto const& [scriptID, script] : ScriptRegistry<ScriptName>::ScriptPointerList)
     {
         executeHook(script);
@@ -69,19 +75,26 @@ inline bool ReturnValidBool(Optional<bool> ret, bool need = false)
     return ret && *ret ? need : !need;
 }
 
+// Each dispatch first checks, in a colour pass, that the hook is certified to run there
+// (ScriptRegistry::CheckColourPassHook)
 #define CALL_ENABLED_HOOKS(scriptType, hookType, action) \
     if (!ScriptRegistry<scriptType>::EnabledHooks[hookType].empty()) \
-        for (auto const& script : ScriptRegistry<scriptType>::EnabledHooks[hookType]) { action; }
+    { \
+        ScriptRegistry<scriptType>::CheckColourPassHook(static_cast<std::size_t>(hookType), __FUNCTION__); \
+        for (auto const& script : ScriptRegistry<scriptType>::EnabledHooks[hookType]) { action; } \
+    }
 
 #define CALL_ENABLED_BOOLEAN_HOOKS(scriptType, hookType, action) \
     if (ScriptRegistry<scriptType>::EnabledHooks[hookType].empty()) \
         return true; \
+    ScriptRegistry<scriptType>::CheckColourPassHook(static_cast<std::size_t>(hookType), __FUNCTION__); \
     for (auto const& script : ScriptRegistry<scriptType>::EnabledHooks[hookType]) { if (action) return false; } \
     return true;
 
 #define CALL_ENABLED_BOOLEAN_HOOKS_WITH_DEFAULT_FALSE(scriptType, hookType, action) \
     if (ScriptRegistry<scriptType>::EnabledHooks[hookType].empty()) \
         return false; \
+    ScriptRegistry<scriptType>::CheckColourPassHook(static_cast<std::size_t>(hookType), __FUNCTION__); \
     for (auto const& script : ScriptRegistry<scriptType>::EnabledHooks[hookType]) { if (action) return true; } \
     return false;
 

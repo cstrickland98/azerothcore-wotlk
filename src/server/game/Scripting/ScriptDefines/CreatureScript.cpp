@@ -23,10 +23,15 @@
 
 namespace
 {
-    // The AllCreatureScripts that enabled hook, in registration order
+    // The AllCreatureScripts that enabled hook, in registration order. In a colour pass, the hook must be certified
+    // to run there (ScriptRegistry::CheckColourPassHook).
     std::vector<AllCreatureScript*> const& EnabledScripts(AllCreatureHook hook)
     {
-        return ScriptRegistry<AllCreatureScript>::EnabledHooks[hook];
+        std::vector<AllCreatureScript*> const& scripts = ScriptRegistry<AllCreatureScript>::EnabledHooks[hook];
+        if (!scripts.empty())
+            ScriptRegistry<AllCreatureScript>::CheckColourPassHook(hook, "AllCreatureScript dispatch");
+
+        return scripts;
     }
 }
 
