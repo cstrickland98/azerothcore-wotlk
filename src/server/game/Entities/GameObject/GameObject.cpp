@@ -27,6 +27,7 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PoolMgr.h"
@@ -2784,14 +2785,9 @@ void GameObject::UpdateModel()
         if (GetMap()->ContainsGameObjectModel(*m_model))
             GetMap()->RemoveGameObjectModel(*m_model);
 
-    // In a parallel phase the tree removal above is queued until the phase boundary: free the model after it
-    if (m_model && GetMap()->IsParallelPhase())
-    {
-        GameObjectModel* oldModel = m_model;
-        GetMap()->DeferToPhaseEnd([oldModel]() { delete oldModel; });
-    }
-    else
-        delete m_model;
+    // In a colour pass the tree removal above is queued until the end of the pass, and other tasks may be reading
+    // the tree: DeferDelete frees the model after both, and inline when no map update runs
+    MapThreading::DeferDelete(m_model, GetMap());
 
     m_model = CreateModel();
     if (m_model)
