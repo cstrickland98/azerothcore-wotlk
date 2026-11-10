@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "Duration.h"
 #include "Random.h"
+#include <atomic>
 #include <map>
 
 class EventProcessor;
@@ -95,8 +96,16 @@ typedef std::multimap<uint64, BasicEvent*> EventList;
 class EventProcessor
 {
     public:
+        // Runs before an event is added to a processor that has an owner (SetOwner). The game sets one while some map
+        // updates on several threads, to report an event added to an object the adding thread may not change.
+        using AddEventCheck = void (*)(void const* owner);
+
         EventProcessor()  = default;
         ~EventProcessor();
+
+        // The object whose processor this is, handed to the AddEventCheck
+        void SetOwner(void const* owner) { m_owner = owner; }
+        static void SetAddEventCheck(AddEventCheck check) { s_addEventCheck.store(check, std::memory_order_relaxed); }
 
         void Update(uint32 p_time);
         void KillAllEvents(bool force);
@@ -126,6 +135,10 @@ class EventProcessor
         uint64 m_time{0};
         EventList m_events;
         bool m_aborting;
+
+    private:
+        void const* m_owner{nullptr};
+        static std::atomic<AddEventCheck> s_addEventCheck;
 };
 
 #endif

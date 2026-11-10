@@ -133,8 +133,14 @@ void EventProcessor::CancelEventGroup(uint8 group)
     }
 }
 
+std::atomic<EventProcessor::AddEventCheck> EventProcessor::s_addEventCheck{nullptr};
+
 void EventProcessor::AddEvent(BasicEvent* Event, uint64 e_time, bool set_addtime /*= true*/, uint8 eventGroup /*= 0*/)
 {
+    if (m_owner)
+        if (AddEventCheck const check = s_addEventCheck.load(std::memory_order_relaxed))
+            check(m_owner);
+
     if (set_addtime)
         Event->m_addTime = m_time;
     Event->m_execTime = e_time;

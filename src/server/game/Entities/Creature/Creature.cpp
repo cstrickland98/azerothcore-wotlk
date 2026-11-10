@@ -1150,6 +1150,9 @@ void Creature::DoFleeToGetAssistance()
 
 bool Creature::AIM_Initialize(CreatureAI* ai)
 {
+    if (MapThreading::InCheckedPass())
+        MapThreading::CheckAIAccess(this, "Creature::AIM_Initialize");
+
     // make sure nothing can change the AI during AI update
     if (m_AI_locked)
     {
@@ -1945,7 +1948,7 @@ bool Creature::IsInvisibleDueToDespawn() const
 
 bool Creature::CanAlwaysSee(WorldObject const* obj) const
 {
-    if (IsAIEnabled && AI()->CanSeeAlways(obj))
+    if (IsAIEnabled && AIForQuery()->CanSeeAlways(obj))
         return true;
 
     return false;

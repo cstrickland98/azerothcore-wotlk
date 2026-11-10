@@ -205,23 +205,26 @@ if(TSAN)
     add_definitions(-DTSAN -DNO_BUFFERPOOL)
 endif()
 
-# Reports writes to objects owned by another thread of a map updated by several threads (MapUpdate.ThreadsPerMap > 1),
-# see src/server/game/Maps/MapThreading.h. ON, OFF, or DEBUG (default): on for the Debug configuration only, per
-# configuration in multi-config generators.
-set(MAP_THREAD_CHECKS "DEBUG" CACHE STRING "Report cross-thread writes on maps updated by several threads: ON, OFF or DEBUG (Debug configuration only)")
+# Extra map-threading diagnostics, see doc/MapThreading.md. The checks of the colour passes do not depend on this: they
+# run in every build while a map updates on several threads (MapUpdate.ThreadsPerMap > 1), and cost one load per
+# checked call until then. This adds: the lock-tier order checks, the log of serial-step changes to another map's
+# objects, the delete backstop, the world-thread checks of session teardown, and the visibility diagnostics of
+# MAP_THREAD_CHECKS_SV. ON, OFF, or DEBUG (default): on for the Debug configuration only, per configuration in
+# multi-config generators.
+set(MAP_THREAD_CHECKS "DEBUG" CACHE STRING "Extra map-threading diagnostics: ON, OFF or DEBUG (Debug configuration only)")
 set_property(CACHE MAP_THREAD_CHECKS PROPERTY STRINGS ON OFF DEBUG)
 string(TOUPPER "${MAP_THREAD_CHECKS}" MAP_THREAD_CHECKS_MODE)
 if(MAP_THREAD_CHECKS_MODE STREQUAL "DEBUG")
   message("")
   message(" *** MAP_THREAD_CHECKS - INFO!")
-  message(" *** Cross-thread map writes are reported in the Debug configuration only")
+  message(" *** Extra map-threading diagnostics are compiled into the Debug configuration only")
   target_compile_definitions(acore-compile-option-interface
     INTERFACE
       $<$<CONFIG:Debug>:ACORE_MAP_THREAD_CHECKS>)
 elseif(MAP_THREAD_CHECKS)
   message("")
   message(" *** MAP_THREAD_CHECKS - WARNING!")
-  message(" *** Cross-thread map writes are checked and reported in every configuration (costs a little per write)")
+  message(" *** Extra map-threading diagnostics are compiled into every configuration (cost also on one thread)")
   target_compile_definitions(acore-compile-option-interface
     INTERFACE
       ACORE_MAP_THREAD_CHECKS)

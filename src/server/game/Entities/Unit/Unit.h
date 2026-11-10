@@ -715,7 +715,16 @@ public:
 
     void Update(uint32 time) override;
 
-    UnitAI* GetAI() { return i_AI; }
+    // In a colour pass, only for a unit the task may change and that is not in the serial lane
+    // (MapThreading::CheckAIAccess)
+    UnitAI* GetAI()
+    {
+        if (MapThreading::InCheckedPass())
+            MapThreading::CheckAIAccess(this, "Unit::GetAI");
+
+        return i_AI;
+    }
+
     void SetAI(UnitAI* newAI) { i_AI = newAI; }
 
     void AddToWorld() override;

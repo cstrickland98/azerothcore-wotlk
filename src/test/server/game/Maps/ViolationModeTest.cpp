@@ -47,7 +47,7 @@ constexpr int32 TASK_Y = 32;
 constexpr int32 FAR_X = 36;     // four grids from the task along x, same row
 constexpr char const* SITE = "ViolationModeTest";
 
-// What MT_ASSERT_WRITABLE does; the macro compiles to nothing unless ACORE_MAP_THREAD_CHECKS is defined
+// What MT_ASSERT_WRITABLE does in a build with ACORE_MAP_THREAD_CHECKS, without its armed-checks gate
 void CheckWrite(WorldObject const* obj, char const* site)
 {
     if (MapThreading::InParallelPhase())

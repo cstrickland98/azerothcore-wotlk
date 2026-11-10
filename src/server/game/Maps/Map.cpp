@@ -1597,6 +1597,7 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         std::atomic<std::size_t> nextTask{0};
 
         _mapCollisionData.GetDynamicTree().SetDeferWrites(true);
+        MapThreading::ArmChecks();
         _parallelPhase.store(true, std::memory_order_relaxed);
 
         // Names the grids still running when helpers outlast the threshold, before a freeze detector kills the process
@@ -4868,6 +4869,9 @@ void Map::SetZoneOverrideLight(uint32 zoneId, uint32 lightId, Milliseconds fadeI
 
 void Map::DoForAllPlayers(std::function<void(Player*)> exec)
 {
+    if (MapThreading::InCheckedPass())
+        MapThreading::CheckAllPlayers("Map::DoForAllPlayers");
+
     for (auto const& it : GetPlayers())
     {
         if (Player* player = it.GetSource())

@@ -19,9 +19,11 @@
 #define ACORE_MAP_THREADING_H
 
 #include "Define.h"
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -66,6 +68,10 @@ namespace MapThreading
     // Rule IDs, named in every message so a hit can be looked up in doc/MapThreading.md
     constexpr char const* RULE_WRITE_NOT_OWNED = "MT-R01";   // a task changed an object it does not own
     constexpr char const* RULE_CROSS_MAP_WRITE = "MT-R03";   // a map update changed an object on another map
+    constexpr char const* RULE_AI_NOT_OWNED = "MT-R04";      // a task took the AI of an object it may not run code of
+    constexpr char const* RULE_EVENT_NOT_OWNED = "MT-R05";   // a task added an event to an object it does not own
+    constexpr char const* RULE_ALL_PLAYERS = "MT-R06";       // a task walked every player of a map
+    constexpr char const* RULE_SEARCH_REACH = "MT-R07";      // a task searched cells beyond its owned area
 
     // One broken rule, as ReportViolation logs it or hands it to the sink
     struct ViolationInfo
@@ -110,6 +116,18 @@ namespace MapThreading
 
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr
+
+    // Set when the first colour pass of any map starts (ArmChecks), never cleared. Read through InCheckedPass.
+    extern std::atomic<bool> ChecksArmed;
+    // Turns the colour-pass checks on for the rest of the run, before a map's first colour pass. Cheap once on.
+    void ArmChecks();
+    // Whether this thread runs a grid task of a colour pass, which the runtime checks below test first. Until a map has
+    // run a colour pass (MapUpdate.ThreadsPerMap = 1), one relaxed load and nothing else.
+    inline bool InCheckedPass()
+    {
+        return ChecksArmed.load(std::memory_order_relaxed) && InParallelPhase();
+    }
+
     // Whether the running task may change obj. True outside a phase, and under a visibility pair lock
     // (ScopedPairLockedWrite). In a phase:
     // - an object on another map never is: that map updates on its own thread (change it through MapMgr::AtTickEnd);
@@ -165,6 +183,17 @@ namespace MapThreading
     // Handles a broken rule as MapUpdate.ThreadsPerMap.OnViolation says; site is the function that broke it. The rule
     // is RULE_CROSS_MAP_WRITE when obj is on another map than the running task's, otherwise RULE_WRITE_NOT_OWNED.
     void ReportViolation(char const* site, WorldObject const* obj);
+    // The same for any rule: what says what site did, to obj when there is one ("took the AI of" 'name' (guid) ...)
+    void ReportViolation(char const* rule, char const* site, WorldObject const* obj, std::string_view what);
+
+    // The central checks, called only under InCheckedPass. Each reports its rule when the running task breaks it.
+    // RULE_AI_NOT_OWNED: obj's AI is taken (Unit::GetAI, Creature::AI, GameObject::AI, AIM_Initialize) by a task that
+    // may not run obj's code (CanChange). An AI is a pointer to code, so nothing can be queued in its place.
+    void CheckAIAccess(WorldObject const* obj, char const* site);
+    // RULE_ALL_PLAYERS: Map::DoForAllPlayers reaches every player of the map, wherever it stands
+    void CheckAllPlayers(char const* site);
+    // RULE_SEARCH_REACH: a Cell::Visit of map whose box, (x, y) +- radius, is not wholly in the task's owned area
+    void CheckSearchBox(Map const& map, float x, float y, float radius);
 
     // A token for a grid task about to run, never 0. Tokens wrap after 65535 tasks, so tasks running at the same time
     // (one pass of every map) never share one.
@@ -191,14 +220,27 @@ namespace MapThreading
     class ScopedPairLockedWrite
     {
     public:
-        explicit ScopedPairLockedWrite(bool held);
-        ~ScopedPairLockedWrite();
+        explicit ScopedPairLockedWrite(bool held) : _held(held)
+        {
+            if (_held)
+                _previous = Enter();
+        }
+
+        ~ScopedPairLockedWrite()
+        {
+            if (_held)
+                Leave(_previous);
+        }
 
         ScopedPairLockedWrite(ScopedPairLockedWrite const&) = delete;
         ScopedPairLockedWrite& operator=(ScopedPairLockedWrite const&) = delete;
 
     private:
-        bool _previous;
+        static bool Enter();                // marks the thread, returns its previous mark
+        static void Leave(bool previous);
+
+        bool _held;
+        bool _previous = false;
     };
 
     // Whether the current thread is inside a ScopedPairLockedWrite whose locks are held
@@ -436,44 +478,46 @@ namespace MapThreading
     void RecordTickEnd(std::size_t tickEndOps, double tickEndMs, double drainMs, uint32 diff);
 }
 
-// In a colour pass: reports a change the running task may not make. In a serial step of a map update: logs, once per
-// site, a change of an object on another map, and lets it happen.
+// A serial-step change of an object on another map (RULE_CROSS_MAP_WRITE) is logged in builds with map-thread checks
+// (CMake MAP_THREAD_CHECKS) only: it is not a colour-pass rule, and maps on one thread run serial steps too.
 #ifdef ACORE_MAP_THREAD_CHECKS
+#define MT_CHECK_SERIAL_CROSS_MAP_WRITE(obj) \
+    do \
+    { \
+        if (MapThreading::IsCrossMapWrite(obj)) \
+            MapThreading::ReportSerialCrossMapWrite(__FUNCTION__, obj); \
+    } while (0)
+#else
+#define MT_CHECK_SERIAL_CROSS_MAP_WRITE(obj) ((void)0)
+#endif
+
+// In a colour pass: reports a change the running task may not make. Runs in every build; until a map has run a colour
+// pass it costs one relaxed load (InCheckedPass). In a serial step, see MT_CHECK_SERIAL_CROSS_MAP_WRITE.
 #define MT_ASSERT_WRITABLE(obj) \
     do \
     { \
-        if (MapThreading::InParallelPhase()) \
+        if (MapThreading::InCheckedPass()) \
         { \
             if (!MapThreading::IsWritable(obj)) \
                 MapThreading::ReportViolation(__FUNCTION__, obj); \
         } \
-        else if (MapThreading::IsCrossMapWrite(obj)) \
-            MapThreading::ReportSerialCrossMapWrite(__FUNCTION__, obj); \
+        else \
+            MT_CHECK_SERIAL_CROSS_MAP_WRITE(obj); \
     } while (0)
-#else
-#define MT_ASSERT_WRITABLE(obj) ((void)0)
-#endif
 
 // In a colour pass: reports a read of a container or sub-object (current spell, motion master, vehicle kit, charm
 // info) of an object another thread may be changing at this moment (MapThreading::CanReadContainers). Such a read goes
-// through a published field instead (GetPublished*, GetCurrentSpellIdRelaxed, GetMovementTypeRelaxed).
-#ifdef ACORE_MAP_THREAD_CHECKS
+// through a published field instead (GetPublished*, GetCurrentSpellIdRelaxed, GetMovementTypeRelaxed). Runs in every
+// build, as MT_ASSERT_WRITABLE.
 #define MT_ASSERT_READABLE(obj) \
     do \
     { \
-        if (!MapThreading::CanReadContainers(obj)) \
+        if (MapThreading::InCheckedPass() && !MapThreading::CanReadContainers(obj)) \
             MapThreading::ReportViolation(__FUNCTION__, obj); \
     } while (0)
-#else
-#define MT_ASSERT_READABLE(obj) ((void)0)
-#endif
 
-// Opens a MapThreading::ScopedPairLockedWrite for the rest of the enclosing scope. Only the checks above read it, so
-// it is compiled where they are and costs nothing elsewhere.
-#ifdef ACORE_MAP_THREAD_CHECKS
+// Opens a MapThreading::ScopedPairLockedWrite for the rest of the enclosing scope. It does nothing when the locks were
+// not taken, which is always the case on maps that update on one thread.
 #define MT_PAIR_LOCKED_WRITE_SCOPE(held) MapThreading::ScopedPairLockedWrite const mtPairLockedWrite(held)
-#else
-#define MT_PAIR_LOCKED_WRITE_SCOPE(held) ((void)0)
-#endif
 
 #endif // ACORE_MAP_THREADING_H

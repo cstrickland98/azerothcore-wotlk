@@ -144,6 +144,9 @@ GameObject::~GameObject()
 
 bool GameObject::AIM_Initialize()
 {
+    if (MapThreading::InCheckedPass())
+        MapThreading::CheckAIAccess(this, "GameObject::AIM_Initialize");
+
     if (m_AI)
         delete m_AI;
 

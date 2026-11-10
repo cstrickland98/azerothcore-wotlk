@@ -65,18 +65,20 @@
 #include "GridNotifiersImpl.h"
 
 // Items are Objects but not WorldObjects and have no grid; only world objects are checked. Checked in colour passes,
-// and in the serial steps of a map update for changes to another map's objects.
+// and, in builds with map-thread checks, in the serial steps of a map update for changes to another map's objects.
 #ifdef ACORE_MAP_THREAD_CHECKS
+#define MT_FIELDS_CHECKED() (MapThreading::InCheckedPass() || MapThreading::Current().updatingMap)
+#else
+#define MT_FIELDS_CHECKED() MapThreading::InCheckedPass()
+#endif
+
 #define MT_ASSERT_FIELDS_WRITABLE() \
     do \
     { \
-        if ((MapThreading::InParallelPhase() || MapThreading::Current().updatingMap) && \
+        if (MT_FIELDS_CHECKED() && \
             isType(TYPEMASK_UNIT | TYPEMASK_PLAYER | TYPEMASK_GAMEOBJECT | TYPEMASK_DYNAMICOBJECT | TYPEMASK_CORPSE)) \
             MT_ASSERT_WRITABLE(static_cast<WorldObject const*>(this)); \
     } while (0)
-#else
-#define MT_ASSERT_FIELDS_WRITABLE() ((void)0)
-#endif
 
 constexpr float VisibilityDistances[AsUnderlyingType(VisibilityDistanceType::Max)] =
 {
@@ -1134,6 +1136,8 @@ WorldObject::WorldObject() : WorldLocation(),
 {
     m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE | GHOST_VISIBILITY_GHOST);
     m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
+    // Names this object to the colour-pass check of EventProcessor::AddEvent
+    m_Events.SetOwner(static_cast<WorldObject const*>(this));
 
     sScriptMgr->OnWorldObjectCreate(this);
 }
@@ -1919,7 +1923,7 @@ bool WorldObject::CanSeeOrDetect(WorldObject const* obj, bool ignoreStealth, boo
     {
         if (Player const* player = ToPlayer())
         {
-            if (cObj->IsAIEnabled && !cObj->AI()->CanBeSeen(player))
+            if (cObj->IsAIEnabled && !cObj->AIForQuery()->CanBeSeen(player))
                 return false;
 
             if (!player->CanSeeObjectByVisibilityConditions(obj))
@@ -1932,7 +1936,7 @@ bool WorldObject::CanSeeOrDetect(WorldObject const* obj, bool ignoreStealth, boo
     {
         if (Player const* player = ToPlayer())
         {
-            if (!goObj->AI()->CanBeSeen(player))
+            if (!goObj->AIForQuery()->CanBeSeen(player))
                 return false;
 
             if (!player->CanSeeObjectByVisibilityConditions(obj))

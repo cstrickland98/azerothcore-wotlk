@@ -323,7 +323,18 @@ public:
     void EventInform(uint32 eventId);
 
     [[nodiscard]] virtual uint32 GetScriptId() const;
-    [[nodiscard]] GameObjectAI* AI() const { return m_AI; }
+    // In a colour pass, only for a gameobject the task may change and that is not in the serial lane
+    // (MapThreading::CheckAIAccess)
+    [[nodiscard]] GameObjectAI* AI() const
+    {
+        if (MapThreading::InCheckedPass())
+            MapThreading::CheckAIAccess(this, "GameObject::AI");
+
+        return m_AI;
+    }
+
+    // The AI unchecked, for the visibility query alone (CanBeSeen), which changes nothing
+    [[nodiscard]] GameObjectAI* AIForQuery() const { return m_AI; }
 
     [[nodiscard]] std::string const& GetAIName() const;
     void SetDisplayId(uint32 displayid);

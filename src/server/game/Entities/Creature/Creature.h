@@ -140,7 +140,18 @@ public:
     bool AIM_Initialize(CreatureAI* ai = nullptr);
     void Motion_Initialize();
 
-    [[nodiscard]] CreatureAI* AI() const { return (CreatureAI*)i_AI; }
+    // In a colour pass, only for a creature the task may change and that is not in the serial lane
+    // (MapThreading::CheckAIAccess)
+    [[nodiscard]] CreatureAI* AI() const
+    {
+        if (MapThreading::InCheckedPass())
+            MapThreading::CheckAIAccess(this, "Creature::AI");
+
+        return (CreatureAI*)i_AI;
+    }
+
+    // The AI unchecked, for the visibility queries alone (CanBeSeen, CanSeeAlways), which change nothing
+    [[nodiscard]] CreatureAI* AIForQuery() const { return (CreatureAI*)i_AI; }
 
     bool SetWalk(bool enable) override;
     bool SetSwim(bool enable) override;

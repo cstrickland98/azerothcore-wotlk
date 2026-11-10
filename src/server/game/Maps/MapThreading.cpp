@@ -18,6 +18,7 @@
 #include "MapThreading.h"
 #include "Define.h"
 #include "Errors.h"
+#include "EventProcessor.h"
 #include "GitRevision.h"
 #include "Log.h"
 #include "Map.h"
@@ -86,6 +87,19 @@ namespace
     std::atomic<uint16> LastTaskToken{0};           // see MapThreading::NewTaskToken
     std::atomic<uint32> LastUpdateTick{0};          // see MapThreading::NewUpdateTick
     thread_local bool PairLockedWrite = false;      // see MapThreading::ScopedPairLockedWrite
+
+    // RULE_EVENT_NOT_OWNED, run by EventProcessor::AddEvent on a world object's processor once the checks are armed.
+    // Outside a colour pass every thread that may reach the object may add to its events.
+    void CheckAddEvent(void const* owner)
+    {
+        if (!CurrentContext.map)
+            return;
+
+        WorldObject const* const obj = static_cast<WorldObject const*>(owner);
+        if (!MapThreading::IsWritable(obj))
+            MapThreading::ReportViolation(MapThreading::RULE_EVENT_NOT_OWNED, "EventProcessor::AddEvent", obj,
+                "added an event to");
+    }
 
     // Whether obj is on a map, and not on map: objects of another map are changed through MapMgr::AtTickEnd
     bool IsOnOtherMap(WorldObject const* obj, Map const* map)
@@ -180,6 +194,50 @@ MapThreading::Context& MapThreading::Current()
 bool MapThreading::InParallelPhase()
 {
     return CurrentContext.map != nullptr;
+}
+
+std::atomic<bool> MapThreading::ChecksArmed{false};
+
+void MapThreading::ArmChecks()
+{
+    if (ChecksArmed.load(std::memory_order_relaxed))
+        return;
+
+    // Relaxed: the map that arms them hands its grid tasks to the workers after this, which orders it for them, and
+    // a thread of another map checks only while it runs a colour pass of its own, which armed them first
+    EventProcessor::SetAddEventCheck(&CheckAddEvent);
+    ChecksArmed.store(true, std::memory_order_relaxed);
+}
+
+void MapThreading::CheckAIAccess(WorldObject const* obj, char const* site)
+{
+    if (!CanChange(obj))
+        ReportViolation(RULE_AI_NOT_OWNED, site, obj, "took the AI of");
+}
+
+void MapThreading::CheckAllPlayers(char const* site)
+{
+    if (CurrentContext.map)
+        ReportViolation(RULE_ALL_PLAYERS, site, nullptr, "walked every player of the map");
+}
+
+void MapThreading::CheckSearchBox(Map const& map, float x, float y, float radius)
+{
+    Context const& context = CurrentContext;
+    if (!context.map)
+        return;
+
+    // The owned area is convex, so the box is inside it when its four corners are
+    float const reach = std::max(radius, 0.0f);
+    if (&map == context.map && IsPositionWritable(x - reach, y - reach) && IsPositionWritable(x + reach, y - reach)
+        && IsPositionWritable(x - reach, y + reach) && IsPositionWritable(x + reach, y + reach))
+        return;
+
+    ReportViolation(RULE_SEARCH_REACH, "Cell::Visit", nullptr, &map == context.map
+        ? Acore::StringFormat("searched cells around ({:.1f}, {:.1f}) within {:.1f} yd, beyond the task's owned area "
+            "(grid [{},{}] and {:.1f} yd around it)", x, y, reach, context.gridX, context.gridY, SIZE_OF_GRIDS / 2.0f)
+        : Acore::StringFormat("searched cells of map {} instance {}, which updates on its own thread", map.GetId(),
+            map.GetInstanceId()));
 }
 
 bool MapThreading::IsWritable(WorldObject const* obj)
@@ -309,11 +367,16 @@ MapThreading::TaskUpdate MapThreading::ClaimUpdate(WorldObject* obj, uint32 tick
 
 void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
 {
+    ReportViolation(IsOnOtherMap(obj, CurrentContext.map) ? RULE_CROSS_MAP_WRITE : RULE_WRITE_NOT_OWNED, site, obj,
+        "changed");
+}
+
+void MapThreading::ReportViolation(char const* rule, char const* site, WorldObject const* obj, std::string_view what)
+{
     Context const& context = CurrentContext;
     uint32 const mapId = context.map ? context.map->GetId() : 0;
     ViolationMode const mode = GetViolationMode();
     bool const otherMap = IsOnOtherMap(obj, context.map);
-    char const* const rule = otherMap ? RULE_CROSS_MAP_WRITE : RULE_WRITE_NOT_OWNED;
 
     if (!site)
         site = "?";
@@ -350,25 +413,25 @@ void MapThreading::ReportViolation(char const* site, WorldObject const* obj)
         return;
     }
 
-    std::string const object = obj ? Acore::StringFormat("'{}' ({})", obj->GetName(), obj->GetGUID().ToString())
-        : std::string("<null>");
-
-    // Where the object is: another map, or a grid and how far it is from the task's
-    std::string where;
-    if (otherMap)
-        where = Acore::StringFormat("on map {} instance {}, which updates on its own thread", obj->FindMap()->GetId(),
-            obj->FindMap()->GetInstanceId());
+    // What the site did, and to which object: one of another map, or one in a grid some distance from the task's
+    std::string done;
+    if (!obj)
+        done = std::string(what);
+    else if (otherMap)
+        done = Acore::StringFormat("{} '{}' ({}) on map {} instance {}, which updates on its own thread", what,
+            obj->GetName(), obj->GetGUID().ToString(), obj->FindMap()->GetId(), obj->FindMap()->GetInstanceId());
     else
-        where = Acore::StringFormat("in grid [{},{}]{}, {:.1f} yd from the task's grid (reach {:.1f} yd)",
-            info.objectGridX, info.objectGridY, obj && !obj->IsInWorld() ? " (not in the world, owned by another task)"
-            : "", info.distance, SIZE_OF_GRIDS / 2.0f);
+        done = Acore::StringFormat("{} '{}' ({}) in grid [{},{}]{}{}, {:.1f} yd from the task's grid (reach {:.1f} yd)",
+            what, obj->GetName(), obj->GetGUID().ToString(), info.objectGridX, info.objectGridY,
+            !obj->IsInWorld() ? " (not in the world, owned by another task)" : "",
+            obj->IsSerialLane() ? " (serial lane)" : "", info.distance, SIZE_OF_GRIDS / 2.0f);
 
     std::string const message = Acore::StringFormat("{}: map {}, colour pass {}, grid task [{},{}], rev {}: {} "
-        "changed {} {}.\n"
+        "{}.\n"
         "  This is a missing map-threading rule (a fork feature), not a script bug. See {}.\n"
         "  To keep the server up: MapUpdate.ThreadsPerMap.OnViolation = Degrade, or MapUpdate.ThreadsPerMap = 1.",
         info.rule, info.mapId, ColourOf(info.taskGridX, info.taskGridY), info.taskGridX, info.taskGridY,
-        GitRevision::GetHash(), info.site, object, where, DocLink(info.rule));
+        GitRevision::GetHash(), info.site, done, DocLink(info.rule));
 
     switch (info.mode)
     {
@@ -400,14 +463,16 @@ bool MapThreading::IsCrossMapWrite(WorldObject const* obj)
     return !PairLockedWrite && IsOnOtherMap(obj, CurrentContext.updatingMap);
 }
 
-MapThreading::ScopedPairLockedWrite::ScopedPairLockedWrite(bool held) : _previous(PairLockedWrite)
+bool MapThreading::ScopedPairLockedWrite::Enter()
 {
-    PairLockedWrite = _previous || held;
+    bool const previous = PairLockedWrite;
+    PairLockedWrite = true;
+    return previous;
 }
 
-MapThreading::ScopedPairLockedWrite::~ScopedPairLockedWrite()
+void MapThreading::ScopedPairLockedWrite::Leave(bool previous)
 {
-    PairLockedWrite = _previous;
+    PairLockedWrite = previous;
 }
 
 bool MapThreading::InPairLockedWrite()
@@ -478,6 +543,7 @@ MapThreading::ScopedColourPass::ScopedColourPass(Map* map, [[maybe_unused]] uint
     ASSERT(gridX >= 0 && gridX < MAX_NUMBER_OF_GRIDS && gridY >= 0 && gridY < MAX_NUMBER_OF_GRIDS);
     ASSERT(colour == ((gridX & 1) | ((gridY & 1) << 1)), "a grid task runs in its own grid's colour pass");
 
+    ArmChecks();
     Context& context = CurrentContext;
     context.map = map;
     context.workerIndex = 0;

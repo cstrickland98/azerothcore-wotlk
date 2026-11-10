@@ -197,23 +197,32 @@ To turn the feature off, set `MapUpdate.ThreadsPerMap = 1` and restart.
 
 ### At runtime
 
-These checks run while a colour pass runs, in builds with map-thread checks (CMake `MAP_THREAD_CHECKS`: `ON`, or
-`DEBUG` for the Debug configuration only, the default). A hit is handled as `OnViolation` says.
+These checks run while a colour pass runs, in every build. Until the first colour pass of any map they cost one
+load per checked call, so a server with `MapUpdate.ThreadsPerMap = 1` pays nothing else. A hit is handled as
+`OnViolation` says.
 
-- Update-field setters: `Object::Set*Value` and friends on a world object.
+- Update-field setters: `Object::Set*Value` and friends on a world object ([MT-R01](#mt-r01)).
 - Container accessors and mutators of units and players: aura maps and applications, attackers, minions, charm,
-  shared vision, spell cooldowns, visibility references, transport passengers.
-- `MotionMaster` (mutate, expire, clean, delete).
-- `CombatManager` and `ThreatManager` references.
-- `Spell::prepare` on a caster the task does not own.
-- The delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor
-  checks it was released through `DeferDelete` or never entered the world.
+  shared vision, spell cooldowns, visibility references, transport passengers ([MT-R01](#mt-r01)).
+- `MotionMaster` (mutate, expire, clean, delete) ([MT-R01](#mt-r01)).
+- `CombatManager` and `ThreatManager` references ([MT-R01](#mt-r01)).
+- `Spell::prepare` on a caster the task does not own ([MT-R01](#mt-r01)).
+- AI accessors (`Unit::GetAI`, `Creature::AI`, `GameObject::AI`, `AIM_Initialize`) on an object the task may not
+  change or that is in the serial lane ([MT-R04](#mt-r04)). Visibility's `CanBeSeen` and `CanSeeAlways` use the
+  unchecked `AIForQuery`.
+- `EventProcessor::AddEvent` on an object the task does not own ([MT-R05](#mt-r05)).
+- `Map::DoForAllPlayers` ([MT-R06](#mt-r06)).
+- `Cell::Visit` whose box (centre +- radius) leaves the task's owned area ([MT-R07](#mt-r07)).
 
-These land with lanes:
-- AI accessors (`GetAI`, `AI`, `AIM_Initialize`) on a serial-only or unowned object.
-- ScriptMgr hook dispatch and the spell and aura `CallScript*` loops, for scripts not on the allowlist.
-- `EventProcessor::AddEvent` on another object, `Map::DoForAllPlayers`, and `Cell::Visit` boxes that leave the owned
-  area.
+Not checked at runtime yet: ScriptMgr hook dispatch and the spell and aura `CallScript*` loops for scripts not on the
+allowlist.
+
+Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configuration only, the default) add:
+- the delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor
+  checks it was released through `DeferDelete` or never entered the world;
+- the serial-step log of changes to another map's objects ([MT-R03](#mt-r03));
+- the lock-tier order checks, and the world-thread checks of session teardown;
+- the visibility diagnostics, which `MAP_THREAD_CHECKS_SV` also compiles into other builds.
 
 Everything else is not checked at runtime. A plain member write on an object the task does not own, outside the
 functions above, is found only by ThreadSanitizer or AddressSanitizer runs, and only for content those runs reach.
@@ -263,6 +272,10 @@ fails the codestyle run when one is missing.
 |---|---|---|
 | [MT-R01](#mt-r01) | A task changed an object it does not own | I2 |
 | [MT-R03](#mt-r03) | A map update changed an object on another map | I8 |
+| [MT-R04](#mt-r04) | A task took the AI of an object it may not run code of | I2 |
+| [MT-R05](#mt-r05) | A task added an event to an object it does not own | I2 |
+| [MT-R06](#mt-r06) | A task walked every player of a map | I2, I5 |
+| [MT-R07](#mt-r07) | A task searched cells beyond its owned area | I5 |
 
 ### MT-R01
 
@@ -300,6 +313,63 @@ What to do:
 - **Server owner:** nothing is needed for the serial-step log. For a colour-pass hit, as MT-R01.
 - **Developer:** move the change to the world thread with `sMapMgr->AtTickEnd(fn)`, capturing the object's GUID.
   Reads of another map's objects go through published fields only.
+
+### MT-R04
+
+**A task took the AI of an object it may not run code of.**
+
+A grid task in a colour pass called `Unit::GetAI`, `Creature::AI`, `GameObject::AI` or `AIM_Initialize` on an object
+outside its owned area, or on one in the serial lane (a script not on the allowlist, a real player, a transport, a
+zone-script object, or a member of such an object's vehicle, controller group or formation). An AI is a pointer to
+code, so nothing can be queued in its place: the code it runs may change objects of other tasks, or belong to a script
+that only runs in serial steps. The message says whether the object is in the serial lane.
+
+What to do:
+- **Server owner:** as MT-R01.
+- **Developer:** find the first frame outside the accessor. Queue the call for the object's owner with `RunOnOwner`,
+  or for the end of the pass with `AtPassEnd` when it is an interaction between two objects. A call that only asks
+  the AI something and changes nothing, like visibility's `CanBeSeen`, uses `AIForQuery`.
+
+### MT-R05
+
+**A task added an event to an object it does not own.**
+
+A grid task in a colour pass added a `BasicEvent` to the `m_Events` of an object outside its owned area. The object's
+owner may be running its events, or adding its own, at the same moment.
+
+What to do:
+- **Server owner:** as MT-R01.
+- **Developer:** add the event from the owner: `RunOnOwner(obj, ...)` with a body that calls `m_Events.AddEvent`. An
+  object's own events, and those of objects in the owned area, need nothing.
+
+### MT-R06
+
+**A task walked every player of a map.**
+
+A grid task in a colour pass called `Map::DoForAllPlayers`. The players stand in every grid of the map, most of them
+owned by other tasks, so neither the walk nor what it does to each player is safe.
+
+What to do:
+- **Server owner:** as MT-R01.
+- **Developer:** move the walk to the end of the pass (`AtPassEnd`) or to a serial step. Code that only needs the
+  players nearby searches the owned area instead.
+
+### MT-R07
+
+**A task searched cells beyond its owned area.**
+
+A grid task in a colour pass ran a grid search (`Cell::Visit`, through `Cell::VisitObjects` and the searchers) whose
+box, the centre plus and minus the radius, does not lie wholly in the task's owned area: its grid and half a grid
+(266.7 yd) around it. The cells beyond belong to other tasks, which may be adding, moving or removing objects there at
+the same moment. A search of another map's cells is reported the same way.
+
+The message gives the centre, the radius and the task's grid.
+
+What to do:
+- **Server owner:** as MT-R01.
+- **Developer:** a search wider than the reach (a large radius, or a centre near the edge of the owned area) cannot
+  run in a colour pass. Run it at the end of the pass (`AtPassEnd`) or in a serial step, or keep the radius inside the
+  reach. A map whose content needs such searches stays on one thread.
 
 ## Appendix: v1 and v2 names
 
