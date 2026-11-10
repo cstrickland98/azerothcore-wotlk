@@ -169,7 +169,7 @@ void WorldSessionMgr::UpdateSessions(uint32 const diff)
             {
                 WorldSession* tmp = iter->second;
                 _offlineSessions.erase(iter);
-                delete tmp;
+                MapThreading::DeferDelete(tmp);
             }
             pSession->SetOfflineTime(now.count());
             _offlineSessions[pSession->GetAccountId()] = pSession;
@@ -193,7 +193,7 @@ void WorldSessionMgr::UpdateSessions(uint32 const diff)
             if (!RemoveQueuedPlayer(pSession) && sWorld->getIntConfig(CONFIG_INTERVAL_DISCONNECT_TOLERANCE))
                 _disconnects[pSession->GetAccountId()] = now.count();
             _sessions.erase(itr);
-            delete pSession;
+            MapThreading::DeferDelete(pSession);
         }
     }
 
@@ -213,7 +213,7 @@ void WorldSessionMgr::UpdateSessions(uint32 const diff)
             pSession->GetOfflineTime() + sWorld->getIntConfig(CONFIG_INTERVAL_DISCONNECT_TOLERANCE) < currTime)
         {
             _offlineSessions.erase(itr);
-            delete pSession;
+            MapThreading::DeferDelete(pSession);
         }
     }
 }
@@ -340,7 +340,7 @@ void WorldSessionMgr::AddSession_(WorldSession* session)
     if (!KickSession(session->GetAccountId()))
     {
         session->KickPlayer("kick existing session with same account");
-        delete session; // session not added yet in session list, so not listed in queue
+        MapThreading::DeferDelete(session); // session not added yet in session list, so not listed in queue
         return;
     }
 
@@ -364,13 +364,13 @@ void WorldSessionMgr::AddSession_(WorldSession* session)
             {
                 WorldSession* tmp = iter->second;
                 _offlineSessions.erase(iter);
-                delete tmp;
+                MapThreading::DeferDelete(tmp);
             }
             oldSession->SetOfflineTime(GameTime::GetGameTime().count());
             _offlineSessions[oldSession->GetAccountId()] = oldSession;
         }
         else
-            delete oldSession;
+            MapThreading::DeferDelete(oldSession);
     }
     else
     {

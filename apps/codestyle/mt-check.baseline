@@ -1,39 +1,6 @@
 # mt-check baseline: existing hits that are not reported.
 # Format: RULE<TAB>path<TAB>normalized line text. Regenerate with
 #   python apps/codestyle/mt-check.py --quick --all --update-baseline
-MT001	src/server/game/Entities/GameObject/GameObject.cpp	delete linkedGO;
-MT001	src/server/game/Entities/GameObject/GameObject.cpp	delete m_model;
-MT001	src/server/game/Entities/Item/Item.cpp	delete this;
-MT001	src/server/game/Entities/Item/Item.cpp	delete this;
-MT001	src/server/game/Entities/Player/Player.cpp	delete group;
-MT001	src/server/game/Entities/Player/PlayerStorage.cpp	delete pNewItem;
-MT001	src/server/game/Entities/Player/PlayerStorage.cpp	delete pNewItem;
-MT001	src/server/game/Groups/Group.cpp	delete this;
-MT001	src/server/game/Guilds/Guild.cpp	delete pItem;
-MT001	src/server/game/Guilds/Guild.cpp	delete pItem;
-MT001	src/server/game/Guilds/Guild.cpp	delete this;
-MT001	src/server/game/Guilds/Guild.cpp	delete this;
-MT001	src/server/game/Guilds/Guild.cpp	delete this;
-MT001	src/server/game/Guilds/GuildMgr.cpp	delete guild;
-MT001	src/server/game/Handlers/AuctionHouseHandler.cpp	delete item2;
-MT001	src/server/game/Handlers/CharacterHandler.cpp	delete ptr;
-MT001	src/server/game/Handlers/MailHandler.cpp	delete bodyItem;
-MT001	src/server/game/Handlers/PetHandler.cpp	delete spell;
-MT001	src/server/game/Instances/InstanceSaveMgr.cpp	delete oldSave;
-MT001	src/server/game/Instances/InstanceSaveMgr.cpp	delete save;
-MT001	src/server/game/Instances/InstanceSaveMgr.cpp	delete this;
-MT001	src/server/game/Mails/Mail.cpp	delete item;
-MT001	src/server/game/Maps/Map.cpp	delete corpse;
-MT001	src/server/game/Maps/Map.cpp	delete corpse;
-MT001	src/server/game/Maps/Map.cpp	delete player;
-MT001	src/server/game/Server/WorldSessionMgr.cpp	delete oldSession;
-MT001	src/server/game/Server/WorldSessionMgr.cpp	delete pSession;
-MT001	src/server/game/Server/WorldSessionMgr.cpp	delete pSession;
-MT001	src/server/game/Server/WorldSessionMgr.cpp	delete session; // session not added yet in session list, so not listed in queue
-MT001	src/server/game/Server/WorldSessionMgr.cpp	delete tmp;
-MT001	src/server/game/Server/WorldSessionMgr.cpp	delete tmp;
-MT001	src/server/game/Spells/Auras/SpellAuras.cpp	delete aurApp;
-MT001	src/server/game/TC9Sidecar/TC9GrpcHandler.cpp	delete item;
 MT002	src/server/game/Entities/Player/Player.cpp	u->RemovePlayerFromVision(this);
 MT002	src/server/game/Entities/Unit/Unit.cpp	Map* playerMap = p->FindMap();
 MT002	src/server/game/Entities/Unit/Unit.cpp	if (!playerMap || playerMap->CanWriteNow(p))

@@ -26,6 +26,7 @@
 #include "Map.h"
 #include "MapInstanced.h"
 #include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -142,7 +143,7 @@ bool InstanceSaveMgr::DeleteInstanceSaveIfNeeded(InstanceSave* save, bool skipMa
 
         if (deleteSave)
         {
-            delete save;
+            MapThreading::DeferDelete(save);
         }
 
         return true;
@@ -239,7 +240,7 @@ bool InstanceSave::RemovePlayer(ObjectGuid guid, InstanceSaveMgr* ism)
     // Delete save now (avoid mutex memory corruption)
     if (deleteSave)
     {
-        delete this;
+        MapThreading::DeferDelete(this);
     }
 
     return deleteSave;
@@ -565,7 +566,7 @@ void InstanceSaveMgr::MergeWithNewInstanceSaves(InstanceMapLoadRows const& loadR
                 PlayerUnbindInstance(playerGuid, oldSave->GetMapId(), oldSave->GetDifficulty(), false);
 
             m_instanceSaveById.erase(currentSave);
-            delete oldSave;
+            MapThreading::DeferDelete(oldSave);
         }
         m_instanceSaveById[row.instanceId] = save;
     }
@@ -692,7 +693,7 @@ void InstanceSaveMgr::_ResetSave(InstanceSaveHashMap::iterator& itr)
 
         sScriptMgr->OnInstanceIdRemoved(itr->second->GetInstanceId());
 
-        delete itr->second;
+        MapThreading::DeferDelete(itr->second);
         m_instanceSaveById.erase(itr);
     }
     else
