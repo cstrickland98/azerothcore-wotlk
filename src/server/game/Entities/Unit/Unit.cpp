@@ -764,6 +764,21 @@ void Unit::UpdateSplineMovement(uint32 t_diff)
     UpdateSplinePosition();
 }
 
+namespace
+{
+    // The map whose colour pass would see unit leave the running task's owned area by moving to (x, y); nullptr when
+    // the move stays inside it, or no colour pass of unit's map runs on this thread. Such a move waits for the end of
+    // the pass: another task of the pass may own the destination while this one still changes the unit.
+    Map* MapOfMoveLeavingOwnedArea(Unit const* unit, float x, float y)
+    {
+        Map* map = unit->FindMap();
+        if (!map || !map->IsParallelPhase() || MapThreading::Current().map != map)
+            return nullptr;
+
+        return MapThreading::IsPositionWritable(x, y) ? nullptr : map;
+    }
+}
+
 void Unit::UpdateSplinePosition()
 {
     //static uint32 const positionUpdateDelay = 400;
@@ -789,6 +804,16 @@ void Unit::UpdateSplinePosition()
 
     if (IsPlayer() || IsPet())
         UpdatePosition(loc.x, loc.y, loc.z, loc.orientation);
+    else if (Map* map = MapOfMoveLeavingOwnedArea(this, loc.x, loc.y))
+    {
+        // A charge, jump or knockback, or a long step after an update gap: the spline goes on from its own state
+        map->DeferToPhaseEnd([map, guid = GetGUID(), loc]()
+        {
+            WorldObject* obj = map->FindObjectForDeferredOp(guid);
+            if (Creature* creature = obj ? obj->ToCreature() : nullptr; creature && creature->IsInWorld())
+                creature->SetPosition(loc.x, loc.y, loc.z, loc.orientation);
+        });
+    }
     else
         ToCreature()->SetPosition(loc.x, loc.y, loc.z, loc.orientation);
 }
@@ -16407,25 +16432,23 @@ void Unit::NearTeleportTo(float x, float y, float z, float orientation, bool cas
     DisableSpline();
     if (IsPlayer())
         ToPlayer()->TeleportTo(GetMapId(), x, y, z, orientation, TELE_TO_NOT_LEAVE_COMBAT | (removeTransport ? 0 : TELE_TO_NOT_LEAVE_TRANSPORT) | TELE_TO_NOT_UNSUMMON_PET | (casting ? TELE_TO_SPELL : 0) | (vehicleTeleport ? TELE_TO_NOT_LEAVE_VEHICLE : 0) | (withPet ? TELE_TO_WITH_PET : 0));
+    else if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
+    {
+        // The whole teleport waits for the end of the pass, so the movement restarts from the new position there
+        map->DeferToPhaseEnd([map, guid = GetGUID(), x, y, z, orientation, casting, vehicleTeleport, withPet,
+            removeTransport]()
+        {
+            WorldObject* obj = map->FindObjectForDeferredOp(guid);
+            if (Unit* unit = obj ? obj->ToUnit() : nullptr; unit && unit->IsInWorld())
+                unit->NearTeleportTo(x, y, z, orientation, casting, vehicleTeleport, withPet, removeTransport);
+        });
+    }
     else
     {
         Position pos = {x, y, z, orientation};
         SendTeleportPacket(pos);
         UpdatePosition(x, y, z, orientation, true);
-        // During a parallel phase the grid move waits for the serial step, so this task still owns the unit, but the
-        // creatures around the new position may belong to another task: let the serial step notify them
-        Map* map = FindMap();
-        if (map && map->IsParallelPhase() && !MapThreading::IsPositionWritable(x, y))
-        {
-            map->DeferToPhaseEnd([map, guid = GetGUID()]()
-            {
-                WorldObject* obj = map->FindObjectForDeferredOp(guid);
-                if (Unit* unit = obj ? obj->ToUnit() : nullptr; unit && unit->IsInWorld())
-                    unit->UpdateObjectVisibility();
-            });
-        }
-        else
-            UpdateObjectVisibility();
+        UpdateObjectVisibility();
         GetMotionMaster()->ReinitializeMovement();
     }
 }
@@ -16465,6 +16488,24 @@ bool Unit::UpdatePosition(float x, float y, float z, float orientation, bool tel
     float current_z = GetPositionZ();
     bool turn = (old_orientation != orientation);
     bool relocated = (teleport || GetPositionX() != x || GetPositionY() != y || current_z != z);
+
+    // A move out of the running task's owned area is made at the end of the pass, the whole call again (a player's
+    // too), so nothing here changes now. A player's near teleport is made here, as its finish
+    // (HandleMoveTeleportAck) goes on with the new position.
+    if (relocated && !(teleport && IsPlayer()))
+    {
+        if (Map* map = MapOfMoveLeavingOwnedArea(this, x, y))
+        {
+            map->DeferToPhaseEnd([map, guid = GetGUID(), x, y, z, orientation, teleport]()
+            {
+                WorldObject* obj = map->FindObjectForDeferredOp(guid);
+                if (Unit* unit = obj ? obj->ToUnit() : nullptr; unit && unit->IsInWorld())
+                    unit->UpdatePosition(x, y, z, orientation, teleport);
+            });
+
+            return false;
+        }
+    }
 
     if (!GetVehicle())
     {
