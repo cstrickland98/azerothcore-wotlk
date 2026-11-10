@@ -308,11 +308,11 @@ TEST_F(MapThreadingTest, IsWritable_NeighbourGridHalfOwned)
 // they stand
 TEST_F(MapThreadingTest, IsWritable_ObjectOnAnotherMap)
 {
-    TestCreature* far = MakeCreature(_otherMap, TASK_X + 4.5f, TASK_Y + 0.5f);
+    TestCreature* farCreature = MakeCreature(_otherMap, TASK_X + 4.5f, TASK_Y + 0.5f);
     TestCreature* sameGrid = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
     Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
-    EXPECT_FALSE(Acore::MapThreading::IsWritable(far));
+    EXPECT_FALSE(Acore::MapThreading::IsWritable(farCreature));
     EXPECT_FALSE(Acore::MapThreading::IsWritable(sameGrid));
 }
 
@@ -426,7 +426,7 @@ TEST_F(MapThreadingTest, IsWritable_ObjectRemovedInSerialStep_NoTaskOwnsIt)
 // skipped it is checked as usual, and the flag ends with its scope
 TEST_F(MapThreadingTest, ScopedPairLockedWrite_HeldLocksPassTheCheck)
 {
-    TestCreature* far = MakeCreature(_map, TASK_X + 4.5f, TASK_Y + 0.5f);
+    TestCreature* farCreature = MakeCreature(_map, TASK_X + 4.5f, TASK_Y + 0.5f);
     TestCreature* otherMap = MakeCreature(_otherMap, TASK_X + 0.5f, TASK_Y + 0.5f);
 
     {
@@ -434,22 +434,22 @@ TEST_F(MapThreadingTest, ScopedPairLockedWrite_HeldLocksPassTheCheck)
         {
             Acore::MapThreading::ScopedPairLockedWrite skipped(false);
             EXPECT_FALSE(Acore::MapThreading::InPairLockedWrite());
-            EXPECT_FALSE(Acore::MapThreading::IsWritable(far));
+            EXPECT_FALSE(Acore::MapThreading::IsWritable(farCreature));
         }
 
         {
             Acore::MapThreading::ScopedPairLockedWrite held(true);
             EXPECT_TRUE(Acore::MapThreading::InPairLockedWrite());
-            EXPECT_TRUE(Acore::MapThreading::IsWritable(far));
+            EXPECT_TRUE(Acore::MapThreading::IsWritable(farCreature));
             EXPECT_TRUE(Acore::MapThreading::IsWritable(otherMap));
 
             // A nested section whose locks were skipped keeps the outer one's answer
             Acore::MapThreading::ScopedPairLockedWrite nested(false);
-            EXPECT_TRUE(Acore::MapThreading::IsWritable(far));
+            EXPECT_TRUE(Acore::MapThreading::IsWritable(farCreature));
         }
 
         EXPECT_FALSE(Acore::MapThreading::InPairLockedWrite());
-        EXPECT_FALSE(Acore::MapThreading::IsWritable(far));
+        EXPECT_FALSE(Acore::MapThreading::IsWritable(farCreature));
     }
 
     Acore::MapThreading::ScopedMapUpdate updating(_map);
