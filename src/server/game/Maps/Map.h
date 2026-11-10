@@ -358,6 +358,30 @@ public:
             fn(target, other);
     }
     void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn);
+    // RunOnOwner that queues in a colour pass of this map even when the running task may change target: for an
+    // interaction that must leave the pass (MapThreading::IsSerialInteraction). Run now outside a pass.
+    template<class Fn>
+    void RunOnOwnerAtPassEnd(WorldObject* target, Fn&& fn)
+    {
+        if (!target)
+            return;
+
+        if (MapWorkerScratch* scratch = GetPhaseScratch())
+            QueueOnOwner(*scratch, target, std::forward<Fn>(fn));
+        else
+            fn(target);
+    }
+    template<class Fn>
+    void RunOnOwnerAtPassEnd(WorldObject* target, WorldObject* other, Fn&& fn)
+    {
+        if (!target)
+            return;
+
+        if (MapWorkerScratch* scratch = GetPhaseScratch())
+            QueueOnOwner(*scratch, target, other ? other->GetGUID() : ObjectGuid::Empty, std::forward<Fn>(fn));
+        else
+            fn(target, other);
+    }
     // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
     // work that changes two objects with different owners as one operation.
     void AtPassEnd(std::function<void()> fn);
@@ -816,6 +840,11 @@ private:
     // The lane reasons obj takes from its groups this tick (MapThreading::LANE_FOLDED); root as for GetUpdateTask
     [[nodiscard]] uint8 GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const;
     void BuildGridTasks(bool fullTick);
+    // Updates the sessions of the players still on this map (map-filtered packets and query callbacks), and the
+    // players too on a tick without t_diff, as Map::Update does
+    void UpdatePlayerSessions(std::vector<Player*> const& players, uint32 t_diff, uint32 s_diff);
+    // Updates the players still on this map; on a recheck tick also marks the cells around them and their viewpoints
+    void UpdatePlayers(std::vector<Player*> const& players, uint32 s_diff, bool recheck);
     void RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck);
     // Merges the workers' scratch at the end of a pass; queued work in grid-index order, or with a non-zero
     // shuffleSeed (MapUpdate.ThreadsPerMap.ShuffleSeed) in a task order shuffled with it
@@ -993,6 +1022,9 @@ private:
     uint32 _gridTaskCount{0};
     std::vector<int32> _gridTaskIndex;
     std::array<std::vector<uint32>, 4> _phaseTasks;
+    // Players with a client, updated in the serial prologue (MapThreading::LANE_REAL_PLAYER)
+    // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel
+    std::vector<Player*> _prologuePlayers;
     std::vector<Player*> _serialPlayers;
     std::vector<WorldObject*> _serialUpdatables;
     std::vector<Unit*> _serialDelayedVisibility;

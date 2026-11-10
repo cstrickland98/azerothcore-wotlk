@@ -90,6 +90,9 @@ namespace MapThreading
     {
         LANE_SCRIPTED           = 0x01,     // a C++ AI or ScriptName that is not on the allowlist
         LANE_SMART_ROWS         = 0x02,     // SmartAI rows outside the allowlist
+        // A player with a client (not a headless session). Its session and update run first, in the serial
+        // prologue, in the same order as with one thread: its packets reach every handler as they always did.
+        LANE_REAL_PLAYER        = 0x04,
         // Folded in when the grid tasks are built, because a member of the object's group is serial: the members
         // change each other directly, so the group runs in one lane, its most restrictive member's
         LANE_CONTROLLER_GROUP   = 0x40,     // controller group: charmer or owner or summoner, and the units it controls

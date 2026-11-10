@@ -2059,7 +2059,9 @@ public:
     void RemovedInsignia(Player* looterPlr);
 
     [[nodiscard]] WorldSession* GetSession() const { return m_session; }
-    void SetSession(WorldSession* sess) { m_session = sess; }
+    // Also sets the player's real-player lane (MapThreading::LANE_REAL_PLAYER): a client taking over a headless
+    // session's player moves it to the serial prologue, and the reverse moves it back
+    void SetSession(WorldSession* sess);
 
     void BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target) override;
     void DestroyForPlayer(Player* target, bool onDeath = false) const override;

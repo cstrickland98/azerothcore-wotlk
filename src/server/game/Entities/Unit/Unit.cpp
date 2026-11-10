@@ -2904,6 +2904,23 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     if (!victim->IsAlive())
         return;
 
+    // A swing at a unit this grid task may not change (one in the serial lane), or between units of which one carries
+    // aura scripts that run code on hits without an allowlist entry, runs whole at the end of the colour pass, on both
+    // found again there. The caller has already started the next swing timer.
+    if (Map* map = FindMap(); map && map->IsParallelPhase()
+        && (!map->CanWriteNow(this) || !map->CanWriteNow(victim) || MapThreading::IsSerialInteraction(this, victim)))
+    {
+        map->RunOnOwnerAtPassEnd(this, victim, [attType, extra, ignoreCasting](WorldObject* attackerObj,
+            WorldObject* victimObj)
+        {
+            Unit* attacker = attackerObj->ToUnit();
+            Unit* deferredVictim = victimObj ? victimObj->ToUnit() : nullptr;
+            if (attacker && deferredVictim && attacker->IsAlive())
+                attacker->AttackerStateUpdate(deferredVictim, attType, extra, ignoreCasting);
+        });
+        return;
+    }
+
     if ((attType == BASE_ATTACK || attType == OFF_ATTACK) && !IsWithinLOSInMap(victim))
         return;
 
@@ -6892,11 +6909,13 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             procPhase, procExtra, const_cast<Spell*>(spell), damage, heal);
     };
 
-    // A periodic tick on a victim far from its caster: the actor side runs on the actor's owner, with copied values
+    // A periodic tick on a victim far from its caster: the actor side runs on the actor's owner, with copied values.
+    // So does a proc between units of which one carries aura scripts that run code on procs without an allowlist
+    // entry: it leaves the colour pass.
     if (actor && victim && actor != victim)
     {
         Map* map = victim->FindMap();
-        if (map && !map->CanWriteNow(actor))
+        if (map && (!map->CanWriteNow(actor) || MapThreading::IsSerialInteraction(actor, victim)))
         {
             if (victim->IsAlive() && procVictim)
                 victim->ProcSkillsAndReactives(true, actor, procVictim, procExtra, attType, procSpellInfo, amount, procAura,
@@ -6909,8 +6928,8 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             if (healInfo)
                 healCopy.emplace(*healInfo, nullptr, nullptr);
 
-            map->RunOnOwner(actor, [procActorSkills, procActorAuras, victimGuid = victim->GetGUID(), procAttacker,
-                damageCopy, healCopy](WorldObject* target)
+            map->RunOnOwnerAtPassEnd(actor, [procActorSkills, procActorAuras, victimGuid = victim->GetGUID(),
+                procAttacker, damageCopy, healCopy](WorldObject* target)
             {
                 Unit* deferredActor = target->ToUnit();
                 Unit* deferredVictim = ObjectAccessor::GetUnit(*target, victimGuid);
@@ -7517,8 +7536,10 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
         }
     }
 
-    // the victim can be far, in another task's area: it is not linked now, the attacker retries on a later tick
-    if (GetMap()->IsParallelPhase() && !GetMap()->CanWriteNow(victim))
+    // the victim can be far, in another task's area: it is not linked now, the attacker retries on a later tick. A
+    // victim in the serial lane is linked: only its attacker set and leash time change here, while it is frozen, and
+    // the combat start that runs its scripts is queued (EngageWithTarget)
+    if (GetMap()->IsParallelPhase() && !MapThreading::IsWritable(victim))
         return false;
 
     if (m_attacking)
@@ -11848,7 +11869,7 @@ Unit* Creature::SelectVictim()
                     target = owner->getAttackerForHelper();
                 // the owner's controlled set is written by the owner's task: a far owner's (another task's area) is
                 // not walked
-                if (!target && GetMap()->CanWriteNow(owner))
+                if (!target && MapThreading::CanReadContainers(owner))
                     for (ControlSet::const_iterator itr = owner->m_Controlled.begin(); itr != owner->m_Controlled.end(); ++itr)
                         if ((*itr)->IsInCombat())
                         {
@@ -15637,7 +15658,7 @@ void Unit::GetPartyMembers(std::list<Unit*>& TagUnitMap)
                     TagUnitMap.push_back(Target);
 
                 // a far member's controlled set is written by its own task, in another task's area: not walked
-                if (!GetMap()->CanWriteNow(Target))
+                if (!MapThreading::CanReadContainers(Target))
                     continue;
 
                 for (Unit::ControlSet::iterator iterator = Target->m_Controlled.begin(); iterator != Target->m_Controlled.end(); ++iterator)
@@ -15655,7 +15676,7 @@ void Unit::GetPartyMembers(std::list<Unit*>& TagUnitMap)
             TagUnitMap.push_back(owner);
 
         // a far owner's controlled set is written by its own task, in another task's area: not walked
-        if (GetMap()->CanWriteNow(owner))
+        if (MapThreading::CanReadContainers(owner))
             for (Unit::ControlSet::iterator itr = owner->m_Controlled.begin(); itr != owner->m_Controlled.end(); ++itr)
             {
                 if (Unit* pet = *itr)

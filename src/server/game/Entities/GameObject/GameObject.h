@@ -429,6 +429,9 @@ protected:
     ObjectGuid _lootStateUnitGUID;
 
 private:
+    // Casts the summoning ritual's spells, finishes the channels and resets the ritual; spellCaster is the owner, or
+    // the player who started an unowned ritual
+    void FinishSummoningRitual(Unit* spellCaster);
     void CheckRitualList();
     void ClearRitualList();
     void RemoveFromOwner();

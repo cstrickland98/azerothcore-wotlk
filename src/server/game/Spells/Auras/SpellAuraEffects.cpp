@@ -950,11 +950,14 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
 
                 // a target that left the owner's area this tick (teleported out of an area aura) belongs to
                 // another task now: its tick runs at the end of the pass, on the application found again there
-                // (the next target map update drops it)
+                // (the next target map update drops it). So does a tick from another unit when either carries aura
+                // scripts that run code on hits without an allowlist entry (a far caster's part is queued anyway).
                 Unit* target = aurApp->GetTarget();
-                if (Map* map = target->FindMap(); map && !map->CanWriteNow(target))
+                Map* map = target->FindMap();
+                if (map && (!map->CanWriteNow(target) || (caster && caster != target && map->CanWriteNow(caster)
+                    && MapThreading::IsSerialInteraction(caster, target))))
                 {
-                    map->RunOnOwner(target, [spellId = GetId(), casterGuid = GetCasterGUID(),
+                    map->RunOnOwnerAtPassEnd(target, [spellId = GetId(), casterGuid = GetCasterGUID(),
                         castItemGuid = GetBase()->GetCastItemGUID(), effIndex = GetEffIndex()](WorldObject* obj)
                     {
                         Unit* unit = obj->ToUnit();

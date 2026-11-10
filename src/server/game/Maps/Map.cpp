@@ -1163,6 +1163,47 @@ void Map::BuildGridTasks(bool fullTick)
     i_objectsForDelayedVisibility.clear();
 }
 
+void Map::UpdatePlayerSessions(std::vector<Player*> const& players, uint32 t_diff, uint32 s_diff)
+{
+    for (Player* player : players)
+    {
+        if (!player->IsInWorld() || player->FindMap() != this)
+            continue;
+
+        WorldSession* session = player->GetSession();
+        MapSessionFilter updater(session);
+        session->Update(s_diff, updater);
+
+        if (!t_diff)
+            player->Update(s_diff);
+    }
+}
+
+void Map::UpdatePlayers(std::vector<Player*> const& players, uint32 s_diff, bool recheck)
+{
+    for (Player* player : players)
+    {
+        if (!player->IsInWorld() || player->FindMap() != this)
+            continue;
+
+        player->Update(s_diff);
+
+        if (recheck)
+        {
+            MarkNearbyCellsOf(player);
+
+            // If player is using far sight, update viewpoint
+            if (WorldObject* viewPoint = player->GetViewpoint())
+            {
+                if (Creature* viewCreature = viewPoint->ToCreature())
+                    MarkNearbyCellsOf(viewCreature);
+                else if (DynamicObject* viewObject = viewPoint->ToDynObject())
+                    MarkNearbyCellsOf(viewObject);
+            }
+        }
+    }
+}
+
 void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck)
 {
     using Clock = std::chrono::steady_clock;
@@ -1204,42 +1245,11 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
         }
     });
 
-    for (Player* player : task.players)
-    {
-        if (!player->IsInWorld() || player->FindMap() != this)
-            continue;
-
-        WorldSession* session = player->GetSession();
-        MapSessionFilter updater(session);
-        session->Update(s_diff, updater);
-
-        if (!t_diff)
-            player->Update(s_diff);
-    }
+    UpdatePlayerSessions(task.players, t_diff, s_diff);
 
     if (t_diff)
     {
-        for (Player* player : task.players)
-        {
-            if (!player->IsInWorld() || player->FindMap() != this)
-                continue;
-
-            player->Update(s_diff);
-
-            if (recheck)
-            {
-                MarkNearbyCellsOf(player);
-
-                // If player is using far sight, update viewpoint
-                if (WorldObject* viewPoint = player->GetViewpoint())
-                {
-                    if (Creature* viewCreature = viewPoint->ToCreature())
-                        MarkNearbyCellsOf(viewCreature);
-                    else if (DynamicObject* viewObject = viewPoint->ToDynObject())
-                        MarkNearbyCellsOf(viewObject);
-                }
-            }
-        }
+        UpdatePlayers(task.players, s_diff, recheck);
 
         for (WorldObject* obj : task.objects)
         {
@@ -1504,6 +1514,18 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
     Balance();
 
+    // Players with a client update first, alone, in the order one thread updates them: every session, then every
+    // player, around the same steps as Map::Update. Their packets reach the handlers as they always did, and their
+    // grid tasks and the serial epilogue skip them (ClaimUpdate).
+    _prologuePlayers.clear();
+    for (MapReference const& ref : m_mapRefMgr)
+        if (Player* player = ref.GetSource(); player && player->IsInWorld()
+            && (player->GetLaneReasons() & MapThreading::LANE_REAL_PLAYER)
+            && MapThreading::ClaimUpdate(player, _updateTick) == MapThreading::TaskUpdate::Run)
+            _prologuePlayers.push_back(player);
+
+    UpdatePlayerSessions(_prologuePlayers, t_diff, s_diff);
+
     bool const fullTick = t_diff != 0;
     bool recheck = false;
     if (fullTick)
@@ -1527,8 +1549,11 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         for (WorldObject* obj : _pendingAddUpdatableObjectList)
             _AddObjectToUpdateList(obj);
         _pendingAddUpdatableObjectList.clear();
+
+        UpdatePlayers(_prologuePlayers, s_diff, recheck);
     }
 
+    // After the prologue, so a unit a player took control of in it runs in that player's lane this tick
     BuildGridTasks(fullTick);
 
     for (uint8 colour = 0; colour < 4; ++colour)

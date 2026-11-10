@@ -301,6 +301,51 @@ void GameObject::RemoveFromWorld()
     }
 }
 
+void GameObject::FinishSummoningRitual(Unit* spellCaster)
+{
+    GameObjectTemplate const* info = GetGOInfo();
+    Unit* owner = GetOwner();
+    uint32 spellId = info->summoningRitual.spellId;
+
+    if (spellId == 62330)                       // GO store nonexistent spell, replace by expected
+    {
+        // spell have reagent and mana cost but it not expected use its
+        // it triggered spell in fact casted at currently channeled GO
+        spellId = 61993;
+    }
+
+    // Cast casterTargetSpell at a random GO user
+    // on the current DB there is only one gameobject that uses this (Ritual of Doom)
+    // and its required target number is 1 (outter for loop will run once)
+    // No idea why casterTargetSpell is a bool in some cases
+    if (info->summoningRitual.casterTargetSpell && info->summoningRitual.casterTargetSpell != 1)
+        for (uint32 i = 0; i < info->summoningRitual.casterTargetSpellTargets; i++)
+            // m_unique_users can contain only player GUIDs
+            if (Player* target = ObjectAccessor::GetPlayer(*this,
+                Acore::Containers::SelectRandomContainerElement(m_unique_users)))
+                spellCaster->CastSpell(target, info->summoningRitual.casterTargetSpell, true);
+
+    // finish owners spell
+    // xinef: properly process event cooldowns
+    if (owner)
+    {
+        if (Spell* spell = owner->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+        {
+            spell->SendChannelUpdate(0);
+            spell->finish(false);
+        }
+    }
+
+    // can be deleted now
+    if (!info->summoningRitual.ritualPersistent)
+        SetLootState(GO_JUST_DEACTIVATED);
+    else
+        SetLootState(GO_READY);
+
+    ClearRitualList();
+    spellCaster->CastSpell(spellCaster, spellId, true);
+}
+
 void GameObject::CheckRitualList()
 {
     if (m_unique_users.empty())
@@ -667,49 +712,24 @@ void GameObject::Update(uint32 diff)
                                 return;
                             }
 
-                            // The caster (the channeling owner, or the player who started an unowned ritual) is
-                            // written below: when it is in another grid task's area of a parallel map phase, retry
-                            // on a later update
-                            if (!GetMap()->CanWriteNow(spellCaster))
-                                return;
-
-                            uint32 spellId = info->summoningRitual.spellId;
-
-                            if (spellId == 62330)                       // GO store nonexistent spell, replace by expected
-                            {
-                                // spell have reagent and mana cost but it not expected use its
-                                // it triggered spell in fact casted at currently channeled GO
-                                spellId = 61993;
-                            }
-
-                            // Cast casterTargetSpell at a random GO user
-                            // on the current DB there is only one gameobject that uses this (Ritual of Doom)
-                            // and its required target number is 1 (outter for loop will run once)
-                            if (info->summoningRitual.casterTargetSpell && info->summoningRitual.casterTargetSpell != 1) // No idea why this field is a bool in some cases
-                                for (uint32 i = 0; i < info->summoningRitual.casterTargetSpellTargets; i++)
-                                    // m_unique_users can contain only player GUIDs
-                                    if (Player* target = ObjectAccessor::GetPlayer(*this, Acore::Containers::SelectRandomContainerElement(m_unique_users)))
-                                        spellCaster->CastSpell(target, info->summoningRitual.casterTargetSpell, true);
-
-                            // finish owners spell
-                            // xinef: properly process event cooldowns
-                            if (owner)
-                            {
-                                if (Spell* spell = owner->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-                                {
-                                    spell->SendChannelUpdate(0);
-                                    spell->finish(false);
-                                }
-                            }
-
-                            // can be deleted now
-                            if (!info->summoningRitual.ritualPersistent)
-                                SetLootState(GO_JUST_DEACTIVATED);
+                            // Finishing changes the caster (the channeling owner, or the player who started an
+                            // unowned ritual) and every channeler, wherever they stand: in a colour pass the ritual
+                            // finishes at the end of the pass, if it is still complete then
+                            Map* map = GetMap();
+                            if (!map->IsParallelPhase())
+                                FinishSummoningRitual(spellCaster);
                             else
-                                SetLootState(GO_READY);
-
-                            ClearRitualList();
-                            spellCaster->CastSpell(spellCaster, spellId, true);
+                                map->AtPassEnd([map, ritualGuid = GetGUID(), casterGuid = spellCaster->GetGUID()]()
+                                {
+                                    WorldObject* object = map->FindObjectForDeferredOp(ritualGuid);
+                                    GameObject* ritual = object ? object->ToGameObject() : nullptr;
+                                    object = map->FindObjectForDeferredOp(casterGuid);
+                                    Unit* caster = object ? object->ToUnit() : nullptr;
+                                    if (ritual && caster && ritual->IsInWorld() && caster->IsInWorld()
+                                        && ritual->getLootState() == GO_NOT_READY && ritual->GetUniqueUseCount()
+                                            >= ritual->GetGOInfo()->summoningRitual.reqParticipants)
+                                        ritual->FinishSummoningRitual(caster);
+                                });
                             return;
                         }
                     case GAMEOBJECT_TYPE_CHEST:

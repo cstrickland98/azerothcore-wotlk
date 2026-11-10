@@ -181,7 +181,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
 
     m_valuesCount = PLAYER_END;
 
-    m_session = session;
+    SetSession(session);
 
     m_ingametime = 0;
 
@@ -497,6 +497,14 @@ void Player::Unlink()
     }
 
     Unit::Unlink();
+}
+
+void Player::SetSession(WorldSession* sess)
+{
+    m_session = sess;
+
+    // A client's packets are handled in the serial prologue when the map updates in colour passes
+    SetLaneReasons(MapThreading::LANE_REAL_PLAYER, sess && !sess->IsHeadless() ? MapThreading::LANE_REAL_PLAYER : 0);
 }
 
 void Player::CleanupsBeforeDelete(bool finalCleanup)
