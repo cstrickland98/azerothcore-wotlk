@@ -31,7 +31,11 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SmartScriptMgr.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "StringConvert.h"
+#include "StringFormat.h"
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "Transport.h"
@@ -39,10 +43,235 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <cctype>
+#include <string>
 #include <thread>
+#include <unordered_map>
+#include <vector>
 
 namespace
 {
+    // A grid task owns its grid and strictly less than half a grid around it (MapThreading::IsPositionWritable), so
+    // code that changes objects this far or farther from the object it runs for can change an object that another
+    // task owns at the same moment
+    constexpr float WRITE_REACH_LIMIT = SIZE_OF_GRIDS / 2.0f;
+
+    // A refused map's report lists this many far reaches, then counts the rest
+    constexpr std::size_t FAR_REACHES_LOGGED_PER_MAP = 10;
+
+    // Timed action lists started by other timed action lists are followed this deep
+    constexpr uint32 ACTION_LIST_DEPTH = 2;
+
+    // A random-range timed action list call is followed for at most this many ids
+    constexpr uint32 ACTION_LIST_RANGE_FOLLOWED = 64;
+
+    // How far code running for one object changes other objects directly (not through Map::RunOnOwner), and the
+    // config option or data row the distance comes from
+    struct WriteReach
+    {
+        std::string source;
+        float yards = 0.0f;
+    };
+
+    bool LeavesOwnedArea(float yards)
+    {
+        return !(yards < WRITE_REACH_LIMIT);
+    }
+
+    // Config distances at which code changes other objects directly. Read and classified as not counting:
+    // - ListenRange.Say, ListenRange.Yell, ListenRange.TextEmote: broadcasts, which only queue packets into each
+    //   receiver's locked packet sink;
+    // - CreatureFamilyFleeAssistanceRadius: the fleeing creature only reads where a helper stands and moves itself;
+    //   helpers join through CreatureFamilyAssistanceRadius once it arrives;
+    // - CreatureLeashRadius: a distance from the creature's own home, it changes only the creature;
+    // - MaxRecruitAFriendBonusDistance: decides only the rewarded player's own bonus;
+    // - Visibility.Distance.*: visibility links change both sides under the pair locks, and World caps the range at
+    //   MAX_VISIBILITY_DISTANCE, inside the owned area anyway;
+    // - Rate.Creature.Aggro: scales the aggro range, which the sight range (MonsterSight) still bounds.
+    std::vector<WriteReach> GetConfigWriteReaches()
+    {
+        return
+        {
+            // creatures found in this radius join the caller's fight (AssistDelayEvent)
+            { "CreatureFamilyAssistanceRadius", sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS) },
+            // a creature reacts to the units it sees this far away (MoveInLineOfSight): it attacks them and runs its
+            // sight events, changing itself while the task of the unit that moved runs
+            { "MonsterSight", sWorld->getFloatConfig(CONFIG_SIGHT_MONSTER) },
+            // a finished escort credits the group members this close directly (SmartAI::EndPath)
+            { "MaxGroupXPDistance", sWorld->getFloatConfig(CONFIG_GROUP_XP_DISTANCE) }
+        };
+    }
+
+    // Adds the SmartAI rows whose distance leaves the owned area, following the timed action lists the rows start
+    // (they run on creatures of the same map). Counted:
+    // - SMART_ACTION_CALL_FOR_HELP: creatures within the range join the fight;
+    // - SMART_ACTION_SET_SIGHT_DIST: how far the creature reacts to the units it sees, as MonsterSight.
+    // Not counted: SMART_ACTION_SET_COMBAT_DISTANCE adds to the aggro range, which sight still bounds. A row's targets
+    // are changed by its action, which the allowlist (MapThreadingAllowlist.h) judges per action type: certified
+    // actions make their far changes on the target's grid task.
+    void CollectFarSmartRows(SmartAIEventList const& rows, uint32 depth, std::vector<WriteReach>& farReaches)
+    {
+        auto const followList = [depth, &farReaches](uint32 id)
+        {
+            if (id && depth < ACTION_LIST_DEPTH)
+                CollectFarSmartRows(sSmartScriptMgr->GetScript(int32(id), SMART_SCRIPT_TYPE_TIMED_ACTIONLIST),
+                    depth + 1, farReaches);
+        };
+
+        for (SmartScriptHolder const& row : rows)
+        {
+            char const* parameter = nullptr;
+            float yards = 0.0f;
+            switch (row.GetActionType())
+            {
+                case SMART_ACTION_CALL_FOR_HELP:
+                    parameter = "SMART_ACTION_CALL_FOR_HELP range";
+                    yards = float(row.action.callHelp.range);
+                    break;
+                case SMART_ACTION_SET_SIGHT_DIST:
+                    parameter = "SMART_ACTION_SET_SIGHT_DIST distance";
+                    yards = float(row.action.sightDistance.dist);
+                    break;
+                case SMART_ACTION_CALL_TIMED_ACTIONLIST:
+                    followList(row.action.timedActionList.id);
+                    break;
+                case SMART_ACTION_CALL_RANDOM_TIMED_ACTIONLIST:
+                    for (uint32 const id : row.action.randTimedActionList.actionLists)
+                        followList(id);
+                    break;
+                case SMART_ACTION_CALL_RANDOM_RANGE_TIMED_ACTIONLIST:
+                {
+                    uint32 const idMin = row.action.randRangeTimedActionList.idMin;
+                    uint32 const idMax = row.action.randRangeTimedActionList.idMax;
+                    for (uint32 id = idMin; id <= idMax && id - idMin < ACTION_LIST_RANGE_FOLLOWED; ++id)
+                        followList(id);
+                    break;
+                }
+                default:
+                    break;
+            }
+
+            if (parameter && LeavesOwnedArea(yards))
+                farReaches.push_back({ Acore::StringFormat("smart_scripts row (entryorguid {}, source_type {}, id {}) "
+                    "{} = {:.1f}", row.entryOrGuid, row.GetScriptType(), row.event_id, parameter, yards), yards });
+        }
+    }
+
+    // A creature template's far reaches: its SmartAI rows by entry, or the sight that ArcherAI and TurretAI give it
+    std::vector<WriteReach> CollectFarCreatureTemplateReaches(CreatureTemplate const& creatureTemplate)
+    {
+        std::vector<WriteReach> farReaches;
+        if (creatureTemplate.AIName == "SmartAI")
+            CollectFarSmartRows(sSmartScriptMgr->GetScript(int32(creatureTemplate.Entry),
+                SMART_SCRIPT_TYPE_CREATURE), 0, farReaches);
+        else if (creatureTemplate.AIName == "ArcherAI" || creatureTemplate.AIName == "TurretAI")
+        {
+            // both set the creature's sight to the range of its first spell
+            if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(creatureTemplate.spells[0]))
+            {
+                float const yards = spellInfo->GetMaxRange(false);
+                if (LeavesOwnedArea(yards))
+                    farReaches.push_back({ Acore::StringFormat("{} sight = range of spell {} = {:.1f}",
+                        creatureTemplate.AIName, spellInfo->Id, yards), yards });
+            }
+        }
+
+        return farReaches;
+    }
+
+    // The far data-driven reaches of every creature and gameobject spawn, by map. Built once: the world loads spawns,
+    // spells and SmartAI rows before it creates the first map.
+    std::unordered_map<uint32, std::vector<WriteReach>> CollectFarDataWriteReaches()
+    {
+        std::unordered_map<uint32, std::vector<WriteReach>> byMap;
+
+        std::unordered_map<uint32, std::vector<WriteReach>> creatureTemplates;     // by entry, each read once
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+        {
+            for (uint32 const entry : { data.id, data.id2, data.id3 })
+            {
+                CreatureTemplate const* creatureTemplate = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
+                if (!creatureTemplate)
+                    continue;
+
+                std::vector<WriteReach> farReaches;
+                bool useTemplate = true;
+                if (creatureTemplate->AIName == "SmartAI")
+                {
+                    // a spawn's own rows replace its template's, as SmartScript::GetScript reads them
+                    SmartAIEventList const spawnRows = sSmartScriptMgr->GetScript(-int32(spawnId),
+                        SMART_SCRIPT_TYPE_CREATURE);
+                    CollectFarSmartRows(spawnRows, 0, farReaches);
+                    useTemplate = spawnRows.empty()
+                        || creatureTemplate->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI);
+                }
+
+                if (useTemplate)
+                {
+                    auto itr = creatureTemplates.find(entry);
+                    if (itr == creatureTemplates.end())
+                        itr = creatureTemplates.emplace(entry,
+                            CollectFarCreatureTemplateReaches(*creatureTemplate)).first;
+
+                    farReaches.insert(farReaches.end(), itr->second.begin(), itr->second.end());
+                }
+
+                for (WriteReach const& reach : farReaches)
+                    byMap[data.mapid].push_back({ Acore::StringFormat("creature {} (entry {}): {}", spawnId, entry,
+                        reach.source), reach.yards });
+            }
+        }
+
+        std::unordered_map<uint32, std::vector<WriteReach>> gameObjectTemplates;   // by entry, each read once
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllGOData())
+        {
+            GameObjectTemplate const* goTemplate = sObjectMgr->GetGameObjectTemplate(data.id);
+            if (!goTemplate || goTemplate->AIName != "SmartGameObjectAI")
+                continue;
+
+            std::vector<WriteReach> farReaches;
+            SmartAIEventList const spawnRows = sSmartScriptMgr->GetScript(-int32(spawnId),
+                SMART_SCRIPT_TYPE_GAMEOBJECT);
+            if (!spawnRows.empty())
+                CollectFarSmartRows(spawnRows, 0, farReaches);
+            else
+            {
+                auto itr = gameObjectTemplates.find(data.id);
+                if (itr == gameObjectTemplates.end())
+                {
+                    std::vector<WriteReach> templateFar;
+                    CollectFarSmartRows(sSmartScriptMgr->GetScript(int32(data.id), SMART_SCRIPT_TYPE_GAMEOBJECT), 0,
+                        templateFar);
+                    itr = gameObjectTemplates.emplace(data.id, std::move(templateFar)).first;
+                }
+
+                farReaches = itr->second;
+            }
+
+            for (WriteReach const& reach : farReaches)
+                byMap[data.mapid].push_back({ Acore::StringFormat("gameobject {} (entry {}): {}", spawnId, data.id,
+                    reach.source), reach.yards });
+        }
+
+        return byMap;
+    }
+
+    // Every write reach of the map that leaves a grid task's owned area, each described with its source and value
+    std::vector<WriteReach> FindFarWriteReaches(uint32 mapId)
+    {
+        std::vector<WriteReach> farReaches;
+        for (WriteReach const& reach : GetConfigWriteReaches())
+            if (LeavesOwnedArea(reach.yards))
+                farReaches.push_back({ Acore::StringFormat("{} = {:.1f}", reach.source, reach.yards), reach.yards });
+
+        // Read once, by the first map that would update in colour passes. Spawns added and SmartAI rows reloaded later
+        // are not read again.
+        static std::unordered_map<uint32, std::vector<WriteReach>> const dataReaches = CollectFarDataWriteReaches();
+        if (auto itr = dataReaches.find(mapId); itr != dataReaches.end())
+            farReaches.insert(farReaches.end(), itr->second.begin(), itr->second.end());
+
+        return farReaches;
+    }
+
     // Sets a continent's threads: MapUpdate.ThreadsPerMap, or one thread emulating the colour passes
     // (MapUpdate.ThreadsPerMap.Emulate), limited to the continents listed in MapUpdate.ThreadsPerMap.Maps when that
     // list is set. Logs the outcome once per continent, so the startup log says how each map updates, and why.
@@ -77,6 +306,22 @@ namespace
                     mapName);
                 return;
             }
+        }
+
+        // A map whose code changes objects beyond a grid task's owned area cannot update in colour passes
+        std::vector<WriteReach> const farReaches = FindFarWriteReaches(mapId);
+        if (!farReaches.empty())
+        {
+            for (std::size_t i = 0; i < farReaches.size() && i < FAR_REACHES_LOGGED_PER_MAP; ++i)
+                LOG_ERROR("maps.threading", "Map {} ({}): 1 thread: {} yd changes objects that far away directly, "
+                    "beyond a grid task's owned area (under {:.1f} yd)", mapId, mapName, farReaches[i].source,
+                    WRITE_REACH_LIMIT);
+
+            if (farReaches.size() > FAR_REACHES_LOGGED_PER_MAP)
+                LOG_ERROR("maps.threading", "Map {} ({}): {} more reaches beyond a grid task's owned area", mapId,
+                    mapName, farReaches.size() - FAR_REACHES_LOGGED_PER_MAP);
+
+            return;
         }
 
         if (emulate)
