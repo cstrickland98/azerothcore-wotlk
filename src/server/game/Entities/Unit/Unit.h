@@ -1463,6 +1463,10 @@ public:
     // m_ownedAuras container management
     AuraMap&       GetOwnedAuras()       { return m_ownedAuras; }
     [[nodiscard]] AuraMap const& GetOwnedAuras() const { return m_ownedAuras; }
+    // Whether an owned aura has scripts that run code during interactions without a map-threading allowlist entry
+    // (Aura::HasSerialInteractionScripts): in a colour pass, hits and procs between this unit and another leave the
+    // pass (MapThreading::IsSerialInteraction), while the unit's own update stays in it
+    [[nodiscard]] bool HasSerialInteractionAuras() const { return _serialInteractionAuras != 0; }
     void _AddAuraToUpdateList(Aura* aura);
     void _RemoveAuraFromUpdateList(Aura* aura);
     void SetNeedAuraClientUpdate() { m_needAuraClientUpdate = true; }
@@ -2368,6 +2372,7 @@ protected:
     std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
     std::vector<Aura*> m_auraUpdateList;     // owned auras not known to be static on the owner, see _UpdateSpells
     bool m_needAuraClientUpdate = false;     // an AuraApplication of this unit has a client update pending
+    uint16 _serialInteractionAuras = 0;      // owned auras with HasSerialInteractionScripts
     uint32 m_removedAurasCount;
 
     AuraEffectList m_modAuras[TOTAL_AURAS];

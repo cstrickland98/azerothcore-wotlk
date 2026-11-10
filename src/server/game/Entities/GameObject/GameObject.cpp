@@ -28,6 +28,7 @@
 #include "GroupMgr.h"
 #include "MapMgr.h"
 #include "MapThreading.h"
+#include "MapThreadingAllowlist.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "PoolMgr.h"
@@ -146,12 +147,19 @@ bool GameObject::AIM_Initialize()
     if (m_AI)
         delete m_AI;
 
-    m_AI = FactorySelector::SelectGameObjectAI(this);
+    bool scripted = false;
+    m_AI = FactorySelector::SelectGameObjectAI(this, &scripted);
 
     if (!m_AI)
         return false;
 
     m_AI->InitializeAI();
+
+    // Whether the new AI may run in colour passes, once its SmartAI rows are loaded
+    if (MapThreading::ColourPassesConfigured())
+        SetLaneReasons(MapThreading::LANE_SCRIPTED | MapThreading::LANE_SMART_ROWS,
+            MapThreading::GetScriptLaneReasons(this, scripted));
+
     return true;
 }
 

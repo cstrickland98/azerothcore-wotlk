@@ -279,6 +279,10 @@ public:
 
     // AuraScript
     void LoadScripts();
+    // Whether a loaded script runs code while the aura interacts (proc, absorb, amount, periodic) without an entry on
+    // the map-threading allowlist; the owner counts such auras (Unit::HasSerialInteractionAuras). Set by LoadScripts,
+    // only while colour passes are configured.
+    [[nodiscard]] bool HasSerialInteractionScripts() const { return m_serialInteractionScripts; }
     bool CallScriptCheckAreaTargetHandlers(Unit* target);
     void CallScriptDispel(DispelInfo* dispelInfo);
     void CallScriptAfterDispel(DispelInfo* dispelInfo);
@@ -349,6 +353,7 @@ protected:
     uint8 m_procCharges;                                // Aura charges (0 for infinite)
     uint8 m_stackAmount;                                // Aura stack amount
     int8 m_staticOnOwner = -1;                          // cached IsStaticOnOwner(): -1 unknown, 0 no, 1 yes
+    bool m_serialInteractionScripts = false;            // see HasSerialInteractionScripts
 
     AuraEffect* m_effects[3];
     // The applications by target, and those unapplied but not freed yet (_DeleteRemovedApplications)

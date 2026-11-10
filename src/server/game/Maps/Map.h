@@ -307,7 +307,7 @@ public:
     [[nodiscard]] bool IsParallelPhase() const { return _parallelPhase.load(std::memory_order_relaxed); }
     [[nodiscard]] bool CanWriteNow(WorldObject const* obj) const
     {
-        return !IsParallelPhase() || MapThreading::IsWritable(obj);
+        return !IsParallelPhase() || MapThreading::CanChange(obj);
     }
     // Runs fn(target) now when the current thread may write target, otherwise at the end of the running phase, or at
     // the end of the tick on the world thread for a target on another map (target resolved again by GUID, skipped if
@@ -320,7 +320,7 @@ public:
             return;
 
         MapWorkerScratch* scratch = GetPhaseScratch();
-        if (!scratch || MapThreading::IsWritable(target))
+        if (!scratch || MapThreading::CanChange(target))
             fn(target);
         else
             QueueOnOwner(*scratch, target, std::forward<Fn>(fn));
@@ -335,7 +335,7 @@ public:
             return;
 
         MapWorkerScratch* scratch = GetPhaseScratch();
-        if (!scratch || MapThreading::IsWritable(target))
+        if (!scratch || MapThreading::CanChange(target))
             fn(target, other);
         else
             QueueOnOwner(*scratch, target, other ? other->GetGUID() : ObjectGuid::Empty, std::forward<Fn>(fn));
@@ -390,6 +390,9 @@ public:
     void FreeRetiredObjects();
     // Drops unit from the delayed visibility set carried across ticks (MapUpdate.ThreadsPerMap > 1)
     void ForgetDelayedVisibility(Unit* unit);
+    // Applies obj's lane change (WorldObject::SetLaneReasons) at the end of the running colour pass, in grid order
+    // with the pass's other queued work; at once outside a pass
+    void LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons);
 
     // some calls like isInWater should not use vmaps due to processor power
     // can return INVALID_HEIGHT if under z+2 z coord not found height
@@ -804,9 +807,14 @@ private:
 
     void UpdateParallel(uint32 t_diff, uint32 s_diff);
     MapGridTask* GetOrCreateGridTask(int32 gridX, int32 gridY);
-    // The grid task that runs obj's update this tick: its controller group root's (charmer, else owner, else
-    // summoner) when obj stands in that task's owned area, otherwise its own grid's; nullptr without a valid grid
-    MapGridTask* GetUpdateTask(WorldObject const* obj);
+    // The grid task that runs obj's update this tick: its controller group root's (root: charmer, else owner, else
+    // summoner, nullptr when obj is its own) when obj stands in that task's owned area, otherwise its own grid's;
+    // nullptr without a valid grid
+    MapGridTask* GetUpdateTask(WorldObject const* obj, Unit const* root);
+    // Notes the controller group and formation of obj, a member with a serial lane of its own, in _serialLaneGroups
+    void NoteSerialLaneGroups(WorldObject const* obj);
+    // The lane reasons obj takes from its groups this tick (MapThreading::LANE_FOLDED); root as for GetUpdateTask
+    [[nodiscard]] uint8 GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const;
     void BuildGridTasks(bool fullTick);
     void RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint32 s_diff, bool recheck);
     // Merges the workers' scratch at the end of a pass; queued work in grid-index order, or with a non-zero
@@ -988,6 +996,9 @@ private:
     std::vector<Player*> _serialPlayers;
     std::vector<WorldObject*> _serialUpdatables;
     std::vector<Unit*> _serialDelayedVisibility;
+    // Controller group roots and formations with a serial-lane member, found by BuildGridTasks on full ticks
+    // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
+    std::unordered_set<void const*> _serialLaneGroups;
     std::vector<WorldObject*> _updatableRemovals;
     std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick;   // see FindObjectForDeferredOp
     std::mutex _retiredLock;

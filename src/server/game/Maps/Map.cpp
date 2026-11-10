@@ -812,7 +812,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
 
     MapWorkerScratch* scratch = GetPhaseScratch();
     WorldObject* obj = FindObjectForDeferredOp(target);
-    if (!scratch || (obj && MapThreading::IsWritable(obj)))
+    if (!scratch || (obj && MapThreading::CanChange(obj)))
     {
         if (obj)
             fn(obj);
@@ -821,6 +821,21 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
     }
 
     scratch->deferred.push_back({ target, std::move(fn) });
+}
+
+void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
+{
+    MapWorkerScratch* scratch = GetPhaseScratch();
+    if (!scratch)
+    {
+        obj->ApplyLaneReasons(mask, reasons);
+        return;
+    }
+
+    scratch->deferred.push_back({ obj->GetGUID(), [mask, reasons](WorldObject* target)
+    {
+        target->ApplyLaneReasons(mask, reasons);
+    } });
 }
 
 void Map::AtPassEnd(std::function<void()> fn)
@@ -995,7 +1010,34 @@ namespace
     }
 }
 
-Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj)
+void Map::NoteSerialLaneGroups(WorldObject const* obj)
+{
+    Unit const* root = FindControllerRoot(obj);
+    _serialLaneGroups.insert(root ? static_cast<void const*>(root) : static_cast<void const*>(obj));
+
+    if (Creature const* creature = obj->ToCreature())
+        if (CreatureGroup const* formation = creature->GetFormation())
+            _serialLaneGroups.insert(formation);
+}
+
+uint8 Map::GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const
+{
+    if (_serialLaneGroups.empty())
+        return 0;
+
+    uint8 folded = 0;
+    if (_serialLaneGroups.count(root ? static_cast<void const*>(root) : static_cast<void const*>(obj)))
+        folded |= MapThreading::LANE_CONTROLLER_GROUP;
+
+    Creature const* creature = obj->ToCreature();
+    CreatureGroup const* formation = creature ? creature->GetFormation() : nullptr;
+    if (formation && _serialLaneGroups.count(formation))
+        folded |= MapThreading::LANE_FORMATION;
+
+    return folded;
+}
+
+Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
 {
     int32 gridX = 0;
     int32 gridY = 0;
@@ -1005,7 +1047,7 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj)
     // A pet, guardian, totem, summon or charmed unit runs with its root, so their writes to each other stay inside
     // one task. Write permission stays positional: it joins the root's task only when it stands in that task's owned
     // area, and the task checks that again when it reaches it (MapThreading::ClaimUpdate).
-    if (Unit const* root = FindControllerRoot(obj))
+    if (root)
     {
         int32 rootX = 0;
         int32 rootY = 0;
@@ -1039,13 +1081,34 @@ void Map::BuildGridTasks(bool fullTick)
     int32 gridX = 0;
     int32 gridY = 0;
 
+    // A controller group or formation with a member in the serial lane runs serially as a whole, so it is found before
+    // any member is placed. The tasks are built before the first pass, so the folded lanes take effect at a pass
+    // boundary. Between full ticks only players update, with the lanes the last full tick gave them.
+    if (fullTick)
+    {
+        _serialLaneGroups.clear();
+        for (MapReference const& ref : m_mapRefMgr)
+            if (Player const* player = ref.GetSource(); player && player->IsInWorld()
+                && (player->GetLaneReasons() & ~MapThreading::LANE_FOLDED))
+                NoteSerialLaneGroups(player);
+
+        for (WorldObject const* obj : _updatableObjectList)
+            if (obj->IsInWorld() && (obj->GetLaneReasons() & ~MapThreading::LANE_FOLDED))
+                NoteSerialLaneGroups(obj);
+    }
+
     for (MapReference const& ref : m_mapRefMgr)
     {
         Player* player = ref.GetSource();
         if (!player || !player->IsInWorld())
             continue;
 
-        if (MapGridTask* task = GetUpdateTask(player))
+        Unit const* const root = FindControllerRoot(player);
+        if (fullTick)
+            player->ApplyLaneReasons(MapThreading::LANE_FOLDED, GetFoldedLaneReasons(player, root));
+
+        MapGridTask* task = player->IsSerialLane() ? nullptr : GetUpdateTask(player, root);
+        if (task)
         {
             task->players.push_back(player);
             task->weight += 4;
@@ -1068,7 +1131,11 @@ void Map::BuildGridTasks(bool fullTick)
                 continue;
             }
 
-            if (MapGridTask* task = GetUpdateTask(obj))
+            Unit const* const root = FindControllerRoot(obj);
+            obj->ApplyLaneReasons(MapThreading::LANE_FOLDED, GetFoldedLaneReasons(obj, root));
+
+            MapGridTask* task = obj->IsSerialLane() ? nullptr : GetUpdateTask(obj, root);
+            if (task)
             {
                 task->objects.push_back(obj);
                 ++task->weight;
@@ -1078,11 +1145,13 @@ void Map::BuildGridTasks(bool fullTick)
         }
     }
 
-    // Units registered for delayed visibility before this tick run in their grid's task
+    // Units registered for delayed visibility before this tick run in their grid's task. A serial-lane unit's runs in
+    // the serial epilogue: it calls the unit's own AI for every unit it now sees.
     for (Unit* unit : i_objectsForDelayedVisibility)
     {
         MapGridTask* task = nullptr;
-        if (unit->IsInWorld() && unit->FindMap() == this && GetObjectGridCoord(unit, gridX, gridY))
+        if (unit->IsInWorld() && unit->FindMap() == this && !unit->IsSerialLane()
+            && GetObjectGridCoord(unit, gridX, gridY))
             task = GetOrCreateGridTask(gridX, gridY);
 
         if (task)

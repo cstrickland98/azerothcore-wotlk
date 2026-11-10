@@ -25,6 +25,7 @@
 #include "Metric.h"
 #include "Object.h"
 #include "StringFormat.h"
+#include "Unit.h"
 #include "World.h"
 #include <algorithm>
 #include <atomic>
@@ -226,6 +227,37 @@ bool MapThreading::CanReadContainers(WorldObject const* obj)
     return IsInOwnedArea(obj, context.gridX, context.gridY);
 }
 
+bool MapThreading::CanChange(WorldObject const* obj)
+{
+    if (!CurrentContext.map || !obj)
+        return true;
+
+    if (!IsWritable(obj))
+        return false;
+
+    // The lane is written only between passes, so reading it for an object this task may write is race free
+    return !obj->IsSerialLane() || !obj->GetPublishedInWorld() || obj->GetParkedByTask();
+}
+
+bool MapThreading::IsSerialInteraction(WorldObject const* a, WorldObject const* b)
+{
+    if (!CurrentContext.map)
+        return false;
+
+    // The counters change only with their unit's owned auras, so a task reads them for units it may change
+    for (WorldObject const* obj : { a, b })
+        if (Unit const* unit = obj ? obj->ToUnit() : nullptr; unit && unit->HasSerialInteractionAuras())
+            return true;
+
+    return false;
+}
+
+bool MapThreading::ColourPassesConfigured()
+{
+    return sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP) > 1
+        || sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_EMULATE);
+}
+
 bool MapThreading::IsPositionWritable(float x, float y)
 {
     Context const& context = CurrentContext;
@@ -268,7 +300,7 @@ MapThreading::TaskUpdate MapThreading::ClaimUpdate(WorldObject* obj, uint32 tick
     if (obj->GetLastUpdateTick() == tick)
         return TaskUpdate::Skip;
 
-    if (!IsWritable(obj))
+    if (!CanChange(obj))
         return TaskUpdate::Epilogue;
 
     obj->SetLastUpdateTick(tick);

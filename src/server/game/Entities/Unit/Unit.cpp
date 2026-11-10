@@ -4692,6 +4692,8 @@ void Unit::_AddAura(UnitAura* aura, Unit* caster)
     ASSERT(!m_cleanupDone);
     m_ownedAuras.insert(AuraMap::value_type(aura->GetId(), aura));
     _AddAuraToUpdateList(aura);
+    if (aura->HasSerialInteractionScripts())
+        ++_serialInteractionAuras;
 
     _RemoveNoStackAurasDueToAura(aura, true);
 
@@ -4976,6 +4978,8 @@ void Unit::RemoveOwnedAura(AuraMap::iterator& i, AuraRemoveMode removeMode)
     m_ownedAuras.erase(i);
     _RemoveAuraFromUpdateList(aura);
     m_removedAuras.push_back(aura);
+    if (aura->HasSerialInteractionScripts())
+        --_serialInteractionAuras;
 
     // Unregister single target aura
     if (aura->IsSingleTarget())

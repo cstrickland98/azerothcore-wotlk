@@ -325,6 +325,19 @@ namespace
             return;
         }
 
+        // A server-wide script hook that can fire inside a colour pass, without a certified allowlist entry, could run
+        // on several threads of any continent at once. Emulation runs every pass on one thread, so it stays allowed.
+        if (!emulate && sScriptMgr->HasUncertifiedColourPassScripts())
+        {
+            std::string scripts;
+            for (std::string const& name : sScriptMgr->GetUncertifiedColourPassScripts())
+                scripts += Acore::StringFormat("{}'{}'", scripts.empty() ? "" : ", ", name);
+
+            LOG_ERROR("maps.threading", "Map {} ({}): 1 thread: these scripts enable hooks that can run in a colour "
+                "pass without a certified allowlist entry (MapThreadingAllowlist.cpp): {}", mapId, mapName, scripts);
+            return;
+        }
+
         if (emulate)
             LOG_WARN("maps.threading", "Map {} ({}): colour passes emulated on 1 thread "
                 "(MapUpdate.ThreadsPerMap.Emulate)", mapId, mapName);

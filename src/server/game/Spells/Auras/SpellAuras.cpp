@@ -23,6 +23,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MapThreading.h"
+#include "MapThreadingAllowlist.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -36,6 +37,8 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
+#include <algorithm>
+#include <string_view>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -45,6 +48,19 @@
 
 // update aura target map every 500 ms instead of every update - reduce amount of grid searcher calls
 static constexpr int32 UPDATE_TARGET_MAP_INTERVAL = 500;
+
+// Whether the script runs code while its aura interacts with another unit: procs, absorbs, amount calculation and
+// periodic ticks. Such code may run on both sides of a hit, so it is kept out of colour passes unless allowlisted.
+static bool HasInteractionHooks(AuraScript const& script)
+{
+    return !script.DoCheckProc.empty() || !script.DoCheckEffectProc.empty() || !script.DoPrepareProc.empty() ||
+        !script.OnProc.empty() || !script.AfterProc.empty() || !script.OnEffectProc.empty() ||
+        !script.AfterEffectProc.empty() || !script.OnEffectAbsorb.empty() || !script.AfterEffectAbsorb.empty() ||
+        !script.OnEffectManaShield.empty() || !script.AfterEffectManaShield.empty() || !script.OnEffectSplit.empty() ||
+        !script.DoEffectCalcAmount.empty() || !script.DoEffectCalcPeriodic.empty() ||
+        !script.DoEffectCalcSpellMod.empty() || !script.OnEffectPeriodic.empty() ||
+        !script.OnEffectUpdatePeriodic.empty();
+}
 
 AuraApplication::AuraApplication(Unit* target, Unit* caster, Aura* aura, uint8 effMask):
     _target(target), _base(aura), _removeMode(AURA_REMOVE_NONE), _slot(MAX_AURAS),
@@ -2725,6 +2741,16 @@ void Aura::LoadScripts()
         (*itr)->Register();
         ++itr;
     }
+
+    if (!m_loadedScripts.empty() && MapThreading::ColourPassesConfigured())
+        m_serialInteractionScripts = std::any_of(m_loadedScripts.begin(), m_loadedScripts.end(),
+            [](AuraScript const* script)
+            {
+                std::string const* name = script->_GetScriptName();
+                return HasInteractionHooks(*script) &&
+                    !MapThreading::IsNamedScriptCertified(MapThreading::NamedScriptKind::Aura,
+                    name ? std::string_view(*name) : std::string_view());
+            });
 
     InvalidateStaticOnOwner();
 }

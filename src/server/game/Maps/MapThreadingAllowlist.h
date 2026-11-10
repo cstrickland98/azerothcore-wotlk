@@ -21,6 +21,10 @@
 #include "Define.h"
 #include "SmartScriptMgr.h"
 #include <cstddef>
+#include <string_view>
+
+class Creature;
+class GameObject;
 
 // Code certified to run inside a colour pass of a map updated by several threads (see MapThreading.h).
 // A SmartAI creature whose rows all use certified action, event and target types can run in a colour pass; any
@@ -154,6 +158,37 @@ namespace MapThreading
 
     // Certified at a commit and not World scope
     bool IsScriptEntryCertified(ScriptAllowEntry const& entry);
+
+    // Scripts attached by name to one creature, gameobject or aura
+    enum class NamedScriptKind : uint8
+    {
+        Creature,       // the creature's ScriptName: its CreatureScript, AI included
+        GameObject,     // the gameobject's ScriptName: its GameObjectScript, AI included
+        Aura            // an AuraScript with hooks that run while its aura interacts (proc, absorb, amount, periodic)
+    };
+
+    struct NamedScriptAllowEntry
+    {
+        char const* scriptName;     // ScriptName in the database, or the spell script's registered name
+        NamedScriptKind kind;
+        AllowScope scope;           // how far the script's code reaches from the object or aura owner it runs for
+        char const* reason;         // one line: what the script changes and reads, or why it is refused
+        char const* evidence;       // a unit test ("Suite.Name"), "review:<reason>" or "stress:<commit>:<summary>"
+        char const* certifiedAt;    // short commit hash it was certified at, or UNCERTIFIED
+    };
+
+    // Whether the script is listed for its kind, certified at a commit and not World scope
+    bool IsNamedScriptCertified(NamedScriptKind kind, std::string_view scriptName);
+
+    // Whether every row may run inside a colour pass: its event, action and target types are certified, and so are the
+    // rows of the timed action lists it starts, followed two lists deep (a deeper list counts as not certified)
+    bool AreSmartRowsCertified(SmartAIEventList const& rows);
+
+    // The lane reasons a creature's or gameobject's scripts give it (LANE_SCRIPTED, LANE_SMART_ROWS), worked out once
+    // its AI is set up. scriptedAI: the AI came from a script (ScriptName, an AllCreatureScript or
+    // AllGameObjectScript, or the caller of AIM_Initialize), not from the core's generic AI factories.
+    uint8 GetScriptLaneReasons(Creature* creature, bool scriptedAI);
+    uint8 GetScriptLaneReasons(GameObject* go, bool scriptedAI);
 }
 
 #endif // ACORE_MAP_THREADING_ALLOWLIST_H

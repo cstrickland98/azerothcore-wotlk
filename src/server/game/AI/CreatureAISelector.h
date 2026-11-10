@@ -29,9 +29,10 @@ class GameObject;
 
 namespace FactorySelector
 {
-    AC_GAME_API CreatureAI* SelectAI(Creature* creature);
+    // scripted, when given, is set to whether the AI came from a script instead of the core's generic AI factories
+    AC_GAME_API CreatureAI* SelectAI(Creature* creature, bool* scripted = nullptr);
     AC_GAME_API MovementGenerator* SelectMovementGenerator(Unit* unit);
-    AC_GAME_API GameObjectAI* SelectGameObjectAI(GameObject* go);
+    AC_GAME_API GameObjectAI* SelectGameObjectAI(GameObject* go, bool* scripted = nullptr);
 }
 
 #endif

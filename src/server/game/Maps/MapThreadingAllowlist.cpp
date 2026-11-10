@@ -19,7 +19,12 @@
 #include "AllCreatureScript.h"
 #include "AllMapScript.h"
 #include "AllSpellScript.h"
+#include "Creature.h"
+#include "GameObject.h"
+#include "MapThreading.h"
+#include "ObjectMgr.h"
 #include "PlayerScript.h"
+#include "SmartAI.h"
 #include <array>
 #include <string_view>
 
@@ -1067,4 +1072,142 @@ MapThreading::ScriptAllowTable MapThreading::GetScriptAllowTable()
 bool MapThreading::IsScriptEntryCertified(ScriptAllowEntry const& entry)
 {
     return entry.scope != AllowScope::World && std::string_view(entry.certifiedAt) != UNCERTIFIED;
+}
+
+namespace
+{
+    using MapThreading::NamedScriptAllowEntry;
+
+    // Scripts attached by name that are certified to run inside a colour pass. None is reviewed yet: a creature or
+    // gameobject with a ScriptName runs in the serial lane, and an aura script with interaction hooks makes its owner's
+    // hits and procs run outside the colour passes.
+    constexpr std::array<NamedScriptAllowEntry, 0> NamedScriptEntries{};
+
+    constexpr bool IsValidNamedScriptTable()
+    {
+        for (auto entry = NamedScriptEntries.begin(); entry != NamedScriptEntries.end(); ++entry)
+        {
+            if (!entry->scriptName || !*entry->scriptName || !entry->reason || !*entry->reason || !entry->evidence ||
+                !IsValidEvidence(entry->evidence) || !entry->certifiedAt || !*entry->certifiedAt)
+                return false;
+
+            for (auto other = NamedScriptEntries.begin(); other != entry; ++other)
+                if (other->kind == entry->kind && std::string_view(other->scriptName) == entry->scriptName)
+                    return false;
+        }
+
+        return true;
+    }
+
+    static_assert(IsValidNamedScriptTable(),
+        "named script allowlist: a duplicate, or a missing name/reason/evidence/commit");
+
+    // Timed action lists started by certified rows are followed this deep
+    constexpr uint32 TIMED_ACTION_LIST_DEPTH = 2;
+
+    // A random-range timed action list call over more ids than this counts as not certified
+    constexpr uint32 TIMED_ACTION_LIST_RANGE = 64;
+
+    bool AreRowsCertified(SmartAIEventList const& rows, uint32 depth)
+    {
+        auto const isListCertified = [depth](uint32 id)
+        {
+            if (!id)
+                return true;
+
+            if (depth >= TIMED_ACTION_LIST_DEPTH)
+                return false;
+
+            return AreRowsCertified(sSmartScriptMgr->GetScript(int32(id), SMART_SCRIPT_TYPE_TIMED_ACTIONLIST),
+                depth + 1);
+        };
+
+        for (SmartScriptHolder const& row : rows)
+        {
+            if (!MapThreading::IsSmartEventCertified(static_cast<SMART_EVENT>(row.GetEventType())) ||
+                !MapThreading::IsSmartActionCertified(static_cast<SMART_ACTION>(row.GetActionType())) ||
+                !MapThreading::IsSmartTargetCertified(static_cast<SMARTAI_TARGETS>(row.GetTargetType())))
+                return false;
+
+            switch (row.GetActionType())
+            {
+                case SMART_ACTION_CALL_TIMED_ACTIONLIST:
+                    if (!isListCertified(row.action.timedActionList.id))
+                        return false;
+                    break;
+                case SMART_ACTION_CALL_RANDOM_TIMED_ACTIONLIST:
+                    for (uint32 const id : row.action.randTimedActionList.actionLists)
+                        if (!isListCertified(id))
+                            return false;
+                    break;
+                case SMART_ACTION_CALL_RANDOM_RANGE_TIMED_ACTIONLIST:
+                {
+                    uint32 const idMin = row.action.randRangeTimedActionList.idMin;
+                    uint32 const idMax = row.action.randRangeTimedActionList.idMax;
+                    if (idMax >= idMin && idMax - idMin >= TIMED_ACTION_LIST_RANGE)
+                        return false;
+
+                    for (uint32 id = idMin; id <= idMax; ++id)
+                        if (!isListCertified(id))
+                            return false;
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        return true;
+    }
+}
+
+bool MapThreading::IsNamedScriptCertified(NamedScriptKind kind, std::string_view scriptName)
+{
+    if (scriptName.empty())
+        return false;
+
+    for (NamedScriptAllowEntry const& entry : NamedScriptEntries)
+        if (entry.kind == kind && scriptName == entry.scriptName)
+            return entry.scope != AllowScope::World && std::string_view(entry.certifiedAt) != UNCERTIFIED;
+
+    return false;
+}
+
+bool MapThreading::AreSmartRowsCertified(SmartAIEventList const& rows)
+{
+    return AreRowsCertified(rows, 0);
+}
+
+uint8 MapThreading::GetScriptLaneReasons(Creature* creature, bool scriptedAI)
+{
+    uint8 reasons = 0;
+
+    // A pet always gets PetAI; any other creature with a ScriptName runs its CreatureScript's hooks
+    bool const scripted = scriptedAI || (!creature->IsPet() && creature->GetScriptId());
+    if (scripted && !IsNamedScriptCertified(NamedScriptKind::Creature, creature->GetScriptName()))
+        reasons |= LANE_SCRIPTED;
+
+    // Every other AI is one of the core's generic classes (NullCreatureAI, AggressorAI, PetAI, TotemAI, CombatAI,
+    // ...); SmartAI is generic only as far as its rows are
+    if (SmartAI* smartAI = dynamic_cast<SmartAI*>(creature->AI()))
+        if (!AreSmartRowsCertified(smartAI->GetScript()->GetEvents()))
+            reasons |= LANE_SMART_ROWS;
+
+    return reasons;
+}
+
+uint8 MapThreading::GetScriptLaneReasons(GameObject* go, bool scriptedAI)
+{
+    uint8 reasons = 0;
+
+    uint32 const scriptId = go->GetScriptId();
+    if ((scriptedAI || scriptId) &&
+        !IsNamedScriptCertified(NamedScriptKind::GameObject, scriptId ? sObjectMgr->GetScriptName(scriptId) : ""))
+        reasons |= LANE_SCRIPTED;
+
+    if (SmartGameObjectAI* smartAI = dynamic_cast<SmartGameObjectAI*>(go->AI()))
+        if (!AreSmartRowsCertified(smartAI->GetScript()->GetEvents()))
+            reasons |= LANE_SMART_ROWS;
+
+    return reasons;
 }

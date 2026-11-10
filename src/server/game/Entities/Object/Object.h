@@ -535,6 +535,21 @@ public:
     [[nodiscard]] uint16 GetParkedByTask() const { return _parkedByTask; }
     void SetParkedByTask(uint16 task) { _parkedByTask = task; }
 
+    // The object's lane on a map updated in colour passes: a mask of MapThreading::LaneReason, 0 when it runs in the
+    // colour passes. Written only between passes (SetLaneReasons, Map::BuildGridTasks), so it never changes while a
+    // pass runs and a task may read it for any object in its owned area.
+    [[nodiscard]] uint8 GetLaneReasons() const { return _laneReasons; }
+    [[nodiscard]] bool IsSerialLane() const { return _laneReasons != 0; }
+    // Sets the object's own reasons in mask to those in reasons (never MapThreading::LANE_FOLDED). Made in a colour
+    // pass of the object's map, the change waits for the end of the pass, so neither the object's update nor a check
+    // another task made against the old lane sees it change halfway.
+    void SetLaneReasons(uint8 mask, uint8 reasons);
+    // The change itself, between passes
+    void ApplyLaneReasons(uint8 mask, uint8 reasons)
+    {
+        _laneReasons = uint8((_laneReasons & ~mask) | (reasons & mask));
+    }
+
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint(WorldObject const* searcher, float& x, float& y, float& z, float searcher_size, float distance2d, float absAngle, float controlZ = 0, Position const* startPos = nullptr) const;
@@ -924,6 +939,7 @@ private:
     uint16 _parkedByTask{0};                            // see GetParkedByTask
 
     uint32 m_lastUpdateTick{0};                         // see GetLastUpdateTick
+    uint8 _laneReasons{0};                              // see GetLaneReasons
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 

@@ -915,14 +915,16 @@ Unit* Spell::GetExplicitTargetRedirect(Unit* target)
     return nullptr;
 }
 
-// True when obj is outside the area the running grid task may change in a colour pass of the caster's map
+// True when, in a colour pass of the caster's map, the running grid task may not work out obj's hit: obj is outside
+// the area the task may change, or the hit would run aura scripts that must not run in a colour pass
 bool Spell::IsOutsideTaskArea(WorldObject const* obj) const
 {
     if (obj == m_caster)
         return false;
 
     Map* map = m_caster->FindMap();
-    return map && map->IsParallelPhase() && !map->CanWriteNow(obj);
+    return map && map->IsParallelPhase() &&
+        (!map->CanWriteNow(obj) || MapThreading::IsSerialInteraction(m_caster, obj));
 }
 
 void Spell::SelectSpellTargets()
@@ -3089,11 +3091,13 @@ void Spell::_DoAllEffectOnTarget(TargetInfo* target)
     if (!effectUnit && !target->targetGUID.IsPlayer()) // only players may be targeted across maps
         return;
 
-    // a target the caster's map task may not write now: process it in the phase's serial step
+    // a target the caster's map task may not write now, or whose hit runs aura scripts kept out of colour passes:
+    // process it in the phase's serial step
     if (effectUnit && effectUnit != unitCaster)
     {
         Map* map = m_caster->FindMap();
-        if (map && map->IsParallelPhase() && !map->CanWriteNow(effectUnit))
+        if (map && map->IsParallelPhase() &&
+            (!map->CanWriteNow(effectUnit) || MapThreading::IsSerialInteraction(m_caster, effectUnit)))
         {
             DeferTargetToPhaseEnd(target->targetGUID);
             return;

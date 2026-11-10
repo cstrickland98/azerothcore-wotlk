@@ -75,15 +75,23 @@ namespace FactorySelector
         return nullptr;
     }
 
-    CreatureAI* SelectAI(Creature* creature)
+    CreatureAI* SelectAI(Creature* creature, bool* scripted)
     {
+        if (scripted)
+            *scripted = false;
+
         // special pet case, if a tamed creature uses AIName (example SmartAI) we need to override it
         if (creature->IsPet())
             return ASSERT_NOTNULL(sCreatureAIRegistry->GetRegistryItem("PetAI"))->Create(creature);
 
         // scriptname in db
         if (CreatureAI* scriptedAI = sScriptMgr->GetCreatureAI(creature))
+        {
+            if (scripted)
+                *scripted = true;
+
             return scriptedAI;
+        }
 
         return SelectFactory<CreatureAI>(creature)->Create(creature);
     }
@@ -99,11 +107,19 @@ namespace FactorySelector
         return ASSERT_NOTNULL(mv_factory)->Create(unit);
     }
 
-    GameObjectAI* SelectGameObjectAI(GameObject* go)
+    GameObjectAI* SelectGameObjectAI(GameObject* go, bool* scripted)
     {
+        if (scripted)
+            *scripted = false;
+
         // scriptname in db
         if (GameObjectAI* scriptedAI = sScriptMgr->GetGameObjectAI(go))
+        {
+            if (scripted)
+                *scripted = true;
+
             return scriptedAI;
+        }
 
         return SelectFactory<GameObjectAI>(go)->Create(go);
     }

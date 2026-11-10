@@ -83,6 +83,22 @@ namespace MapThreading
 
     using ViolationSink = std::function<void(ViolationInfo const&)>;
 
+    // Why an object of a map updated in colour passes runs only in the serial steps. An object's lane is the mask of
+    // its reasons (WorldObject::GetLaneReasons); without any it runs in the colour passes. Lanes restrict running code
+    // and changes, never reads: a serial-lane object inside a task's owned area is frozen while the pass runs.
+    enum LaneReason : uint8
+    {
+        LANE_SCRIPTED           = 0x01,     // a C++ AI or ScriptName that is not on the allowlist
+        LANE_SMART_ROWS         = 0x02,     // SmartAI rows outside the allowlist
+        // Folded in when the grid tasks are built, because a member of the object's group is serial: the members
+        // change each other directly, so the group runs in one lane, its most restrictive member's
+        LANE_CONTROLLER_GROUP   = 0x40,     // controller group: charmer or owner or summoner, and the units it controls
+        LANE_FORMATION          = 0x80      // creature formation
+    };
+
+    // The reasons Map::BuildGridTasks folds in; every other reason is the object's own (WorldObject::SetLaneReasons)
+    constexpr uint8 LANE_FOLDED = LANE_CONTROLLER_GROUP | LANE_FORMATION;
+
     Context& Current();             // thread_local
     bool InParallelPhase();         // Current().map != nullptr
     // Whether the running task may change obj. True outside a phase, and under a visibility pair lock
@@ -100,6 +116,18 @@ namespace MapThreading
     // runs. Any other object (another map, beyond the owned area, out of the world) may be changed by another thread
     // at this moment. A read test only: it never allows a change.
     bool CanReadContainers(WorldObject const* obj);
+    // Whether the running task may change obj and run its code: IsWritable, and obj is not in the serial lane
+    // (WorldObject::IsSerialLane). A serial-lane object in the owned area is safe to write, but its scripts must not
+    // run in a colour pass, so interactions with it are queued (RunOnOwner) for a serial step. Its creator still sets
+    // it up directly while it is not in the world yet or parked by this task. True outside a phase.
+    bool CanChange(WorldObject const* obj);
+    // Whether a hit, tick or proc between a and b must leave the colour pass: either side is a unit that carries an
+    // aura whose scripts run code during interactions without an allowlist entry (Unit::HasSerialInteractionAuras).
+    // The unit's own update stays in the colour pass. False outside a phase.
+    bool IsSerialInteraction(WorldObject const* a, WorldObject const* b);
+    // Whether MapUpdate.ThreadsPerMap or its emulation lets continents update in colour passes. Lane reasons are worked
+    // out only then, so maps on one thread never pay for them.
+    bool ColourPassesConfigured();
     // Whether the running task owns the position: inside its grid, or within half a grid of it. True outside a phase.
     bool IsPositionWritable(float x, float y);
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
@@ -116,7 +144,9 @@ namespace MapThreading
     {
         Run,        // update it now; the object is stamped with the tick
         Skip,       // it was already updated this tick
-        Epilogue    // it left the running task's owned area before the task reached it: the serial epilogue updates it
+        Epilogue    // the running task may no longer change it (CanChange): it left the task's owned area before the
+                    // task reached it, or it entered the serial lane at the end of an earlier pass. The serial
+                    // epilogue updates it.
     };
 
     // Claims obj's update in tick for the running task, so every object updates exactly once per tick, as with one

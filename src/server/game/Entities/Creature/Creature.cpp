@@ -34,6 +34,7 @@
 #include "LootMgr.h"
 #include "MapMgr.h"
 #include "MapThreading.h"
+#include "MapThreadingAllowlist.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -1151,10 +1152,16 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
 
     Motion_Initialize();
 
-    i_AI = ai ? ai : FactorySelector::SelectAI(this);
+    bool scripted = ai != nullptr;
+    i_AI = ai ? ai : FactorySelector::SelectAI(this, &scripted);
     delete oldAI;
     IsAIEnabled = true;
     i_AI->InitializeAI();
+
+    // Whether the new AI may run in colour passes, once its SmartAI rows are loaded
+    if (MapThreading::ColourPassesConfigured())
+        SetLaneReasons(MapThreading::LANE_SCRIPTED | MapThreading::LANE_SMART_ROWS,
+            MapThreading::GetScriptLaneReasons(this, scripted));
 
     return true;
 }

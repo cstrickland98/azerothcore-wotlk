@@ -1284,6 +1284,22 @@ void WorldObject::ProcessPositionDataChanged(PositionFullTerrainStatus const& da
     }
 }
 
+void WorldObject::SetLaneReasons(uint8 mask, uint8 reasons)
+{
+    mask &= uint8(~MapThreading::LANE_FOLDED);
+    if (!mask)
+        return;
+
+    // In a colour pass of its map, an object in the world can be checked by its task at any moment: the new lane
+    // applies at the end of the pass, after any change queued before it. Anywhere else nothing checks lanes until the
+    // next pass.
+    Map* map = FindMap();
+    if (map && map == MapThreading::Current().map && IsInWorld())
+        map->LatchLaneReasons(this, mask, reasons);
+    else
+        ApplyLaneReasons(mask, reasons);
+}
+
 void WorldObject::AddToWorld()
 {
     Object::AddToWorld();
