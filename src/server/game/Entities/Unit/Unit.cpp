@@ -8249,10 +8249,25 @@ void Unit::SetMinion(Minion* minion, bool apply)
                         // show another pet bar if there is no charm bar
                         if (IsPlayer() && !GetCharmGUID())
                         {
-                            if ((*itr)->IsPet())
-                                ToPlayer()->PetSpellInitialize();
+                            // The bar is built from the other minion's spells; a minion far from the one removed here
+                            // may be updating on another task: build it in the end of the pass then
+                            bool const isPet = (*itr)->IsPet();
+                            auto const showBar = [isPet](WorldObject* ownerObj, WorldObject* /*minion*/)
+                            {
+                                Player* player = ownerObj->ToPlayer();
+                                if (!player)
+                                    return;
+
+                                if (isPet)
+                                    player->PetSpellInitialize();
+                                else
+                                    player->CharmSpellInitialize();
+                            };
+
+                            if (Acore::MapThreading::CanReadContainers(*itr))
+                                showBar(this, *itr);
                             else
-                                ToPlayer()->CharmSpellInitialize();
+                                Map::RunOnOwnerAtPassEnd(FindMap(), this, *itr, showBar);
                         }
                     }
                     break;
