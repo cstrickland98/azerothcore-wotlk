@@ -4433,10 +4433,16 @@ void Spell::cancel(bool bySelf)
         case SPELL_STATE_CASTING:
             if (!bySelf)
             {
+                // a channel target may stand in a grid another task is updating: its owner removes the aura then
                 for (std::list<TargetInfo>::const_iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
                     if ((*ihit).missCondition == SPELL_MISS_NONE)
                         if (Unit* unit = m_caster->GetGUID() == ihit->targetGUID ? unitCaster : ObjectAccessor::GetUnit(*m_caster, ihit->targetGUID))
-                            unit->RemoveOwnedAura(m_spellInfo->Id, m_originalCasterGUID, 0, AURA_REMOVE_BY_CANCEL);
+                            Map::RunOnOwner(m_caster->FindMap(), unit,
+                                [spellId = m_spellInfo->Id, casterGuid = m_originalCasterGUID](WorldObject* target)
+                            {
+                                if (Unit* owner = target->ToUnit())
+                                    owner->RemoveOwnedAura(spellId, casterGuid, 0, AURA_REMOVE_BY_CANCEL);
+                            });
 
                 if (unitCaster && unitCaster->IsPlayer() && m_spellInfo->IsCooldownStartedOnEvent())
                     unitCaster->ToPlayer()->RemoveSpellCooldown(m_spellInfo->Id, true);
