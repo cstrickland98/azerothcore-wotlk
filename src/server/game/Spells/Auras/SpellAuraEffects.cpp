@@ -398,7 +398,9 @@ AuraEffect::AuraEffect(Aura* base, uint8 effIndex, int32* baseAmount, Unit* cast
     CalculateSpellMod();
 
     // Xinef: channel data structure
-    if (caster)
+    // A caster another task may change (a far owner of a trap, a caster of auras loaded onto a pet) is not channelling
+    // this aura: its channel may be freed while it is read
+    if (caster && Acore::MapThreading::CanReadContainers(caster))
         if (Spell* spell = caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
             m_channelData = new ChannelTargetData(caster->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT), spell->m_targets.HasDst() ? spell->m_targets.GetDst() : nullptr);
 }
