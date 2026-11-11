@@ -1596,6 +1596,11 @@ bool Acore::MapThreading::AreSmartRowsCertified(SmartAIEventList const& rows)
     return AreRowsCertified(rows, 0);
 }
 
+bool Acore::MapThreading::SpellSearchesBeyondOwnedArea(uint32 spellId)
+{
+    return SearchesBeyondOwnedArea(spellId, 0);
+}
+
 uint8 Acore::MapThreading::GetScriptLaneReasons(Creature* creature, bool scriptedAI)
 {
     uint8 reasons = 0;

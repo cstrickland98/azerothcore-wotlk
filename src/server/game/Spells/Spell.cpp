@@ -33,6 +33,7 @@
 #include "Log.h"
 #include "LootMgr.h"
 #include "MapThreading.h"
+#include "MapThreadingAllowlist.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -4205,6 +4206,13 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     if (unitCaster && unitCaster->IsPlayer())
         if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_CASTTIME))
             m_casttime = 0;
+
+    // The cast finishes from the caster's own update. A creature outside the serial lane (a script in it may have
+    // started the cast) moves into it when the cast searches farther than a grid task owns.
+    if (m_casttime && Acore::MapThreading::ChecksArmed.load(std::memory_order_relaxed))
+        if (Creature* creature = m_caster->ToCreature(); creature && !creature->IsSerialLane()
+            && Acore::MapThreading::SpellSearchesBeyondOwnedArea(m_spellInfo->Id))
+            creature->SetLaneReasons(Acore::MapThreading::LANE_SCRIPTED, Acore::MapThreading::LANE_SCRIPTED);
 
     // don't allow channeled spells / spells with cast time to be casted while moving
     // (even if they are interrupted on moving, spells with almost immediate effect get to have their effect processed before movement interrupter kicks in)

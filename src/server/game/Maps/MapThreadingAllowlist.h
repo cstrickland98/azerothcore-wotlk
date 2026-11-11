@@ -210,6 +210,10 @@ namespace Acore::MapThreading
     // AllGameObjectScript, or the caller of AIM_Initialize), not from the core's generic AI factories.
     uint8 GetScriptLaneReasons(Creature* creature, bool scriptedAI);
     uint8 GetScriptLaneReasons(GameObject* go, bool scriptedAI);
+
+    // Whether casting the spell may search for targets farther than a grid task owns, in the spell or in a spell it
+    // triggers (two deep)
+    bool SpellSearchesBeyondOwnedArea(uint32 spellId);
 }
 
 #endif // ACORE_MAP_THREADING_ALLOWLIST_H
