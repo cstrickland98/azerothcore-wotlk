@@ -4999,7 +4999,15 @@ Weather* Map::GetOrGenerateZoneDefaultWeather(uint32 zoneId)
     {
         info.DefaultWeather = std::make_unique<Weather>(this, zoneId, weatherData);
         info.DefaultWeather->ReGenerate();
-        info.DefaultWeather->UpdateWeather();
+        // The zone broadcast reads every player on the map and refreshes their cached zone, which a grid task may
+        // not do to players outside its area; the caller sends the weather to its own player meanwhile.
+        AtPassEnd([this, zoneId]()
+        {
+            std::lock_guard<std::recursive_mutex> passEndGuard(_zoneDynamicInfoLock);
+            auto const itr = _zoneDynamicInfo.find(zoneId);
+            if (itr != _zoneDynamicInfo.end() && itr->second.DefaultWeather)
+                itr->second.DefaultWeather->UpdateWeather();
+        });
     }
 
     return info.DefaultWeather.get();
