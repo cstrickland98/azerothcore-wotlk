@@ -131,6 +131,7 @@ namespace
     std::atomic<uint16> LastTaskToken{0};           // see Acore::MapThreading::NewTaskToken
     std::atomic<uint32> LastUpdateTick{0};          // see Acore::MapThreading::NewUpdateTick
     thread_local bool PairLockedWrite = false;      // see Acore::MapThreading::ScopedPairLockedWrite
+    thread_local uint32 SearchSpellId = 0;          // see Acore::MapThreading::ScopedSearchSpell
 
     // RULE_EVENT_NOT_OWNED, run by EventProcessor::AddEvent on a world object's processor once the checks are armed.
     // Outside a colour pass every thread that may reach the object may add to its events.
@@ -299,11 +300,25 @@ void Acore::MapThreading::CheckSearchBox(Map const& map, float x, float y, float
         return;
 
     float const reach = std::max(radius, 0.0f);
-    ReportViolation(RULE_SEARCH_REACH, "Cell::Visit", nullptr, &map == context.map
+    std::string what = &map == context.map
         ? Acore::StringFormat("searched cells around ({:.1f}, {:.1f}) within {:.1f} yd, beyond the task's owned area "
             "(grid [{},{}] and {:.1f} yd around it)", x, y, reach, context.gridX, context.gridY, SIZE_OF_GRIDS / 2.0f)
         : Acore::StringFormat("searched cells of map {} instance {}, which updates on its own thread", map.GetId(),
-            map.GetInstanceId()));
+            map.GetInstanceId());
+    if (SearchSpellId)
+        what += Acore::StringFormat(", for spell {}", SearchSpellId);
+
+    ReportViolation(RULE_SEARCH_REACH, "Cell::Visit", nullptr, what);
+}
+
+Acore::MapThreading::ScopedSearchSpell::ScopedSearchSpell(uint32 spellId) : _previous(SearchSpellId)
+{
+    SearchSpellId = spellId;
+}
+
+Acore::MapThreading::ScopedSearchSpell::~ScopedSearchSpell()
+{
+    SearchSpellId = _previous;
 }
 
 bool Acore::MapThreading::IsWritable(WorldObject const* obj)

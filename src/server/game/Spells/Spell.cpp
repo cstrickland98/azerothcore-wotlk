@@ -2259,6 +2259,14 @@ void Spell::SearchTargets(SEARCHER& searcher, uint32 containerMask, WorldObject*
     if (!containerMask)
         return;
 
+    if (Acore::MapThreading::InCheckedPass())
+    {
+        // A search-reach report names the spell
+        Acore::MapThreading::ScopedSearchSpell searchSpell(m_spellInfo->Id);
+        Cell::VisitObjects(pos->GetPositionX(), pos->GetPositionY(), referer->GetMap(), searcher, radius);
+        return;
+    }
+
     Cell::VisitObjects(pos->GetPositionX(), pos->GetPositionY(), referer->GetMap(), searcher, radius);
 }
 

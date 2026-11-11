@@ -232,6 +232,19 @@ namespace Acore::MapThreading
     void CheckAllPlayers(char const* site);
     // RULE_SEARCH_REACH: a Cell::Visit of map whose box, (x, y) +- radius, is not wholly in the task's owned area
     void CheckSearchBox(Map const& map, float x, float y, float radius);
+    // Names the spell whose target search runs on this thread while it lives, for RULE_SEARCH_REACH reports. Create it
+    // only under InCheckedPass.
+    class ScopedSearchSpell
+    {
+    public:
+        explicit ScopedSearchSpell(uint32 spellId);
+        ~ScopedSearchSpell();
+        ScopedSearchSpell(ScopedSearchSpell const&) = delete;
+        ScopedSearchSpell& operator=(ScopedSearchSpell const&) = delete;
+
+    private:
+        uint32 _previous;
+    };
 
     // A token for a grid task about to run, never 0. Tokens wrap after 65535 tasks, so tasks running at the same time
     // (one pass of every map) never share one.
