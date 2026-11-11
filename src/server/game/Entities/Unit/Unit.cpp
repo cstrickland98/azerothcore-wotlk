@@ -3910,6 +3910,11 @@ void Unit::_DeleteRemovedAuras(bool ownerDestroyed)
     // the pass (Aura::QueueRemoteUnapply), with a target update queued there (Aura::QueueSerialRetarget), or with
     // a periodic tick queued there, is still referenced by that op: keep it until the next update. Never the case
     // outside a colour pass.
+    // Called on every update and almost always empty: empty() reads the size kept in the list itself, the loop below
+    // would first load its separately allocated head node (MSVC).
+    if (m_removedAuras.empty())
+        return;
+
     for (AuraList::iterator itr = m_removedAuras.begin(); itr != m_removedAuras.end();)
     {
         if ((*itr)->HasPendingRemoteUnapply() || (*itr)->HasPendingDeferredTick())
