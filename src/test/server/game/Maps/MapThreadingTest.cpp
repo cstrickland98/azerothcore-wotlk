@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -515,6 +516,62 @@ TEST_F(MapThreadingTest, IsInOwnedArea_MatchesIsWritableOfThatTask)
             }
         }
     }
+}
+
+// With a search reach, a unit in a neighbour grid must stand far enough inside the owned area that the search box
+// around it stays in it too; the owned area is round at the corners, so the margin is the reach times sqrt(2)
+TEST_F(MapThreadingTest, IsInOwnedArea_SearchReachShrinksTheNeighbourHalf)
+{
+    float const reach = Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH;
+    float const margin = HALF_GRID_YARDS - reach * 1.4143f;   // about 125 yd into the neighbour grid
+
+    TestCreature* inGrid = MakeCreature(_map, TASK_X + 0.99f, TASK_Y + 0.5f);
+    TestCreature* nearEdge = MakeCreature(_map, TASK_X + 1 + Yards(margin - 5.0f), TASK_Y + 0.5f);
+    TestCreature* pastMargin = MakeCreature(_map, TASK_X + 1 + Yards(margin + 5.0f), TASK_Y + 0.5f);
+    TestCreature* halfGrid = MakeCreature(_map, TASK_X + 1 + Yards(HALF_GRID_YARDS - 5.0f), TASK_Y + 0.5f);
+    TestCreature* twoGridsAway = MakeCreature(_map, TASK_X + 2.1f, TASK_Y + 0.5f);
+
+    // The task's own grid is always in, whatever the reach
+    EXPECT_TRUE(Acore::MapThreading::IsInOwnedArea(inGrid, TASK_X, TASK_Y, 1000.0f));
+
+    EXPECT_TRUE(Acore::MapThreading::IsInOwnedArea(nearEdge, TASK_X, TASK_Y, reach));
+    EXPECT_FALSE(Acore::MapThreading::IsInOwnedArea(pastMargin, TASK_X, TASK_Y, reach));
+
+    // Without a reach the whole facing half is in
+    EXPECT_TRUE(Acore::MapThreading::IsInOwnedArea(pastMargin, TASK_X, TASK_Y));
+    EXPECT_TRUE(Acore::MapThreading::IsInOwnedArea(halfGrid, TASK_X, TASK_Y));
+    EXPECT_FALSE(Acore::MapThreading::IsInOwnedArea(halfGrid, TASK_X, TASK_Y, reach));
+
+    EXPECT_FALSE(Acore::MapThreading::IsInOwnedArea(twoGridsAway, TASK_X, TASK_Y));
+}
+
+// The placement rule that controlled units and formation members rely on (Map.cpp CanFoldInto): a unit the owned-area
+// test accepts with a search reach can search that far in any direction without leaving the task's owned area
+TEST_F(MapThreadingTest, Property_FoldedUnitSearchesStayInOwnedArea)
+{
+    float const reach = Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH;
+    std::mt19937 random(20261111);
+    std::uniform_real_distribution<float> offset(-1.0f, 2.0f);   // the task grid and its eight neighbours
+
+    Acore::MapThreading::ScopedColourPass pass(_map, ColourOf(TASK_X, TASK_Y), TASK_X, TASK_Y);
+    uint32 accepted = 0;
+    for (uint32 i = 0; i < 2000; ++i)
+    {
+        float const x = TASK_X + offset(random);
+        float const y = TASK_Y + offset(random);
+        TestCreature* creature = MakeCreature(_map, x, y);
+        if (!Acore::MapThreading::IsInOwnedArea(creature, TASK_X, TASK_Y, reach))
+            continue;
+
+        ++accepted;
+        for (float dx : { -reach, 0.0f, reach })
+            for (float dy : { -reach, 0.0f, reach })
+                EXPECT_TRUE(PositionWritable(x + Yards(dx), y + Yards(dy)))
+                    << "unit at grid units (" << x << ", " << y << "), search offset (" << dx << ", " << dy << ")";
+    }
+
+    // The task's grid alone is a ninth of the sampled area
+    EXPECT_GT(accepted, 2000u / 9);
 }
 
 // Update numbers are never 0 (the stamp of an object never updated) and never repeat
