@@ -534,6 +534,9 @@ namespace Acore::MapThreading
     };
 
     char const* GetQueuedKindName(QueuedKind kind);
+    // "Class::Function" from a std::source_location::function_name(), without return type, calling convention and
+    // parameters; the whole name when it has no parameter list
+    std::string_view ShortFunctionName(char const* functionName);
 
     // Counted by one grid task's worker (MapWorkerScratch) or by the map's own update thread, never both
     struct ClassifierCounts

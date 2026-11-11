@@ -847,3 +847,15 @@ TEST_F(MapThreadingTest, RunOnOwner_OutsidePass_RunsNowWithTheGivenObjects)
 
     EXPECT_EQ(calls, 3u);
 }
+
+TEST(MapThreadingTest, ShortFunctionNameKeepsClassAndFunction)
+{
+    using Acore::MapThreading::ShortFunctionName;
+
+    // As MSVC and GCC write them
+    EXPECT_EQ(ShortFunctionName("void __cdecl Unit::SetPhaseMask(uint32,bool)"), "Unit::SetPhaseMask");
+    EXPECT_EQ(ShortFunctionName("void Unit::SetPhaseMask(uint32, bool)"), "Unit::SetPhaseMask");
+    EXPECT_EQ(ShortFunctionName("Spell::HandleHit()::<lambda(WorldObject*)>"), "Spell::HandleHit");
+    EXPECT_EQ(ShortFunctionName("Map::Update"), "Map::Update");
+    EXPECT_EQ(ShortFunctionName(""), "");
+}

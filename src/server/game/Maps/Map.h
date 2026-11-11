@@ -50,6 +50,8 @@
 #include <mutex>
 #include <set>
 #include <shared_mutex>
+#include <source_location>
+#include <unordered_map>
 #include <vector>
 
 class Unit;
@@ -221,6 +223,8 @@ struct MapWorkerScratch
     uint32 heaviestTaskPlayers{0};
     uint32 heaviestTaskAlliance{0}; // Alliance players among heaviestTaskPlayers
     double passBusyMs{0.0};         // time this worker spent in grid tasks during the current pass
+    // Ops queued in this pass by the function that queued them (std::source_location::function_name)
+    std::unordered_map<char const*, uint32> queuedBySite;
     // MapUpdate.ThreadsPerMap.Classifier: what this worker's grid tasks handed on, added up by the per-minute report
     Acore::MapThreading::ClassifierCounts classifier;
 
@@ -312,7 +316,7 @@ public:
     // gone). fn is the one body for both cases and must capture values and GUIDs, never object pointers; run now, it
     // is a direct call.
     template<class Fn>
-    void RunOnOwner(WorldObject* target, Fn&& fn)
+    void RunOnOwner(WorldObject* target, Fn&& fn, std::source_location site = std::source_location::current())
     {
         if (!target)
             return;
@@ -321,13 +325,14 @@ public:
         if (!scratch || Acore::MapThreading::CanChange(target))
             fn(target);
         else
-            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, target, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, site, target, std::forward<Fn>(fn));
     }
     // RunOnOwner for fn(target, other), work on target that needs a second object. Run now, fn gets both as they are
     // (other may be nullptr). Queued, both are found again by GUID: fn is skipped when target has left the world,
     // and gets a null other when other has.
     template<class Fn>
-    void RunOnOwner(WorldObject* target, WorldObject* other, Fn&& fn)
+    void RunOnOwner(WorldObject* target, WorldObject* other, Fn&& fn,
+        std::source_location site = std::source_location::current())
     {
         if (!target)
             return;
@@ -336,70 +341,77 @@ public:
         if (!scratch || Acore::MapThreading::CanChange(target))
             fn(target, other);
         else
-            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, target, other, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, site, target, other, std::forward<Fn>(fn));
     }
     // RunOnOwner on map, or fn now when there is no map (an object outside any map)
     template<class Fn>
-    static void RunOnOwner(Map* map, WorldObject* target, Fn&& fn)
+    static void RunOnOwner(Map* map, WorldObject* target, Fn&& fn,
+        std::source_location site = std::source_location::current())
     {
         if (map)
-            map->RunOnOwner(target, std::forward<Fn>(fn));
+            map->RunOnOwner(target, std::forward<Fn>(fn), site);
         else if (target)
             fn(target);
     }
     template<class Fn>
-    static void RunOnOwner(Map* map, WorldObject* target, WorldObject* other, Fn&& fn)
+    static void RunOnOwner(Map* map, WorldObject* target, WorldObject* other, Fn&& fn,
+        std::source_location site = std::source_location::current())
     {
         if (map)
-            map->RunOnOwner(target, other, std::forward<Fn>(fn));
+            map->RunOnOwner(target, other, std::forward<Fn>(fn), site);
         else if (target)
             fn(target, other);
     }
-    void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn);
+    void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn,
+        std::source_location site = std::source_location::current());
     // RunOnOwner that queues in a colour pass of this map even when the running task may change target: for an
     // interaction that must leave the pass (Acore::MapThreading::IsSerialInteraction). Run now outside a pass.
     template<class Fn>
-    void RunOnOwnerAtPassEnd(WorldObject* target, Fn&& fn)
+    void RunOnOwnerAtPassEnd(WorldObject* target, Fn&& fn, std::source_location site = std::source_location::current())
     {
         if (!target)
             return;
 
         if (MapWorkerScratch* scratch = GetPassScratch())
-            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, target, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, site, target, std::forward<Fn>(fn));
         else
             fn(target);
     }
     template<class Fn>
-    void RunOnOwnerAtPassEnd(WorldObject* target, WorldObject* other, Fn&& fn)
+    void RunOnOwnerAtPassEnd(WorldObject* target, WorldObject* other, Fn&& fn,
+        std::source_location site = std::source_location::current())
     {
         if (!target)
             return;
 
         if (MapWorkerScratch* scratch = GetPassScratch())
-            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, target, other, std::forward<Fn>(fn));
+            QueueOnOwner(*scratch, Acore::MapThreading::QueuedKind::InteractionOp, site, target, other,
+                std::forward<Fn>(fn));
         else
             fn(target, other);
     }
     // RunOnOwnerAtPassEnd on map, or fn now when there is no map (an object outside any map)
     template<class Fn>
-    static void RunOnOwnerAtPassEnd(Map* map, WorldObject* target, Fn&& fn)
+    static void RunOnOwnerAtPassEnd(Map* map, WorldObject* target, Fn&& fn,
+        std::source_location site = std::source_location::current())
     {
         if (map)
-            map->RunOnOwnerAtPassEnd(target, std::forward<Fn>(fn));
+            map->RunOnOwnerAtPassEnd(target, std::forward<Fn>(fn), site);
         else if (target)
             fn(target);
     }
     template<class Fn>
-    static void RunOnOwnerAtPassEnd(Map* map, WorldObject* target, WorldObject* other, Fn&& fn)
+    static void RunOnOwnerAtPassEnd(Map* map, WorldObject* target, WorldObject* other, Fn&& fn,
+        std::source_location site = std::source_location::current())
     {
         if (map)
-            map->RunOnOwnerAtPassEnd(target, other, std::forward<Fn>(fn));
+            map->RunOnOwnerAtPassEnd(target, other, std::forward<Fn>(fn), site);
         else if (target)
             fn(target, other);
     }
     // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
     // work that changes two objects with different owners as one operation.
-    void AtPassEnd(std::function<void()> fn);
+    void AtPassEnd(std::function<void()> fn, std::source_location site = std::source_location::current());
     [[nodiscard]] uint32 GetThreadsPerMap() const { return _threadsPerMap; }
     // Whether the grids update in four colour passes: several threads, or one thread emulating them
     [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
@@ -830,6 +842,10 @@ private:
         uint32 heaviestTaskAlliance{0};
         uint64 deferredOps{0};
         uint64 gridLoadsDeferred{0};
+        uint32 fullTicks{0};
+        uint64 serialPlayers{0};                            // summed over the full ticks
+        uint64 serialObjects{0};                            // summed over the full ticks
+        std::unordered_map<char const*, uint64> queuedBySite;   // see MapWorkerScratch::queuedBySite
     };
 
     MapWorkerScratch* GetPassScratch()
@@ -841,11 +857,12 @@ private:
         return context.map == this ? &_scratch[context.workerIndex] : nullptr;
     }
 
-    // The queued half of RunOnOwner and RunOnOwnerAtPassEnd; kind is what the classifier counts it as
-    void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
-        std::function<void(WorldObject*)> fn);
-    void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
-        WorldObject const* other, std::function<void(WorldObject*, WorldObject*)> fn);
+    // The queued half of RunOnOwner and RunOnOwnerAtPassEnd; kind is what the classifier counts it as, site the
+    // caller the per-minute report counts it under
+    void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
+        WorldObject* target, std::function<void(WorldObject*)> fn);
+    void QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
+        WorldObject* target, WorldObject const* other, std::function<void(WorldObject*, WorldObject*)> fn);
     // Counts obj's lane for the classifier, on a full tick
     void CountLane(WorldObject const* obj);
     // Counts one queued op for the classifier, when it is on; target may be nullptr

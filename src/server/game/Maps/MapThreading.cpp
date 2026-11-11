@@ -843,6 +843,20 @@ char const* Acore::MapThreading::GetRetiredKindName(RetiredKind kind)
     }
 }
 
+std::string_view Acore::MapThreading::ShortFunctionName(char const* functionName)
+{
+    std::string_view name(functionName);
+    std::size_t const params = name.find('(');
+    if (params == std::string_view::npos)
+        return name;
+
+    name = name.substr(0, params);
+    if (std::size_t const space = name.rfind(' '); space != std::string_view::npos)
+        name.remove_prefix(space + 1);
+
+    return name;
+}
+
 char const* Acore::MapThreading::GetQueuedKindName(QueuedKind kind)
 {
     switch (kind)

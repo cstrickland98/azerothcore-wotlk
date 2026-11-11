@@ -816,9 +816,11 @@ void Map::CountQueued(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind
         ++scratch.classifier.ownerOpsBeforeOwnerRan;
 }
 
-void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
-    std::function<void(WorldObject*)> fn)
+void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
+    WorldObject* target, std::function<void(WorldObject*)> fn)
 {
+    ++scratch.queuedBySite[site.function_name()];
+
     // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
     // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
     if (Map* targetMap = target->FindMap(); targetMap && targetMap != this)
@@ -838,11 +840,11 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
     scratch.deferred.push_back({ target->GetGUID(), std::move(fn) });
 }
 
-void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, WorldObject* target,
-    WorldObject const* other, std::function<void(WorldObject*, WorldObject*)> fn)
+void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
+    WorldObject* target, WorldObject const* other, std::function<void(WorldObject*, WorldObject*)> fn)
 {
     ObjectGuid const otherGuid = other ? other->GetGUID() : ObjectGuid::Empty;
-    QueueOnOwner(scratch, kind, target, [otherGuid, fn = std::move(fn)](WorldObject* obj)
+    QueueOnOwner(scratch, kind, site, target, [otherGuid, fn = std::move(fn)](WorldObject* obj)
     {
         if (!obj->IsInWorld())
             return;
@@ -856,7 +858,7 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
     });
 }
 
-void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
+void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn, std::source_location site)
 {
     if (target.IsEmpty() || !fn)
         return;
@@ -872,6 +874,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn)
     }
 
     CountQueued(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, obj);
+    ++scratch->queuedBySite[site.function_name()];
     scratch->deferred.push_back({ target, std::move(fn) });
 }
 
@@ -890,11 +893,12 @@ void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
     } });
 }
 
-void Map::AtPassEnd(std::function<void()> fn)
+void Map::AtPassEnd(std::function<void()> fn, std::source_location site)
 {
     if (MapWorkerScratch* scratch = GetPassScratch())
     {
         CountQueued(*scratch, Acore::MapThreading::QueuedKind::PassEnd, nullptr);
+        ++scratch->queuedBySite[site.function_name()];
         scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); } });
     }
     else
@@ -1257,7 +1261,11 @@ void Map::BuildGridTasks(bool fullTick)
             task->weight += 4;
         }
         else
+        {
             _serialPlayers.push_back(player);
+            if (fullTick)
+                ++_threadingStats.serialPlayers;
+        }
 
         if (fullTick && _classifier)
             CountLane(player);
@@ -1288,12 +1296,16 @@ void Map::BuildGridTasks(bool fullTick)
                 ++task->weight;
             }
             else
+            {
                 _serialUpdatables.push_back(obj);
+                ++_threadingStats.serialObjects;
+            }
 
             if (_classifier)
                 CountLane(obj);
         }
 
+        ++_threadingStats.fullTicks;
         if (_classifier)
             ++_classifierStats.fullTicks;
     }
@@ -1571,6 +1583,11 @@ void Map::FinishPass(uint32 shuffleSeed)
             std::lock_guard<std::mutex> guard(_retiredLock);
             _retired.Append(scratch.retired);
         }
+
+        for (auto const& [site, count] : scratch.queuedBySite)
+            _threadingStats.queuedBySite[site] += count;
+
+        scratch.queuedBySite.clear();
 
         if (scratch.heaviestTaskMs > _threadingStats.heaviestTaskMs)
         {
@@ -1926,14 +1943,31 @@ void Map::LogThreadingStats()
     double const ticks = stats.ticks ? double(stats.ticks) : 1.0;
     Acore::MapThreading::ViolationCounts const violations = Acore::MapThreading::TakeViolationCounts(this);
 
+    double const fullTicks = stats.fullTicks ? double(stats.fullTicks) : 1.0;
+
+    // The functions that queued the most work, merged by name (a function can queue from several lines)
+    std::unordered_map<std::string_view, uint64> bySite;
+    for (auto const& [site, count] : stats.queuedBySite)
+        bySite[Acore::MapThreading::ShortFunctionName(site)] += count;
+
+    std::vector<std::pair<std::string_view, uint64>> sites(bySite.begin(), bySite.end());
+    std::size_t const shown = std::min<std::size_t>(sites.size(), 5);
+    std::partial_sort(sites.begin(), sites.begin() + shown, sites.end(),
+        [](auto const& a, auto const& b) { return a.second > b.second; });
+    std::string topSites;
+    for (std::size_t i = 0; i < shown; ++i)
+        topSites += Acore::StringFormat("{}{} {}", topSites.empty() ? "" : ", ", sites[i].first, sites[i].second);
+
     LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, colour pass ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
         "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players ({} alliance, "
-        "{} horde), deferred ops {}, grid loads deferred {}, violations: {}",
+        "{} horde), serial per full tick {:.1f} players and {:.1f} objects, deferred ops {} (most from: {}), grid "
+        "loads deferred {}, violations: {}",
         GetId(), _threadsPerMap, stats.ticks,
         stats.passMs[0] / ticks, stats.passMs[1] / ticks, stats.passMs[2] / ticks, stats.passMs[3] / ticks,
         stats.serialMs / ticks, stats.heaviestTaskMs, stats.heaviestTaskX, stats.heaviestTaskY,
         stats.heaviestTaskPlayers, stats.heaviestTaskAlliance, stats.heaviestTaskPlayers - stats.heaviestTaskAlliance,
-        stats.deferredOps, stats.gridLoadsDeferred, violations.summary);
+        stats.serialPlayers / fullTicks, stats.serialObjects / fullTicks, stats.deferredOps,
+        topSites.empty() ? "none" : topSites, stats.gridLoadsDeferred, violations.summary);
 
     LogPassMetrics(violations);
     if (_classifier)
