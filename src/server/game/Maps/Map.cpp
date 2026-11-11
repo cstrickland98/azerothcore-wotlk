@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "CellImpl.h"
 #include "Chat.h"
+#include "CreatureGroups.h"
 #include "DisableMgr.h"
 #include "DynamicTree.h"
 #include "GameTime.h"
@@ -1064,6 +1065,15 @@ namespace
         return root;
     }
 
+    // The leader of the formation obj follows in, nullptr for a leader or a creature in no formation
+    Unit const* FindFormationLeader(WorldObject const* obj)
+    {
+        Creature const* const creature = obj->ToCreature();
+        CreatureGroup const* const formation = creature ? creature->GetFormation() : nullptr;
+        Creature const* const leader = formation ? formation->GetLeader() : nullptr;
+        return leader && leader != creature && leader->IsInWorld() ? leader : nullptr;
+    }
+
     // Whether obj can run with root's grid task: in root's grid, or in its owned area far enough inside for obj's own
     // searches to stay in it
     bool CanFoldInto(WorldObject const* obj, Unit const* root)
@@ -1188,8 +1198,19 @@ void Map::BuildGridTasks(bool fullTick)
                 NoteSerialLaneGroups(player);
 
         for (WorldObject const* obj : _updatableObjectList)
-            if (obj->IsInWorld() && (obj->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED))
+        {
+            if (!obj->IsInWorld())
+                continue;
+
+            if (obj->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED)
                 NoteSerialLaneGroups(obj);
+
+            // Leader and members read each other's movement and unit state, so members run with the leader's task;
+            // a member out of its reach, or a leader in a controller group, runs the whole formation serially
+            if (Unit const* leader = FindFormationLeader(obj))
+                if (FindControllerRoot(leader) || !CanFoldInto(obj, leader))
+                    _serialLaneGroups.insert(obj->ToCreature()->GetFormation());
+        }
     }
 
     for (MapReference const& ref : m_mapRefMgr)
@@ -1232,7 +1253,8 @@ void Map::BuildGridTasks(bool fullTick)
 
             obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, folded);
 
-            MapGridTask* task = obj->IsSerialLane() ? nullptr : GetUpdateTask(obj, root);
+            Unit const* const taskRoot = root ? root : FindFormationLeader(obj);
+            MapGridTask* task = obj->IsSerialLane() ? nullptr : GetUpdateTask(obj, taskRoot);
             if (task)
             {
                 task->objects.push_back(obj);
