@@ -806,6 +806,7 @@ public:
     void _DoAllEffectOnTarget(TargetInfo* target);      // DoAllEffectOnTarget once target->processed is set
     void DeferTargetToPassEnd(ObjectGuid targetGuid);
     void ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState);
+    void ProcessDeferredGameObject(ObjectGuid targetGuid, uint32 deferredState);
     void RefreshPointersForReplay();
     bool CanReplayDeferredTarget(TargetInfo& target, Unit* effectUnit, uint32 deferredState);
     void SkipDeferredTarget(TargetInfo& target);
@@ -823,6 +824,7 @@ public:
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);
+    void HitGameObject(GameObject* go, uint32 effectMask);   // DoAllEffectOnTarget once the target is checked
     void DoAllEffectOnTarget(ItemTargetInfo* target);
     bool UpdateChanneledTargetList();
     void RemoveChannelTargetAura(Unit* unit, AuraApplication* aurApp);

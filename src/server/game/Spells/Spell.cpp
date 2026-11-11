@@ -53,6 +53,7 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
 #include <cmath>
 #include <G3D/g3dmath.h>
 
@@ -2843,7 +2844,10 @@ void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
     }
 
     if (!target)
+    {
+        ProcessDeferredGameObject(targetGuid, deferredState);
         return;
+    }
 
     // A target that is gone is left to _DoAllEffectOnTarget, which skips it (or reaches a far player)
     Unit* effectUnit = m_caster->GetGUID() == targetGuid ? m_caster->ToUnit()
@@ -2873,6 +2877,37 @@ void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
 
     if (comboHolder)
         comboHolder->EndComboPointsReplay();
+
+    if (modOwner)
+        modOwner->SetSpellModTakingSpell(this, false);
+
+    if (m_spellState == deferredState)                  // keep a state the processing set (finish / cancel)
+        m_spellState = currentState;
+}
+
+// ProcessDeferredTarget for a gameobject target: hit it if it is still there
+void Spell::ProcessDeferredGameObject(ObjectGuid targetGuid, uint32 deferredState)
+{
+    auto const itr = std::find_if(m_UniqueGOTargetInfo.begin(), m_UniqueGOTargetInfo.end(),
+        [targetGuid](GOTargetInfo const& info) { return info.targetGUID == targetGuid; });
+    if (itr == m_UniqueGOTargetInfo.end())
+        return;
+
+    GameObject* go = m_caster->GetMap()->GetGameObject(targetGuid);
+    if (!go || !go->IsInWorld())
+        return;
+
+    // the spell may have finished meanwhile; process the target in the state it was deferred in
+    uint32 const currentState = m_spellState;
+    m_spellState = deferredState;
+
+    Player* modOwner = m_caster->GetSpellModOwner();
+    if (modOwner)
+        modOwner->SetSpellModTakingSpell(this, true);
+
+    PrepareTargetProcessing();
+    HitGameObject(go, itr->effectMask);
+    FinishTargetProcessing();
 
     if (modOwner)
         modOwner->SetSpellModTakingSpell(this, false);
@@ -3930,7 +3965,6 @@ void Spell::DoTriggersOnSpellHit(Unit* unit, uint8 effMask)
 
 void Spell::DoAllEffectOnTarget(GOTargetInfo* target)
 {
-    Unit* unitCaster = m_caster->ToUnit();
     if (target->processed)                                  // Check target
         return;
     target->processed = true;                               // Target checked in apply effects procedure
@@ -3942,6 +3976,21 @@ void Spell::DoAllEffectOnTarget(GOTargetInfo* target)
     GameObject* go = m_caster->GetMap()->GetGameObject(target->targetGUID);
     if (!go)
         return;
+
+    // a gameobject the caster's map task may not change now (another task's area, or the serial lane, whose scripts
+    // stay out of colour passes): hit it in the end of the pass
+    if (IsOutsideTaskArea(go))
+    {
+        DeferTargetToPassEnd(target->targetGUID);
+        return;
+    }
+
+    HitGameObject(go, effectMask);
+}
+
+void Spell::HitGameObject(GameObject* go, uint32 effectMask)
+{
+    Unit* unitCaster = m_caster->ToUnit();
 
     PrepareScriptHitHandlers();
     CallScriptBeforeHitHandlers(SPELL_MISS_NONE);
