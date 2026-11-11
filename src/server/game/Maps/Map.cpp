@@ -2682,7 +2682,7 @@ Transport* Map::GetTransportForPos(uint32 phase, float x, float y, float z, Worl
     G3D::Vector3 v(x, y, z + 2.0f);
     G3D::Ray r(v, G3D::Vector3(0, 0, -1));
     for (TransportsContainer::const_iterator itr = _transports.begin(); itr != _transports.end(); ++itr)
-        if ((*itr)->IsInWorld() && (*itr)->GetExactDistSq(x, y, z) < 75.0f * 75.0f && (*itr)->m_model)
+        if ((*itr)->IsInWorld() && (*itr)->GetExactDistSq(x, y, z) < TRANSPORT_SEARCH_DISTANCE * TRANSPORT_SEARCH_DISTANCE && (*itr)->m_model)
         {
             float dist = 30.0f;
             bool hit = (*itr)->m_model->intersectRay(r, dist, false, phase, VMAP::ModelIgnoreFlags::Nothing);
@@ -2691,7 +2691,7 @@ Transport* Map::GetTransportForPos(uint32 phase, float x, float y, float z, Worl
         }
 
     if (worldobject)
-        if (GameObject* staticTrans = worldobject->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT, 75.0f))
+        if (GameObject* staticTrans = worldobject->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT, TRANSPORT_SEARCH_DISTANCE))
             if (staticTrans->m_model)
             {
                 float dist = 10.0f;

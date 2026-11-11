@@ -983,22 +983,39 @@ void Creature::Update(uint32 diff)
             if (m_transportCheckTimer <= diff)
             {
                 m_transportCheckTimer = 1000;
-                Transport* newTransport = GetMap()->GetTransportForPos(GetPhaseMask(), GetPositionX(), GetPositionY(), GetPositionZ(), this);
-                if (newTransport != GetTransport())
-                {
-                    if (GetTransport())
-                        GetTransport()->RemovePassenger(this, true);
-                    if (newTransport)
-                        newTransport->AddPassenger(this, true);
-                    this->StopMovingOnCurrentPos();
-                    //SendMovementFlagUpdate();
-                }
+                // The transport search reaches 75 yd: from a grid task whose owned area it would leave (a pet updated
+                // with its owner, some way into the next grid), the check runs at the end of the pass instead
+                Map* map = GetMap();
+                if (Acore::MapThreading::IsSearchInOwnedArea(*map, GetPositionX(), GetPositionY(),
+                    Map::TRANSPORT_SEARCH_DISTANCE))
+                    UpdatePlayerOwnedTransport();
+                else
+                    map->AtPassEnd([map, guid = GetGUID()]()
+                    {
+                        Creature* creature = guid.IsPet() ? map->GetPet(guid) : map->GetCreature(guid);
+                        if (creature && creature->IsInWorld() && !creature->IsDuringRemoveFromWorld())
+                            creature->UpdatePlayerOwnedTransport();
+                    });
             }
             else
                 m_transportCheckTimer -= diff;
         }
 
         sScriptMgr->OnCreatureUpdate(this, diff);
+    }
+}
+
+void Creature::UpdatePlayerOwnedTransport()
+{
+    Transport* newTransport = GetMap()->GetTransportForPos(GetPhaseMask(), GetPositionX(), GetPositionY(), GetPositionZ(), this);
+    if (newTransport != GetTransport())
+    {
+        if (GetTransport())
+            GetTransport()->RemovePassenger(this, true);
+        if (newTransport)
+            newTransport->AddPassenger(this, true);
+        this->StopMovingOnCurrentPos();
+        //SendMovementFlagUpdate();
     }
 }
 
