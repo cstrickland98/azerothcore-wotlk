@@ -424,8 +424,9 @@ public:
     // Queues an object on this map's retire list (Acore::MapThreading::DeferDelete); any thread
     void RetireObject(Acore::MapThreading::RetiredObject const& retired);
     // Unlinks, then frees, the objects queued on this map's retire list. Map::Update runs it first, so objects
-    // queued during a tick are freed in the next one, after every thread of the previous tick has moved on.
-    void FreeRetiredObjects();
+    // queued during a tick are freed in the next one, after every thread of the previous tick has moved on. Returns
+    // whether there was anything to free.
+    bool FreeRetiredObjects();
     // Drops unit from the delayed visibility set carried across ticks (MapUpdate.ThreadsPerMap > 1)
     void ForgetDelayedVisibility(Unit* unit);
     // Applies obj's lane change (WorldObject::SetLaneReasons) at the end of the running colour pass, in grid order

@@ -938,19 +938,20 @@ void Map::RetireObject(Acore::MapThreading::RetiredObject const& retired)
     _retired.Add(retired);
 }
 
-void Map::FreeRetiredObjects()
+bool Map::FreeRetiredObjects()
 {
     Acore::MapThreading::RetireList retired;
     {
         std::lock_guard<std::mutex> guard(_retiredLock);
         if (_retired.IsEmpty())
-            return;
+            return false;
 
         retired.Swap(_retired);
     }
 
     // Objects queued while these are unlinked or freed wait for this map's next update
     retired.Drain();
+    return true;
 }
 
 void Map::ForgetRemovedThisTick(WorldObject* obj)
@@ -2632,6 +2633,13 @@ void Map::UnloadAll()
     _corpsesByGrid.clear();
     _corpsesByPlayer.clear();
     _corpseBones.clear();
+
+    // Free what the unload queued while the map is whole: an object's unlink and destructor may still reach its map
+    // (a spell event's caster lookup, destroy hooks), and the map is deleted right after this. Freeing can queue more.
+    // This map is not updating, and no other map's thread holds its objects.
+    while (FreeRetiredObjects())
+    {
+    }
 }
 
 std::shared_ptr<GridTerrainData> Map::GetGridTerrainDataSharedPtr(GridCoord const& gridCoord)
