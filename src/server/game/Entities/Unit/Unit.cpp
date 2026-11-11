@@ -13192,17 +13192,15 @@ void Unit::TriggerAurasProcOnEvent(CalcDamageInfo& damageInfo)
 namespace
 {
     // The procs of a pet's or totem's spell on its owner's spell-mod auras (Cobra Strikes) when the owner is outside
-    // the running task's area: at the end of the pass, on the auras found again on the owner by spell and caster.
-    // The event keeps copies of the damage and heal, and not the spell, which may have finished by then.
+    // the running task's area: at the end of the pass, on the owner's auras the spell used, matched by pointer the
+    // way the direct path matches them. The spell's pointers are never dereferenced: an aura removed since the cast
+    // started leaves its pointer behind, and the owner's own task removes them. The event keeps copies of the damage
+    // and heal, and not the spell, which may have finished by then.
     void QueueSpellModOwnerProcs(Map* map, Player* modOwner, Unit* actor, Unit* actionTarget, uint32 typeMask,
         uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell const* spell, DamageInfo const* damageInfo,
         HealInfo const* healInfo)
     {
-        std::vector<std::pair<uint32, ObjectGuid>> modAuras;
-        for (Aura const* aura : spell->m_appliedMods)
-            if (aura->GetOwner() == modOwner)
-                modAuras.emplace_back(aura->GetId(), aura->GetCasterGUID());
-
+        Spell::UsedSpellMods modAuras = spell->m_appliedMods;
         if (modAuras.empty())
             return;
 
@@ -13232,8 +13230,8 @@ namespace
             }
 
             std::list<AuraApplication*> procAuras;
-            for (auto const& [spellId, casterGuid] : modAuras)
-                if (AuraApplication* app = owner->GetAuraApplication(spellId, casterGuid); app && !app->GetRemoveMode())
+            for (auto const& [spellId, app] : owner->GetAppliedAuras())
+                if (!app->GetRemoveMode() && modAuras.count(app->GetBase()))
                     procAuras.push_back(app);
 
             if (procAuras.empty())
