@@ -4207,9 +4207,10 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
         if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_CASTTIME))
             m_casttime = 0;
 
-    // The cast finishes from the caster's own update. A creature outside the serial lane (a script in it may have
-    // started the cast) moves into it when the cast searches farther than a grid task owns.
-    if (m_casttime && Acore::MapThreading::ChecksArmed.load(std::memory_order_relaxed))
+    // A cast with a cast time, and a channel, finishes from the caster's own update. A creature outside the serial
+    // lane (a script in it may have started the cast) moves into it when the cast searches farther than a grid task
+    // owns.
+    if ((m_casttime || m_spellInfo->IsChanneled()) && Acore::MapThreading::ChecksArmed.load(std::memory_order_relaxed))
         if (Creature* creature = m_caster->ToCreature(); creature && !creature->IsSerialLane()
             && Acore::MapThreading::SpellSearchesBeyondOwnedArea(m_spellInfo->Id))
             creature->SetLaneReasons(Acore::MapThreading::LANE_SCRIPTED, Acore::MapThreading::LANE_SCRIPTED);
