@@ -25,6 +25,8 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "Map.h"
+#include "MapThreading.h"
 #include "ObjectMgr.h"
 #include "PetPackets.h"
 #include "Player.h"
@@ -418,9 +420,10 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
     if (owner->IsPlayer() && isControlled() && !isTemporarySummoned() && (getPetType() == SUMMON_PET || getPetType() == HUNTER_PET))
         owner->ToPlayer()->SetLastPetNumber(petInfo->PetNumber);
 
-    owner->GetSession()->AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(std::make_shared<PetLoadQueryHolder>(ownerid, petInfo->PetNumber)))
-        .AfterComplete([this, owner, session = owner->GetSession(), isTemporarySummon, current, lastSaveTime = petInfo->LastSaveTime, savedhealth = petInfo->Health, savedmana = petInfo->Mana, healthPct, fullMana]
-        (SQLQueryHolderBase const& holder)
+    auto holderPtr = std::make_shared<PetLoadQueryHolder>(ownerid, petInfo->PetNumber);
+    owner->GetSession()->AddQueryHolderCallback(CharacterDatabase.DelayQueryHolder(holderPtr))
+        .AfterComplete([this, owner, session = owner->GetSession(), holderPtr, isTemporarySummon, current, lastSaveTime = petInfo->LastSaveTime, savedhealth = petInfo->Health, savedmana = petInfo->Mana, healthPct, fullMana]
+        (SQLQueryHolderBase const& /*holder*/)
     {
         if (session->GetPlayer() != owner || owner->GetPet() != this)
             return;
@@ -429,76 +432,92 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         if (m_removed)
             return;
 
-        InitTalentForLevel(); // set original talents points before spell loading
-
-        uint32 timediff = uint32(GameTime::GetGameTime().count() - lastSaveTime);
-        _LoadAuras(holder.GetPreparedResult(PetLoadQueryHolder::AURAS), timediff);
-
-        // load action bar, if data broken will fill later by default spells.
-        if (!isTemporarySummon)
+        auto finishLoad = [=, this]()
         {
-            _LoadSpells(holder.GetPreparedResult(PetLoadQueryHolder::SPELLS));
-            InitTalentForLevel(); // re-init to check talent count
-            _LoadSpellCooldowns(holder.GetPreparedResult(PetLoadQueryHolder::COOLDOWNS));
-            LearnPetPassives();
-            InitLevelupSpellsForLevel();
-            if (GetMap()->IsBattleArena())
-                RemoveArenaAuras();
+            InitTalentForLevel(); // set original talents points before spell loading
 
-            CastPetAuras(current);
-        }
+            uint32 timediff = uint32(GameTime::GetGameTime().count() - lastSaveTime);
+            _LoadAuras(holderPtr->GetPreparedResult(PetLoadQueryHolder::AURAS), timediff);
 
-        CleanupActionBar();                                     // remove unknown spells from action bar after load
-
-        LOG_DEBUG("entities.pet", "New Pet has {}", GetGUID().ToString());
-
-        owner->PetSpellInitialize();
-        owner->SendTalentsInfoData(true);
-
-        if (owner->GetGroup())
-            owner->SetGroupUpdateFlag(GROUP_UPDATE_PET);
-
-        if (getPetType() == HUNTER_PET)
-        {
-            if (PreparedQueryResult result = holder.GetPreparedResult(PetLoadQueryHolder::DECLINED_NAMES))
+            // load action bar, if data broken will fill later by default spells.
+            if (!isTemporarySummon)
             {
-                m_declinedname = std::make_unique<DeclinedName>();
-                Field* fields = result->Fetch();
-                for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
-                    m_declinedname->name[i] = fields[i].Get<std::string>();
+                _LoadSpells(holderPtr->GetPreparedResult(PetLoadQueryHolder::SPELLS));
+                InitTalentForLevel(); // re-init to check talent count
+                _LoadSpellCooldowns(holderPtr->GetPreparedResult(PetLoadQueryHolder::COOLDOWNS));
+                LearnPetPassives();
+                InitLevelupSpellsForLevel();
+                if (GetMap()->IsBattleArena())
+                    RemoveArenaAuras();
+
+                CastPetAuras(current);
             }
-        }
 
-        uint32 curHealth = savedhealth;
-        if (healthPct)
-        {
-            curHealth = CountPctFromMaxHealth(healthPct);
-        }
+            CleanupActionBar();                                     // remove unknown spells from action bar after load
 
-        uint32 curMana = savedmana;
-        if (fullMana)
-            curMana = GetMaxPower(POWER_MANA);
+            LOG_DEBUG("entities.pet", "New Pet has {}", GetGUID().ToString());
 
-        if (getPetType() == SUMMON_PET && !current) //all (?) summon pets come with full health when called, but not when they are current
-        {
-            SetPower(POWER_MANA, GetMaxPower(POWER_MANA));
-            SetFullHealth();
-        }
-        else
-        {
-            if (!curHealth && getPetType() == HUNTER_PET)
-                setDeathState(DeathState::JustDied);
+            owner->PetSpellInitialize();
+            owner->SendTalentsInfoData(true);
+
+            if (owner->GetGroup())
+                owner->SetGroupUpdateFlag(GROUP_UPDATE_PET);
+
+            if (getPetType() == HUNTER_PET)
+            {
+                if (PreparedQueryResult result = holderPtr->GetPreparedResult(PetLoadQueryHolder::DECLINED_NAMES))
+                {
+                    m_declinedname = std::make_unique<DeclinedName>();
+                    Field* fields = result->Fetch();
+                    for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
+                        m_declinedname->name[i] = fields[i].Get<std::string>();
+                }
+            }
+
+            uint32 curHealth = savedhealth;
+            if (healthPct)
+            {
+                curHealth = CountPctFromMaxHealth(healthPct);
+            }
+
+            uint32 curMana = savedmana;
+            if (fullMana)
+                curMana = GetMaxPower(POWER_MANA);
+
+            if (getPetType() == SUMMON_PET && !current) //all (?) summon pets come with full health when called, but not when they are current
+            {
+                SetPower(POWER_MANA, GetMaxPower(POWER_MANA));
+                SetFullHealth();
+            }
             else
             {
-                SetHealth(curHealth > GetMaxHealth() ? GetMaxHealth() : curHealth);
-                SetPower(POWER_MANA, curMana > GetMaxPower(POWER_MANA) ? GetMaxPower(POWER_MANA) : curMana);
+                if (!curHealth && getPetType() == HUNTER_PET)
+                    setDeathState(DeathState::JustDied);
+                else
+                {
+                    SetHealth(curHealth > GetMaxHealth() ? GetMaxHealth() : curHealth);
+                    SetPower(POWER_MANA, curMana > GetMaxPower(POWER_MANA) ? GetMaxPower(POWER_MANA) : curMana);
+                }
             }
-        }
 
-        // must be after SetMinion (owner guid check)
-        LoadTemplateImmunities(0);
-        //LoadMechanicTemplateImmunity();
-        m_loading = false;
+            // must be after SetMinion (owner guid check)
+            LoadTemplateImmunities(0);
+            //LoadMechanicTemplateImmunity();
+            m_loading = false;
+        };
+
+        // The pet joined the map before the query; by the answer its owner (whose task runs this callback) may have
+        // moved away from it into another task's area: finish it in the end of the pass then, checked again
+        if (Acore::MapThreading::CanChange(this))
+            finishLoad();
+        else
+            Map::RunOnOwnerAtPassEnd(FindMap(), this, owner, [this, owner, session, finishLoad](WorldObject* petObj,
+                WorldObject* ownerObj)
+            {
+                if (petObj == this && ownerObj == owner && session->GetPlayer() == owner && owner->GetPet() == this
+                    && !m_removed)
+                    finishLoad();
+            });
     });
 
     return true;
