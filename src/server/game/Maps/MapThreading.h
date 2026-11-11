@@ -192,8 +192,12 @@ namespace Acore::MapThreading
     float WidestSearchInOwnedArea();
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
     // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; true when obj has no
-    // valid grid.
-    bool IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY);
+    // valid grid. With searchReach, obj must stand far enough inside that a search box of that half-width around it
+    // stays in the owned area too (always true in the grid itself).
+    bool IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY, float searchReach = 0.0f);
+    // The search reach a controlled unit keeps when it runs with its controller root's grid task: spell area and
+    // nearby searches, the transport check
+    constexpr float FOLDED_UNIT_SEARCH_REACH = 100.0f;
 
     // A number for one update of a map that runs colour passes: never 0, and different for every update of every map,
     // so an object that changes maps cannot match its new map's number by chance (it wraps after 2^32 updates)

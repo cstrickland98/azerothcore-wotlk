@@ -392,7 +392,7 @@ bool Acore::MapThreading::IsPositionWritable(float x, float y)
     return SquaredGridUnitsFromTaskGrid(context, x, y) < 0.25f;
 }
 
-bool Acore::MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY)
+bool Acore::MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY, float searchReach)
 {
     int32 objectGridX = 0;
     int32 objectGridY = 0;
@@ -405,8 +405,11 @@ bool Acore::MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int
     if (std::abs(objectGridX - gridX) > 1 || std::abs(objectGridY - gridY) > 1)
         return false;
 
-    // A neighbour grid can touch two tasks of one colour: each owns the half facing it, strictly under half a grid
-    return SquaredGridUnitsFromGrid(gridX, gridY, obj->GetPublishedPositionX(), obj->GetPublishedPositionY()) < 0.25f;
+    // A neighbour grid can touch two tasks of one colour: each owns the half facing it, strictly under half a grid.
+    // The owned area is rounded at the corners, so a search box's corner reaches searchReach * sqrt(2) further.
+    float const limit = std::max(0.5f - searchReach * 1.4143f / SIZE_OF_GRIDS, 0.0f);
+    return SquaredGridUnitsFromGrid(gridX, gridY, obj->GetPublishedPositionX(), obj->GetPublishedPositionY())
+        < limit * limit;
 }
 
 uint32 Acore::MapThreading::NewUpdateTick()

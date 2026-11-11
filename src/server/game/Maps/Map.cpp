@@ -1107,13 +1107,14 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
 
     // A pet, guardian, totem, summon or charmed unit runs with its root, so their writes to each other stay inside
     // one task. Write permission stays positional: it joins the root's task only when it stands in that task's owned
-    // area, and the task checks that again when it reaches it (Acore::MapThreading::ClaimUpdate).
+    // area, and the task checks that again when it reaches it (Acore::MapThreading::ClaimUpdate). It must stand far
+    // enough inside that area for its own searches to stay in it, or it runs in its own grid's task.
     if (root)
     {
         int32 rootX = 0;
         int32 rootY = 0;
         if (GetObjectGridCoord(root, rootX, rootY) && (rootX != gridX || rootY != gridY)
-            && Acore::MapThreading::IsInOwnedArea(obj, rootX, rootY))
+            && Acore::MapThreading::IsInOwnedArea(obj, rootX, rootY, Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH))
             return GetOrCreateGridTask(rootX, rootY);
     }
 
