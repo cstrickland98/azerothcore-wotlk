@@ -540,6 +540,33 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
+    // World maps log their update time once a minute at any thread count, so runs can compare maps between one
+    // thread per map and colour passes
+    if (!IsWorldMap())
+    {
+        RunUpdate(t_diff, s_diff);
+        return;
+    }
+
+    std::chrono::steady_clock::time_point const start = std::chrono::steady_clock::now();
+    RunUpdate(t_diff, s_diff);
+    double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+    ++_updateTime.ticks;
+    _updateTime.totalMs += ms;
+    _updateTime.longestMs = std::max(_updateTime.longestMs, ms);
+    _updateTime.timer += s_diff;
+    if (_updateTime.timer >= 60 * IN_MILLISECONDS)
+    {
+        LOG_INFO("maps.threading", "Map {} update ({} thread(s)): {} ticks, {:.2f} ms/tick, longest {:.2f} ms",
+            GetId(), _colourPasses ? _threadsPerMap : 1, _updateTime.ticks, _updateTime.totalMs / _updateTime.ticks,
+            _updateTime.longestMs);
+        _updateTime = UpdateTime();
+    }
+}
+
+void Map::RunUpdate(uint32 t_diff, uint32 s_diff)
+{
     // Lets checked builds log changes this update makes to another map's objects (ACORE_ASSERT_OWNED); one
     // thread-local store and restore per update
     Acore::MapThreading::ScopedMapUpdate updating(this);

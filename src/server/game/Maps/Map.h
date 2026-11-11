@@ -888,6 +888,8 @@ private:
     // it is freed in FinishPass instead.
     void DeleteCorpse(Corpse* corpse);
     void LogThreadingStats();
+    // The body of Update, which times it on world maps
+    void RunUpdate(uint32 t_diff, uint32 s_diff);
     // Adds a finished pass's worker load to _passMetrics and clears each worker's pass time
     void RecordPassLoad(double passMs);
     // The per-minute report's figures from _passMetrics, logged and sent as metrics, then cleared
@@ -1067,6 +1069,15 @@ private:
     Acore::MapThreading::RetireList _retired;                      // guarded by _retiredLock; see FreeRetiredObjects
     MapThreadingStats _threadingStats;
     uint32 _threadingStatsTimer{0};
+    // A world map's update time since its last per-minute report (Map::Update)
+    struct UpdateTime
+    {
+        uint32 ticks{0};
+        double totalMs{0.0};
+        double longestMs{0.0};
+        uint32 timer{0};
+    };
+    UpdateTime _updateTime;
     Acore::MapThreading::PassMetrics _passMetrics;                 // read and written by the map's update thread only
     // MapUpdate.ThreadsPerMap.Classifier, read when the map starts updating in colour passes
     bool _classifier{false};
