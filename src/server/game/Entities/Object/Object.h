@@ -632,6 +632,8 @@ public:
     void GetZoneAndAreaId(uint32& zoneid, uint32& areaid) const;
     [[nodiscard]] bool IsOutdoors() const;
     [[nodiscard]] LiquidData const& GetLiquidData() const;
+    // The liquid status as of the last terrain refresh, without refreshing: safe to read from another task
+    [[nodiscard]] LiquidStatus GetPublishedLiquidStatus() const { return Acore::RelaxedLoad(_publishedLiquidStatus); }
 
     [[nodiscard]] InstanceScript* GetInstanceScript() const;
 
@@ -764,7 +766,7 @@ public:
 
     void SetPositionDataUpdate();
     void UpdatePositionData();
-    [[nodiscard]] bool IsPositionDataUpdatePending() const { return _updatePositionData; }
+    [[nodiscard]] bool IsPositionDataUpdatePending() const { return Acore::RelaxedLoad(_updatePositionData); }
 
     void AddToObjectUpdate() override;
     void RemoveFromObjectUpdate() override;
@@ -906,6 +908,7 @@ protected:
     float _floorZ;
     bool _outdoors;
     LiquidData _liquidData;
+    LiquidStatus _publishedLiquidStatus;
     bool _updatePositionData;
 
     // transports

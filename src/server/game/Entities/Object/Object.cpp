@@ -1129,7 +1129,7 @@ void MovementInfo::OutDebug()
 
 WorldObject::WorldObject() : WorldLocation(),
     LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), m_zoneScript(nullptr),
-    _zoneId(0), _areaId(0), _floorZ(INVALID_HEIGHT), _outdoors(false), _liquidData(), _updatePositionData(false), m_transport(nullptr),
+    _zoneId(0), _areaId(0), _floorZ(INVALID_HEIGHT), _outdoors(false), _liquidData(), _publishedLiquidStatus(LIQUID_MAP_NO_WATER), _updatePositionData(false), m_transport(nullptr),
     m_currMap(nullptr), _heartbeatTimer(HEARTBEAT_INTERVAL), m_InstanceId(0), m_phaseMask(PHASEMASK_NORMAL), m_useCombinedPhases(true),
     m_notifyflags(0), m_executed_notifies(0), _outOfWorldOwnerTask(Acore::MapThreading::Current().task),
     _objectVisibilityContainer(this)
@@ -1246,7 +1246,8 @@ void WorldObject::_Create(ObjectGuid::LowType guidlow, HighGuid guidhigh, uint32
 
 void WorldObject::SetPositionDataUpdate()
 {
-    _updatePositionData = true;
+    // Relaxed: another task's RefreshPendingPositionData reads the flag before it checks ownership
+    Acore::RelaxedStore(_updatePositionData, true);
 
     // Calls immediately for charmed units
     if (IsCreature() && ToUnit()->IsCharmedOwnedByPlayerOrPlayer())
@@ -1255,7 +1256,7 @@ void WorldObject::SetPositionDataUpdate()
 
 void WorldObject::UpdatePositionData()
 {
-    _updatePositionData = false;
+    Acore::RelaxedStore(_updatePositionData, false);
 
     PositionFullTerrainStatus data;
     GetMap()->GetFullTerrainStatusForPosition(GetPhaseMask(), GetPositionX(), GetPositionY(), GetPositionZ(), GetCollisionHeight(), data);
@@ -1275,6 +1276,7 @@ void WorldObject::ProcessPositionDataChanged(PositionFullTerrainStatus const& da
     _outdoors   = data.outdoors;
     _floorZ     = data.floorZ;
     _liquidData = data.liquidInfo;
+    Acore::RelaxedStore(_publishedLiquidStatus, data.liquidInfo.Status);
 
     // Has zone ID changed?
     if (oldZoneId != _zoneId)
@@ -3301,7 +3303,7 @@ void WorldObject::RefreshPendingPositionData() const
 {
     // The refresh writes the object and may apply its liquid auras: an object another task may change keeps its
     // cached data until its own task reads or moves it.
-    if (_updatePositionData && Acore::MapThreading::CanChange(this))
+    if (Acore::RelaxedLoad(_updatePositionData) && Acore::MapThreading::CanChange(this))
         const_cast<WorldObject*>(this)->UpdatePositionData();
 }
 

@@ -4480,7 +4480,9 @@ bool Unit::isInAccessiblePlaceFor(Creature const* c) const
             return false;
     }
 
-    LiquidStatus liquidStatus = GetLiquidData().Status;
+    // A unit another task may be moving: its liquid status as of its last terrain refresh
+    LiquidStatus liquidStatus = !Acore::MapThreading::InCheckedPass() || Acore::MapThreading::CanReadContainers(this)
+        ? GetLiquidData().Status : GetPublishedLiquidStatus();
     bool isInWater = (liquidStatus & MAP_LIQUID_STATUS_IN_CONTACT) != 0;
 
     // In water or jumping in water
