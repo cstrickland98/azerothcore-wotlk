@@ -19,6 +19,8 @@
 #define AC_TYPEDEFS_H
 
 #include "Common.h"
+#include <atomic>
+#include <limits>
 
 namespace G3D
 {
@@ -46,26 +48,19 @@ namespace Movement
     float computeFallTime(float path_length, bool isSafeFall);
     float computeFallElevation(float t_passed, bool isSafeFall, float start_velocity = 0.0f);
 
+    // Hands out ids from several map threads at once. At the limit the next id is 0, which is where an unsigned
+    // counter wraps, so the limit must be the type's maximum.
     template<class T, T limit>
     class counter
     {
+        static_assert(limit == std::numeric_limits<T>::max(), "counter wraps at the maximum of its type");
+
     public:
-        counter() { init(); }
-
-        void Increase()
-        {
-            if (m_counter == limit)
-                init();
-            else
-                ++m_counter;
-        }
-
-        T NewId() { Increase(); return m_counter; }
-        T getCurrent() const { return m_counter; }
+        T NewId() { return m_counter.fetch_add(1, std::memory_order_relaxed) + 1; }
+        T getCurrent() const { return m_counter.load(std::memory_order_relaxed); }
 
     private:
-        void init() { m_counter = 0; }
-        T m_counter;
+        std::atomic<T> m_counter{0};
     };
 
     typedef counter<uint32, 0xFFFFFFFF> UInt32Counter;
