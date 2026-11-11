@@ -899,6 +899,8 @@ protected:
     ZoneScript* m_zoneScript;
 
     virtual void ProcessPositionDataChanged(PositionFullTerrainStatus const& data);
+    // The lazy refresh behind the zone, area, floor, outdoors and liquid getters
+    void RefreshPendingPositionData() const;
     uint32 _zoneId;
     uint32 _areaId;
     float _floorZ;

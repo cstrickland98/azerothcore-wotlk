@@ -3289,8 +3289,7 @@ float WorldObject::GetMapWaterOrGroundLevel(float x, float y, float z, float* gr
 
 float WorldObject::GetFloorZ() const
 {
-    if (_updatePositionData)
-        const_cast<WorldObject*>(this)->UpdatePositionData();
+    RefreshPendingPositionData();
 
     if (!IsInWorld())
         return _floorZ;
@@ -3298,26 +3297,31 @@ float WorldObject::GetFloorZ() const
     return std::max<float>(_floorZ, GetMap()->GetGameObjectFloor(GetPhaseMask(), GetPositionX(), GetPositionY(), GetPositionZ() + std::max(GetCollisionHeight(), Z_OFFSET_FIND_HEIGHT)));
 }
 
+void WorldObject::RefreshPendingPositionData() const
+{
+    // The refresh writes the object and may apply its liquid auras: an object another task may change keeps its
+    // cached data until its own task reads or moves it.
+    if (_updatePositionData && Acore::MapThreading::CanChange(this))
+        const_cast<WorldObject*>(this)->UpdatePositionData();
+}
+
 uint32 WorldObject::GetZoneId() const
 {
-    if (_updatePositionData)
-        const_cast<WorldObject*>(this)->UpdatePositionData();
+    RefreshPendingPositionData();
 
     return _zoneId;
 }
 
 uint32 WorldObject::GetAreaId() const
 {
-    if (_updatePositionData)
-        const_cast<WorldObject*>(this)->UpdatePositionData();
+    RefreshPendingPositionData();
 
     return _areaId;
 }
 
 void WorldObject::GetZoneAndAreaId(uint32& zoneid, uint32& areaid) const
 {
-    if (_updatePositionData)
-        const_cast<WorldObject*>(this)->UpdatePositionData();
+    RefreshPendingPositionData();
 
     zoneid = _zoneId;
     areaid = _areaId;
@@ -3325,16 +3329,14 @@ void WorldObject::GetZoneAndAreaId(uint32& zoneid, uint32& areaid) const
 
 bool WorldObject::IsOutdoors() const
 {
-    if (_updatePositionData)
-        const_cast<WorldObject*>(this)->UpdatePositionData();
+    RefreshPendingPositionData();
 
     return _outdoors;
 }
 
 LiquidData const& WorldObject::GetLiquidData() const
 {
-    if (_updatePositionData)
-        const_cast<WorldObject*>(this)->UpdatePositionData();
+    RefreshPendingPositionData();
 
     return _liquidData;
 }
