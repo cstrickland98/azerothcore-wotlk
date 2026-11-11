@@ -721,8 +721,6 @@ public:
     // need the combo points and the mods; RunPostponedFinish() runs them after the last one
     bool m_finishPhasePending = false;
     bool m_removeModsPending = false;
-    // Whether the caster was alive when it last deferred a target: one that dies before the replay does not hit
-    bool m_casterAliveWhenDeferred = true;
     // The caster's combo points and their target when the spell was cast in a colour pass, read by the formulas
     // while a deferred target is processed (-1: not taken, the replay reads the live ones)
     int8 m_comboPointsAtCast = -1;

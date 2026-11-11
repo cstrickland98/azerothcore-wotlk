@@ -2802,8 +2802,6 @@ void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid)
         _deferredAlive = std::make_shared<bool>(true);
 
     ++m_deferredTargets;
-    Unit const* unitCaster = m_caster->ToUnit();
-    m_casterAliveWhenDeferred = !unitCaster || unitCaster->IsAlive();
     uint32 const deferredState = m_spellState;
     // mt-check: allow MT030 m_deferredTargets keeps this spell undeletable; a forced delete clears alive first
     m_caster->GetMap()->AtPassEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
@@ -2894,18 +2892,16 @@ void Spell::RefreshPointersForReplay()
 }
 
 /*
- * Checks both sides again before a deferred target is processed. A spell in flight lands whatever its caster does
- * meanwhile, as on one thread; other hits happened at once on one thread, so their caster must still be alive (if
- * it was), in range and in line of sight, with the leeway the spell's own checks give. A target the cast hit must
- * not be evading or immune since; one whose rolls are held back has them made now, immunity and evasion included,
- * and gets the miss packet of a cast.
+ * Checks both sides again before a deferred target is processed. A spell lands whatever its caster does meanwhile,
+ * death included: on one thread a spell in flight lands anyway, and other hits landed at the cast, which the client
+ * was already shown with the cost paid. Hits other than a spell in flight need the caster still in range and in line
+ * of sight, with the leeway the spell's own checks give. A target the cast hit must not be evading or immune since;
+ * one whose rolls are held back has them made now, immunity and evasion included, and gets the miss packet of a
+ * cast.
  */
 bool Spell::CanReplayDeferredTarget(TargetInfo& target, Unit* effectUnit, uint32 deferredState)
 {
     bool const inFlight = deferredState == SPELL_STATE_DELAYED;
-    Unit* unitCaster = m_caster->ToUnit();
-    if (!inFlight && unitCaster && m_casterAliveWhenDeferred && !unitCaster->IsAlive())
-        return false;
 
     if (effectUnit == m_caster)
         return true;
