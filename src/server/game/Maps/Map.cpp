@@ -1063,6 +1063,21 @@ namespace
 
         return root;
     }
+
+    // Whether obj can run with root's grid task: in root's grid, or in its owned area far enough inside for obj's own
+    // searches to stay in it
+    bool CanFoldInto(WorldObject const* obj, Unit const* root)
+    {
+        int32 gridX = 0;
+        int32 gridY = 0;
+        int32 rootX = 0;
+        int32 rootY = 0;
+        if (!Map::GetObjectGridCoord(obj, gridX, gridY) || !Map::GetObjectGridCoord(root, rootX, rootY))
+            return false;
+
+        return (rootX == gridX && rootY == gridY)
+            || Acore::MapThreading::IsInOwnedArea(obj, rootX, rootY, Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH);
+    }
 }
 
 void Map::NoteSerialLaneGroups(WorldObject const* obj)
@@ -1109,15 +1124,12 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
     // A pet, guardian, totem, summon or charmed unit runs with its root, so their writes to each other stay inside
     // one task. Write permission stays positional: it joins the root's task only when it stands in that task's owned
     // area, and the task checks that again when it reaches it (Acore::MapThreading::ClaimUpdate). It must stand far
-    // enough inside that area for its own searches to stay in it, or it runs in its own grid's task.
-    if (root)
-    {
-        int32 rootX = 0;
-        int32 rootY = 0;
-        if (GetObjectGridCoord(root, rootX, rootY) && (rootX != gridX || rootY != gridY)
-            && Acore::MapThreading::IsInOwnedArea(obj, rootX, rootY, Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH))
-            return GetOrCreateGridTask(rootX, rootY);
-    }
+    // enough inside that area for its own searches to stay in it. Farther away it runs serially (BuildGridTasks); only
+    // a charmed player still runs in its own grid's task then.
+    int32 rootX = 0;
+    int32 rootY = 0;
+    if (root && CanFoldInto(obj, root) && GetObjectGridCoord(root, rootX, rootY))
+        return GetOrCreateGridTask(rootX, rootY);
 
     return GetOrCreateGridTask(gridX, gridY);
 }
@@ -1212,7 +1224,13 @@ void Map::BuildGridTasks(bool fullTick)
 
             // Transports have a lane of their own (Acore::MapThreading::LANE_TRANSPORT)
             Unit const* const root = FindControllerRoot(obj);
-            obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, GetFoldedLaneReasons(obj, root));
+            uint8 folded = GetFoldedLaneReasons(obj, root);
+            // A unit too far to run with its root still reads and writes it (spell mods, owner state), so it runs
+            // serially, and other tasks queue their work on it
+            if (root && !CanFoldInto(obj, root))
+                folded |= Acore::MapThreading::LANE_CONTROLLER_GROUP;
+
+            obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, folded);
 
             MapGridTask* task = obj->IsSerialLane() ? nullptr : GetUpdateTask(obj, root);
             if (task)
