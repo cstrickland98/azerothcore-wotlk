@@ -581,6 +581,7 @@ namespace Acore::MapThreading
         uint64 passEndOps = 0;          // work queued for the end of the pass (Map::AtPassEnd), which holds
                                         // the spell hits deferred on targets outside the casting task's area
         double retireMs = 0.0;          // freeing the map's retire list at the start of its updates
+        double heaviestTaskMs = 0.0;    // each pass's longest grid task, summed: the pass cannot be shorter
     };
 
     // Broken rules of one map since the last call, as TakeViolationSummary gives them and added up by rule ID. Resets

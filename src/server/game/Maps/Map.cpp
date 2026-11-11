@@ -2013,10 +2013,12 @@ void Map::RecordPassLoad(double passMs)
 
     double busyMs = 0.0;
     double busiestMs = 0.0;
+    double heaviestTaskMs = 0.0;
     for (MapWorkerScratch& scratch : _scratch)
     {
         busyMs += scratch.passBusyMs;
         busiestMs = std::max(busiestMs, scratch.passBusyMs);
+        heaviestTaskMs = std::max(heaviestTaskMs, scratch.heaviestTaskMs);
         scratch.passBusyMs = 0.0;
     }
 
@@ -2025,6 +2027,7 @@ void Map::RecordPassLoad(double passMs)
     _passMetrics.capacityMs += passMs * threads;
     _passMetrics.busiestWorkerMs += busiestMs;
     _passMetrics.meanWorkerMs += busyMs / threads;
+    _passMetrics.heaviestTaskMs += heaviestTaskMs;
 }
 
 void Map::LogPassMetrics(Acore::MapThreading::ViolationCounts const& violations)
@@ -2036,14 +2039,20 @@ void Map::LogPassMetrics(Acore::MapThreading::ViolationCounts const& violations)
     // worker of a pass ran than the average one; 1 is an even spread.
     double const utilisation = metrics.capacityMs > 0.0 ? metrics.busyMs / metrics.capacityMs : 0.0;
     double const imbalance = metrics.meanWorkerMs > 0.0 ? metrics.busiestWorkerMs / metrics.meanWorkerMs : 1.0;
+    double const passes = metrics.passes ? double(metrics.passes) : 1.0;
+    double passMs = 0.0;
+    for (double colourMs : _threadingStats.passMs)
+        passMs += colourMs;
 
     std::string byRule;
     for (auto const& [rule, count] : violations.byRule)
         byRule += Acore::StringFormat("{}{}={}", byRule.empty() ? "" : ", ", rule, count);
 
-    LOG_INFO("maps.threading", "Map {} colour passes: {} passes, utilisation {:.0f}%, imbalance {:.2f}, end-of-pass "
-        "ms/tick {:.2f}, replayed: owner ops {}, pass-end ops {} (deferred spell targets among them), retire ms/tick "
-        "{:.2f}, violations by ID: {}", GetId(), metrics.passes, utilisation * 100.0, imbalance,
+    // A pass cannot end before its longest grid task: when that is most of the pass, more threads do not help
+    LOG_INFO("maps.threading", "Map {} colour passes: {} passes, mean pass {:.2f} ms, longest grid task per pass "
+        "{:.2f} ms, utilisation {:.0f}%, imbalance {:.2f}, end-of-pass ms/tick {:.2f}, replayed: owner ops {}, pass-end "
+        "ops {} (deferred spell targets among them), retire ms/tick {:.2f}, violations by ID: {}", GetId(),
+        metrics.passes, passMs / passes, metrics.heaviestTaskMs / passes, utilisation * 100.0, imbalance,
         metrics.passEndMs / ticks, metrics.ownerOps, metrics.passEndOps, metrics.retireMs / ticks,
         byRule.empty() ? "none" : byRule);
 
