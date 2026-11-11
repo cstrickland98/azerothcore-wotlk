@@ -3088,6 +3088,8 @@ private:
     // Whether a far teleport must be recorded instead of carried out now: the player is on a map updated in colour
     // passes, and the call is not from the world thread between map updates
     [[nodiscard]] bool MustLeaveMapOnWorldThread() const;
+    // Whether a death knight without Death Gate may not teleport out of Ebon Hold yet
+    [[nodiscard]] bool IsDeathKnightKeptInEbonHold() const;
     // The far-teleport part of TeleportTo: leaves the current map for mapid; pet is the player's pet before the
     // teleport started
     bool TeleportFar(uint32 mapid, float x, float y, float z, float orientation, uint32 options, Pet* pet);

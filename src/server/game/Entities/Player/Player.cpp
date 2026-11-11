@@ -1603,6 +1603,14 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
         // MapMgr carries it out on the world thread before the tick's frees; the last request wins.
         if (MustLeaveMapOnWorldThread())
         {
+            // The checks on this player alone run here, so the caller still sees their refusal; the map's entry checks
+            // read world state and run with the exit
+            if (IsDeathKnightKeptInEbonHold())
+            {
+                SendTransferAborted(mapid, TRANSFER_ABORT_UNIQUE_MESSAGE, 1);
+                return false;
+            }
+
             SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
             _pendingMapExitDest = WorldLocation(mapid, x, y, z, orientation);
             _pendingMapExitOptions = options;
@@ -1615,6 +1623,13 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
         return TeleportFar(mapid, x, y, z, orientation, options, pet);
     }
     return true;
+}
+
+bool Player::IsDeathKnightKeptInEbonHold() const
+{
+    // A new death knight leaves Ebon Hold only once the starting quests taught it Death Gate
+    return IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_TELEPORT) && GetMapId() == MAP_EBON_HOLD && !IsGameMaster()
+        && !HasSpell(50977);
 }
 
 bool Player::MustLeaveMapOnWorldThread() const
@@ -1637,7 +1652,7 @@ bool Player::CarryOutPendingMapExit()
 bool Player::TeleportFar(uint32 mapid, float x, float y, float z, float orientation, uint32 options, Pet* pet)
 {
     {
-        if (IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_TELEPORT) && GetMapId() == MAP_EBON_HOLD && !IsGameMaster() && !HasSpell(50977))
+        if (IsDeathKnightKeptInEbonHold())
         {
             SendTransferAborted(mapid, TRANSFER_ABORT_UNIQUE_MESSAGE, 1);
             return false;
