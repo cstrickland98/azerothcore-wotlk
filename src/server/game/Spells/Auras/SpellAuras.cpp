@@ -1066,7 +1066,9 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
     if (caster)
     {
         modOwner = caster->GetSpellModOwner();
-        if (modOwner)
+        // A mod owner another task may change (a caster far from this aura's owner) is not channelling this aura, and
+        // its current spells and spell mods change on that task meanwhile
+        if (modOwner && Acore::MapThreading::CanReadContainers(modOwner))
         {
             modSpell = modOwner->FindCurrentSpellBySpellId(GetId());
             if (modSpell)
