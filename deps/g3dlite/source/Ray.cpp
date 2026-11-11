@@ -206,8 +206,10 @@ float Ray::intersectionTime(const class Box& box) const {
 float Ray::intersectionTime(const class AABox& box) const {
     Vector3 dummy;
     bool inside;
+    // A local normal instead of the shared default (CollisionDetection::ignore): rays are cast from many threads
+    Vector3 normal;
     float time = CollisionDetection::collisionTimeForMovingPointFixedAABox(
-            m_origin, m_direction, box, dummy, inside);
+            m_origin, m_direction, box, dummy, inside, normal);
 
     if ((time == finf()) && inside) {
         return 0.0f;
