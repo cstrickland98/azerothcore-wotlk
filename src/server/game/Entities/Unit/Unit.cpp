@@ -11808,12 +11808,13 @@ void Unit::AddThreat(Unit* victim, float fThreat, SpellSchoolMask /*schoolMask*/
 
 void Unit::NotifyControlledOwnerAttacked(Unit* victim)
 {
-    // a pet can be far from its master, in another task's area: its AI reacts (and attacks) on its owner
+    // a pet can be far from its master, in another task's area: its AI reacts (and attacks) on its owner, which also
+    // tests that it has one (a serial-lane unit's AI is not read from a grid task)
     Map* map = FindMap();
     for (Unit* controlled : m_Controlled)
     {
         Creature* pet = controlled->ToCreature();
-        if (!pet || !pet->IsAlive() || !pet->AI())
+        if (!pet || !pet->IsAlive())
             continue;
 
         Map::RunOnOwner(map, pet, victim, [](WorldObject* target, WorldObject* other)
