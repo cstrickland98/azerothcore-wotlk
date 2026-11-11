@@ -7574,6 +7574,13 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
     if (GetMap()->InColourPass() && !Acore::MapThreading::CanChange(this))
         return false;
 
+    // the victim can be far, in another task's area: it is not linked now, the attacker retries on a later tick, with
+    // nothing changed before (a victim it already attacks is not linked again). A victim in the serial lane is
+    // linked: only its attacker set and leash time change here, while it is frozen, and the combat start that runs
+    // its scripts is queued (EngageWithTarget)
+    if (m_attacking != victim && GetMap()->InColourPass() && !Acore::MapThreading::IsWritable(victim))
+        return false;
+
     // remove SPELL_AURA_MOD_UNATTACKABLE at attack (in case non-interruptible spells stun aura applied also that not let attack)
     if (HasUnattackableAura())
         RemoveAurasByType(SPELL_AURA_MOD_UNATTACKABLE);
@@ -7603,12 +7610,6 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
             return false;
         }
     }
-
-    // the victim can be far, in another task's area: it is not linked now, the attacker retries on a later tick. A
-    // victim in the serial lane is linked: only its attacker set and leash time change here, while it is frozen, and
-    // the combat start that runs its scripts is queued (EngageWithTarget)
-    if (GetMap()->InColourPass() && !Acore::MapThreading::IsWritable(victim))
-        return false;
 
     if (m_attacking)
     {
