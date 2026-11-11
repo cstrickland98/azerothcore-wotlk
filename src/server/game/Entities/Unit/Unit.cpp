@@ -16029,7 +16029,11 @@ void Unit::SetPhaseMask(uint32 newPhaseMask, bool update)
         ++itr;
         if (controlled->IsCreature())
         {
-            controlled->SetPhaseMask(newPhaseMask, true);
+            // A minion far from its owner may belong to another task in a colour pass
+            Map::RunOnOwner(GetMap(), controlled, [newPhaseMask](WorldObject* target)
+            {
+                target->ToUnit()->SetPhaseMask(newPhaseMask, true);
+            });
         }
     }
 
@@ -16039,7 +16043,10 @@ void Unit::SetPhaseMask(uint32 newPhaseMask, bool update)
         {
             if (Creature* summon = GetMap()->GetCreature(m_SummonSlot[i]))
             {
-                summon->SetPhaseMask(newPhaseMask, true);
+                Map::RunOnOwner(GetMap(), summon, [newPhaseMask](WorldObject* target)
+                {
+                    target->ToUnit()->SetPhaseMask(newPhaseMask, true);
+                });
             }
         }
     }
