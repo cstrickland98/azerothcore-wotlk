@@ -26,7 +26,8 @@
 
 static bool IsMutualChase(Unit* owner, Unit* target)
 {
-    if (target->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+    // The target may stand in another grid task's area, where its own task changes its movement generators
+    if (target->GetMovementTypeRelaxed() != CHASE_MOTION_TYPE)
         return false;
 
     return target->GetVictim() == owner;
