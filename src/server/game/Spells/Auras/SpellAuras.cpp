@@ -2791,8 +2791,21 @@ void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry)
 
 void Aura::_DeleteRemovedApplications(bool ownerDestroyed)
 {
+    // Runs on every aura update and almost always finds nothing: test first, so that no list is built (MSVC allocates
+    // its head node) and, where no other task can add one, no lock is taken. From the destructor the owner may be
+    // gone, so it is not asked.
+    bool const needLock = ownerDestroyed || ApplicationsNeedLock();
+    if (needLock ? m_applications.Lock()->removed.empty() : m_applications.Unguarded().removed.empty())
+    {
+        InvalidateStaticOnOwner();
+        return;
+    }
+
     Unit::AuraApplicationList removed;
-    removed.swap(m_applications.Lock()->removed);
+    if (needLock)
+        removed.swap(m_applications.Lock()->removed);
+    else
+        removed.swap(m_applications.Unguarded().removed);
 
     if (ownerDestroyed)
     {
