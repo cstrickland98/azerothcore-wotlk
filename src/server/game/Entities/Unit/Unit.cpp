@@ -1091,15 +1091,15 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     {
         // a pet can be far from its owner, in another task's area: its AI reacts (and attacks) on its owner
         Map* petMap = victim->FindMap();
+        // (the AI is checked on the owner's side: reading it here would read a unit another task may change)
         for (Unit* controlled : victim->m_Controlled)
             if (Creature* cControlled = controlled->ToCreature())
-                if (cControlled->AI())
-                    Map::RunOnOwner(petMap, cControlled, attacker, [](WorldObject* target, WorldObject* other)
-                    {
-                        Creature* pet = target->ToCreature();
-                        if (CreatureAI* controlledAI = pet ? pet->AI() : nullptr)
-                            controlledAI->OwnerAttackedBy(other ? other->ToUnit() : nullptr);
-                    });
+                Map::RunOnOwner(petMap, cControlled, attacker, [](WorldObject* target, WorldObject* other)
+                {
+                    Creature* pet = target->ToCreature();
+                    if (CreatureAI* controlledAI = pet ? pet->AI() : nullptr)
+                        controlledAI->OwnerAttackedBy(other ? other->ToUnit() : nullptr);
+                });
     }
 
     //Dont deal damage to unit if .cheat god is enable.
