@@ -1676,6 +1676,8 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
         Clock::time_point const passStart = Clock::now();
         std::atomic<std::size_t> nextTask{0};
 
+        // A query rebuilds an unbalanced tree in place, so the tree is balanced before tasks share it
+        Balance();
         _mapCollisionData.GetDynamicTree().SetDeferWrites(true);
         Acore::MapThreading::ArmChecks();
         _inColourPass.store(true, std::memory_order_relaxed);
