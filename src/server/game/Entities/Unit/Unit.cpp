@@ -1487,16 +1487,33 @@ SpellCastResult Unit::CastSpell(SpellCastTargets const& targets, SpellInfo const
     // A cast by a caster in another task's area during a colour pass (an aura script reacting on its far target,
     // a proc on the target's side, another unit's AI or script) would write the caster: it is queued on the caster's
     // owner instead, the end of the pass, with the targets resolved again by GUID, and reported as SPELL_CAST_OK.
-    // The triggering aura effect is not kept (its owner may delete it in its own update before then); the original
-    // caster it implied is. Item use never comes here: it prepares its spell itself, on the player's own task.
+    // The triggering aura effect is found again by its owner, spell, caster and index (its owner may delete it in its
+    // own update before then), so the spell still knows what triggered it; the original caster it implied is kept.
+    // Item use never comes here: it prepares its spell itself, on the player's own task.
     if (Map* map = FindMap(); map && map->InColourPass() && !Acore::MapThreading::CanChange(this))
     {
         std::optional<CustomSpellValues> values;
         if (value)
             values = *value;
 
+        struct TriggeringAura
+        {
+            ObjectGuid ownerGuid;
+            ObjectGuid casterGuid;
+            ObjectGuid castItemGuid;
+            uint32 spellId = 0;
+            uint8 effIndex = 0;
+        };
+        std::optional<TriggeringAura> triggering;
+        if (triggeredByAura)
+        {
+            Aura const* aura = triggeredByAura->GetBase();
+            triggering = TriggeringAura{ aura->GetOwner()->GetGUID(), aura->GetCasterGUID(), aura->GetCastItemGUID(),
+                aura->GetId(), uint8(triggeredByAura->GetEffIndex()) };
+        }
+
         map->RunOnOwner(this, [castTargets = targets, spellInfo, values = std::move(values), triggerFlags, originalCaster,
-            castItemGuid = castItem ? castItem->GetGUID() : ObjectGuid::Empty](WorldObject* target) mutable
+            castItemGuid = castItem ? castItem->GetGUID() : ObjectGuid::Empty, triggering](WorldObject* target) mutable
         {
             Unit* caster = target->ToUnit();
             if (!caster || !caster->IsInWorld())
@@ -1515,7 +1532,18 @@ SpellCastResult Unit::CastSpell(SpellCastTargets const& targets, SpellInfo const
                     return;
             }
 
-            caster->CastSpell(castTargets, spellInfo, values ? &*values : nullptr, triggerFlags, item, nullptr, originalCaster);
+            AuraEffect const* auraEffect = nullptr;
+            if (triggering)
+            {
+                WorldObject* owner = caster->GetMap()->FindObjectForDeferredOp(triggering->ownerGuid);
+                Unit* auraOwner = owner && owner->IsInWorld() ? owner->ToUnit() : nullptr;
+                if (Aura* aura = auraOwner ? auraOwner->GetOwnedAura(triggering->spellId, triggering->casterGuid,
+                    triggering->castItemGuid) : nullptr)
+                    auraEffect = aura->GetEffect(triggering->effIndex);
+            }
+
+            caster->CastSpell(castTargets, spellInfo, values ? &*values : nullptr, triggerFlags, item, auraEffect,
+                originalCaster);
         });
         return SPELL_CAST_OK;
     }
