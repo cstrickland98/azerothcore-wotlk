@@ -2437,8 +2437,17 @@ private:
     [[nodiscard]] uint32 GetCombatRatingDamageReduction(CombatRating cr, float rate, float cap, uint32 damage) const;
 
     void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target);
+    // Called at the end of every update. Other tasks build this unit's values only on a map that updates in colour
+    // passes (a per-map constant), so only there is the lock taken.
     void InvalidateValuesUpdateCache()
     {
+        Map const* map = FindMap();
+        if (map && !map->UpdatesInColourPasses())
+        {
+            _valuesUpdateCache.clear();
+            return;
+        }
+
         std::lock_guard<Acore::SpinLock> guard(_valuesUpdateCacheLock);
         _valuesUpdateCache.clear();
     }
