@@ -3010,13 +3010,18 @@ bool Spell::ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit)
 
     RollHitResult(*target, effectUnit, false);
 
-    if (m_powerRefundHeldBack && target->targetGUID == m_targets.GetUnitTargetGUID())
+    if ((m_powerRefundHeldBack || m_runePowerHeldBack) && target->targetGUID == m_targets.GetUnitTargetGUID())
     {
-        m_powerRefundHeldBack = false;
         SpellMissInfo const missInfo = target->missCondition;
-        if (missInfo != SPELL_MISS_NONE && missInfo != SPELL_MISS_BLOCK && missInfo != SPELL_MISS_ABSORB &&
-            missInfo != SPELL_MISS_REFLECT)
+        bool const missed = missInfo != SPELL_MISS_NONE && missInfo != SPELL_MISS_BLOCK &&
+            missInfo != SPELL_MISS_ABSORB && missInfo != SPELL_MISS_REFLECT;
+        if (m_powerRefundHeldBack && missed)
             RefundHeldBackPower();
+        if (m_runePowerHeldBack)
+            ResolveHeldBackRunePower(!missed);
+
+        m_powerRefundHeldBack = false;
+        m_runePowerHeldBack = false;
     }
 
     // as HandleLaunchPhase()
@@ -6040,8 +6045,13 @@ void Spell::TakePower()
                     if (ihit->targetGUID == targetGUID)
                     {
                         // charged in full: the roll, made when the target is processed, refunds a miss
-                        if (ihit->rollsHeldBack && PowerType != POWER_RUNE)
-                            m_powerRefundHeldBack = true;
+                        if (ihit->rollsHeldBack)
+                        {
+                            if (PowerType == POWER_RUNE)
+                                m_runePowerHeldBack = true;
+                            else
+                                m_powerRefundHeldBack = true;
+                        }
 
                         if (ihit->missCondition != SPELL_MISS_NONE && ihit->missCondition != SPELL_MISS_BLOCK && ihit->missCondition != SPELL_MISS_ABSORB && ihit->missCondition != SPELL_MISS_REFLECT)
                         {
@@ -6215,6 +6225,7 @@ void Spell::TakeRunePower(bool didHit)
             player->SetRuneCooldown(i, didHit ? player->GetRuneBaseCooldown(i, false) : uint32(RUNE_MISS_COOLDOWN));
             player->SetLastUsedRune(rune);
             runeCost[rune]--;
+            m_heldBackSpentRunes |= uint8(1 << i);
         }
     }
 
@@ -6236,8 +6247,11 @@ void Spell::TakeRunePower(bool didHit)
                     if (!loop)
                         runeCost[player->GetBaseRune(i)]--;
 
+                    m_heldBackSpentRunes |= uint8(1 << i);
                     // keep Death Rune type if missed
-                    if (didHit)
+                    if (m_runePowerHeldBack)
+                        m_heldBackDeathRunes |= uint8(1 << i);
+                    else if (didHit)
                         player->RestoreBaseRune(i);
 
                     if (runeCost[RUNE_DEATH] == 0)
@@ -6248,7 +6262,34 @@ void Spell::TakeRunePower(bool didHit)
     }
 
     // you can gain some runic power when use runes
-    if (didHit)
+    if (didHit && !m_runePowerHeldBack)
+        if (int32 rp = int32(runeCostData->runePowerGain * sWorld->getRate(RATE_POWER_RUNICPOWER_INCOME)))
+            player->ModifyPower(POWER_RUNIC_POWER, int32(rp));
+}
+
+// The rest of TakeRunePower for an explicit target whose hit roll was held back: the runes were spent as on a hit
+void Spell::ResolveHeldBackRunePower(bool didHit)
+{
+    Player* player = m_caster->ToPlayer();
+    if (!player || !player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY))
+        return;
+
+    if (!didHit)
+    {
+        for (uint8 i = 0; i < MAX_RUNES; ++i)
+            if ((m_heldBackSpentRunes & (1 << i)) && player->GetRuneCooldown(i) > RUNE_MISS_COOLDOWN)
+                player->SetRuneCooldown(i, RUNE_MISS_COOLDOWN);
+
+        player->ResyncRunes(MAX_RUNES);
+        return;
+    }
+
+    for (uint8 i = 0; i < MAX_RUNES; ++i)
+        if ((m_heldBackDeathRunes & (1 << i)) && player->GetCurrentRune(i) == RUNE_DEATH)
+            player->RestoreBaseRune(i);
+
+    SpellRuneCostEntry const* runeCostData = sSpellRuneCostStore.LookupEntry(m_spellInfo->RuneCostID);
+    if (runeCostData)
         if (int32 rp = int32(runeCostData->runePowerGain * sWorld->getRate(RATE_POWER_RUNICPOWER_INCOME)))
             player->ModifyPower(POWER_RUNIC_POWER, int32(rp));
 }

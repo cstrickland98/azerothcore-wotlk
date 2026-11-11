@@ -728,12 +728,16 @@ public:
     int8 m_comboPointsAtCast = -1;
     ObjectGuid m_comboTargetAtCast;
     // Work held back with a target's rolls (TargetInfo::rollsHeldBack) and done once they are made: the explicit
-    // target's redirection (spell magnet, Intervene), the initial threat of HandleThreatSpells and the power a
-    // missed explicit target refunds (TakePower)
+    // target's redirection (spell magnet, Intervene), the initial threat of HandleThreatSpells, the power a
+    // missed explicit target refunds (TakePower), and for runes what TakeRunePower does only on a hit: the death
+    // runes it turns back to their base type and the runic power, or on a miss the shorter rune cooldown
     bool m_redirectHeldBack = false;
     bool m_heldBackThreatPending = false;
     float m_heldBackThreat = 0.0f;
     bool m_powerRefundHeldBack = false;
+    bool m_runePowerHeldBack = false;
+    uint8 m_heldBackSpentRunes = 0;
+    uint8 m_heldBackDeathRunes = 0;
     bool m_needComboPoints;
     uint8 m_applyMultiplierMask;
     float m_damageMultipliers[3];
@@ -817,6 +821,7 @@ public:
     void RollHitResult(TargetInfo& targetInfo, Unit* target, bool atCollection);
     bool ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit);
     void RefundHeldBackPower();
+    void ResolveHeldBackRunePower(bool didHit);
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);
