@@ -917,15 +917,22 @@ Unit* Spell::GetExplicitTargetRedirect(Unit* target)
 }
 
 // True when, in a colour pass of the caster's map, the running grid task may not work out obj's hit: obj is outside
-// the area the task may change, or the hit would run aura scripts that must not run in a colour pass
+// the area the task may change, or the hit would run aura scripts that must not run in a colour pass. Also for every
+// target, the caster itself included, of a cast whose original caster (an aura-triggered cast's aura caster) the task
+// may not change: the hit roll reads its auras and the effects write it (a proc heal from its shield)
 bool Spell::IsOutsideTaskArea(WorldObject const* obj) const
 {
+    Map* map = m_caster->FindMap();
+    if (!map || !map->InColourPass())
+        return false;
+
+    if (m_originalCaster && m_originalCaster != m_caster && !Acore::MapThreading::CanChange(m_originalCaster))
+        return true;
+
     if (obj == m_caster)
         return false;
 
-    Map* map = m_caster->FindMap();
-    return map && map->InColourPass() &&
-        (!Acore::MapThreading::CanChange(obj) || Acore::MapThreading::IsSerialInteraction(m_caster, obj));
+    return !Acore::MapThreading::CanChange(obj) || Acore::MapThreading::IsSerialInteraction(m_caster, obj);
 }
 
 uint8 Spell::GetImmuneEffectMask(Unit const* target) const
@@ -3114,18 +3121,12 @@ void Spell::_DoAllEffectOnTarget(TargetInfo* target)
     if (!effectUnit && !target->targetGUID.IsPlayer()) // only players may be targeted across maps
         return;
 
-    // a target the caster's map task may not write now, or whose hit runs aura scripts kept out of colour passes:
-    // process it in the end of the pass
-    if (effectUnit && effectUnit != unitCaster)
+    // a target the caster's map task may not write now, or whose hit runs aura scripts kept out of colour passes, or
+    // any target of a cast whose original caster the task may not write: process it in the end of the pass
+    if (effectUnit && IsOutsideTaskArea(effectUnit))
     {
-        Map* map = m_caster->FindMap();
-        if (map && map->InColourPass() &&
-            (!Acore::MapThreading::CanChange(effectUnit)
-                || Acore::MapThreading::IsSerialInteraction(m_caster, effectUnit)))
-        {
-            DeferTargetToPassEnd(target->targetGUID);
-            return;
-        }
+        DeferTargetToPassEnd(target->targetGUID);
+        return;
     }
 
     if (!effectUnit || m_spellInfo->Id == 45927)
