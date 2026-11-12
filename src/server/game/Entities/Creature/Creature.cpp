@@ -2975,9 +2975,19 @@ void Creature::LoadSparringPct()
 /// Send a message to LocalDefense channel for players opposition team in the zone
 void Creature::SendZoneUnderAttackMessage(Player* attacker)
 {
-    WorldPacket data(SMSG_ZONE_UNDER_ATTACK, 4);
-    data << (uint32)GetAreaId();
-    sWorldSessionMgr->SendGlobalMessage(&data, nullptr, (attacker->GetTeamId() == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE));
+    auto send = [areaId = GetAreaId(), team = (attacker->GetTeamId() == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE)]()
+    {
+        WorldPacket data(SMSG_ZONE_UNDER_ATTACK, 4);
+        data << (uint32)areaId;
+        sWorldSessionMgr->SendGlobalMessage(&data, nullptr, team);
+    };
+
+    // The message goes to every session of a team, on any map: from a colour pass, the world thread sends it at the
+    // end of the tick
+    if (Map* map = FindMap(); map && map->InColourPass())
+        sMapMgr->AtTickEnd(send);
+    else
+        send();
 }
 
 /**
