@@ -654,7 +654,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         if (CreatureTemplate const* ci = sObjectMgr->GetCreatureTemplate(e.action.morphOrMount.creature))
                         {
                             CreatureModel const* model = ObjectMgr::ChooseDisplayId(ci);
-                            target->ToCreature()->SetDisplayId(model->CreatureDisplayID, model->DisplayScale);
+                            RunOnTarget(target, nullptr, [displayId = model->CreatureDisplayID, scale = model->DisplayScale](
+                                WorldObject* obj, WorldObject* /*source*/)
+                            {
+                                if (Creature* creature = obj->ToCreature())
+                                    creature->SetDisplayId(displayId, scale);
+                            });
                             LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_MORPH_TO_ENTRY_OR_MODEL: Creature entry {}, GuidLow {} set displayid to {}",
                                       target->GetEntry(), target->GetGUID().ToString(), model->CreatureDisplayID);
                         }
@@ -662,14 +667,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         //if no param1, then use value from param2 (modelId)
                     else
                     {
-                        target->ToCreature()->SetDisplayId(e.action.morphOrMount.model);
+                        RunOnTarget(target, nullptr, [displayId = e.action.morphOrMount.model](WorldObject* obj,
+                            WorldObject* /*source*/)
+                        {
+                            if (Creature* creature = obj->ToCreature())
+                                creature->SetDisplayId(displayId);
+                        });
                         LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_MORPH_TO_ENTRY_OR_MODEL: Creature entry {}, GuidLow {} set displayid to {}",
                                   target->GetEntry(), target->GetGUID().ToString(), e.action.morphOrMount.model);
                     }
                 }
                 else
                 {
-                    target->ToCreature()->DeMorph();
+                    RunOnTarget(target, nullptr, [](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Creature* creature = obj->ToCreature())
+                            creature->DeMorph();
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_MORPH_TO_ENTRY_OR_MODEL: Creature entry {}, GuidLow {} demorphs.",
                               target->GetEntry(), target->GetGUID().ToString());
                 }
@@ -1123,7 +1137,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsUnit(target))
                 {
-                    target->ToUnit()->SetUInt32Value(UNIT_NPC_EMOTESTATE, e.action.emote.emote);
+                    RunOnTarget(target, nullptr, [emote = e.action.emote.emote](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->SetUInt32Value(UNIT_NPC_EMOTESTATE, emote);
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_SET_EMOTE_STATE. Unit {} set emotestate to {}",
                               target->GetGUID().ToString(), e.action.emote.emote);
                 }
@@ -1832,8 +1850,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_ATTACK_STOP:
         {
             for (WorldObject* target : targets)
-                if (Unit* unitTarget = target->ToUnit())
-                    unitTarget->AttackStop();
+                if (target->ToUnit())
+                    RunOnTarget(target, nullptr, [](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->AttackStop();
+                    });
             break;
         }
         case SMART_ACTION_SUMMON_CREATURE:
@@ -2284,7 +2306,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (Creature* npc = target->ToCreature())
                 {
                     std::array<uint32, MAX_EQUIPMENT_ITEMS> slot;
-                    if (int8 equipId = static_cast<int8>(e.action.equip.entry))
+                    int8 const equipId = static_cast<int8>(e.action.equip.entry);
+                    if (equipId)
                     {
                         EquipmentInfo const* eInfo = sObjectMgr->GetEquipmentInfo(npc->GetEntry(), equipId);
                         if (!eInfo)
@@ -2293,16 +2316,25 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             break;
                         }
 
-                        npc->SetCurrentEquipmentId(equipId);
-
                         std::copy(std::begin(eInfo->ItemEntry), std::end(eInfo->ItemEntry), std::begin(slot));
                     }
                     else
                         std::copy(std::begin(e.action.equip.slots), std::end(e.action.equip.slots), std::begin(slot));
 
-                    for (uint32 i = 0; i < MAX_EQUIPMENT_ITEMS; ++i)
-                        if (!e.action.equip.mask || (e.action.equip.mask & (1 << i)))
-                            npc->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + i, slot[i]);
+                    RunOnTarget(npc, nullptr, [slot, equipId, mask = e.action.equip.mask](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        Creature* creature = obj->ToCreature();
+                        if (!creature)
+                            return;
+
+                        if (equipId)
+                            creature->SetCurrentEquipmentId(equipId);
+
+                        for (uint32 i = 0; i < MAX_EQUIPMENT_ITEMS; ++i)
+                            if (!mask || (mask & (1 << i)))
+                                creature->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + i, slot[i]);
+                    });
                 }
             }
             break;
@@ -2417,21 +2449,33 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
                 if (IsCreature(target))
-                    target->ToUnit()->ReplaceAllNpcFlags(NPCFlags(e.action.unitFlag.flag));
+                    RunOnTarget(target, nullptr, [flag = e.action.unitFlag.flag](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->ReplaceAllNpcFlags(NPCFlags(flag));
+                    });
             break;
         }
         case SMART_ACTION_ADD_NPC_FLAG:
         {
             for (WorldObject* target : targets)
                 if (IsCreature(target))
-                    target->ToUnit()->SetNpcFlag(NPCFlags(e.action.unitFlag.flag));
+                    RunOnTarget(target, nullptr, [flag = e.action.unitFlag.flag](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->SetNpcFlag(NPCFlags(flag));
+                    });
             break;
         }
         case SMART_ACTION_REMOVE_NPC_FLAG:
         {
             for (WorldObject* target : targets)
                 if (IsCreature(target))
-                    target->ToUnit()->RemoveNpcFlag(NPCFlags(e.action.unitFlag.flag));
+                    RunOnTarget(target, nullptr, [flag = e.action.unitFlag.flag](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->RemoveNpcFlag(NPCFlags(flag));
+                    });
             break;
         }
         case SMART_ACTION_CROSS_CAST:
@@ -2842,7 +2886,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
                 if (IsUnit(target))
-                    target->ToUnit()->SetPower(Powers(e.action.power.powerType), e.action.power.newPower);
+                    RunOnTarget(target, nullptr, [powerType = e.action.power.powerType, power = e.action.power.newPower](
+                        WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Unit* unitTarget = obj->ToUnit())
+                            unitTarget->SetPower(Powers(powerType), power);
+                    });
             break;
         }
         case SMART_ACTION_ADD_POWER:
