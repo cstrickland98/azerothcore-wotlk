@@ -2387,6 +2387,13 @@ void Map::RemoveFromMap(Transport* obj, bool remove)
     else
         _transports.erase(obj);
 
+    // A static transport sits in a grid like any gameobject. Its free may wait for the end of the map update, and the
+    // grid can unload before that, so it leaves the grid here rather than in its destructor.
+    if (obj->GetParkedByTask())
+        ForgetParkedAdd(obj);
+    else if (obj->IsInGrid())
+        obj->RemoveFromGrid();
+
     obj->ResetMap();
 
     RemoveObjectFromMapUpdateList(obj);
