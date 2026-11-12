@@ -199,6 +199,23 @@ namespace Acore::MapThreading
     // nearby searches, the transport check
     constexpr float FOLDED_UNIT_SEARCH_REACH = 100.0f;
 
+    // Placement rules of Map::BuildGridTasks, kept free of the map so the unit tests can check them.
+    // A controlled unit (pet, guardian, totem, summon, charmed creature or charmed player) too far to run with its
+    // controller root's task still reads and writes the root, so it runs serially, and its group with it.
+    constexpr uint8 ControlledUnitFoldedLane(bool hasControllerRoot, bool canFoldIntoRoot)
+    {
+        return hasControllerRoot && !canFoldIntoRoot ? LANE_CONTROLLER_GROUP : 0;
+    }
+
+    // A formation member runs with its leader's task. The whole formation runs serially when the member stands out of
+    // the leader's reach, or when the leader or the member has a controller root: that one runs with its root's task,
+    // while the other's task also reads and moves it.
+    constexpr bool FormationRunsSerially(bool leaderHasControllerRoot, bool memberHasControllerRoot,
+        bool memberCanFoldIntoLeader)
+    {
+        return leaderHasControllerRoot || memberHasControllerRoot || !memberCanFoldIntoLeader;
+    }
+
     // A number for one update of a map that runs colour passes: never 0, and different for every update of every map,
     // so an object that changes maps cannot match its new map's number by chance (it wraps after 2^32 updates)
     uint32 NewUpdateTick();

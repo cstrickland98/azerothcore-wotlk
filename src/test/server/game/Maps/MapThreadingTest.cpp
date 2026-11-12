@@ -574,6 +574,30 @@ TEST_F(MapThreadingTest, Property_FoldedUnitSearchesStayInOwnedArea)
     EXPECT_GT(accepted, 2000u / 9);
 }
 
+// A controlled unit, charmed players included, runs serially only when it has a root it cannot run with
+TEST_F(MapThreadingTest, ControlledUnitFoldedLane_SerialOnlyOutOfItsRootsReach)
+{
+    using Acore::MapThreading::ControlledUnitFoldedLane;
+    EXPECT_EQ(ControlledUnitFoldedLane(false, false), 0);
+    EXPECT_EQ(ControlledUnitFoldedLane(true, true), 0);
+    EXPECT_EQ(ControlledUnitFoldedLane(true, false), Acore::MapThreading::LANE_CONTROLLER_GROUP);
+}
+
+// A formation runs in its leader's task only when no member is out of reach and neither the leader nor the member is
+// controlled by another unit
+TEST_F(MapThreadingTest, FormationRunsSerially_AnyControllerRootOrMemberOutOfReach)
+{
+    using Acore::MapThreading::FormationRunsSerially;
+    for (bool leaderRoot : { false, true })
+        for (bool memberRoot : { false, true })
+            for (bool inReach : { false, true })
+                EXPECT_EQ(FormationRunsSerially(leaderRoot, memberRoot, inReach), leaderRoot || memberRoot || !inReach)
+                    << "leader root " << leaderRoot << ", member root " << memberRoot << ", in reach " << inReach;
+
+    // The case the leader-only rule missed: a mind-controlled member next to its leader
+    EXPECT_TRUE(FormationRunsSerially(false, true, true));
+}
+
 // Update numbers are never 0 (the stamp of an object never updated) and never repeat
 TEST_F(MapThreadingTest, NewUpdateTick_NeverZeroNeverRepeated)
 {

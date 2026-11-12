@@ -150,13 +150,12 @@ other every update run in one task, or all serially, never in two tasks.
 | Creature that starts a cast or channel with a cast time searching farther than a task owns | serial epilogue from then on, until its AI is set up again | `LANE_SCRIPTED` | |
 | Vehicle base and passengers, nested vehicles included, when any of them is serial | serial epilogue, all of them | `LANE_VEHICLE` | |
 | Controlled unit (pet, guardian, totem, charmed creature, summon) | its controller root's task when it is in the root's grid, or in the root's owned area at least 100 yd (`FOLDED_UNIT_SEARCH_REACH`, about 125 yd with the round corners) from its edge | | `IsInOwnedArea_SearchReachShrinksTheNeighbourHalf`, `Property_FoldedUnitSearchesStayInOwnedArea` |
-| Controlled unit farther from its root, or root of a group with a serial member | serial epilogue, the whole group | `LANE_CONTROLLER_GROUP` | |
+| Controlled unit farther from its root (a charmed player too, in the serial prologue), or root of a group with a serial member | serial epilogue, the whole group | `LANE_CONTROLLER_GROUP` | `ControlledUnitFoldedLane_SerialOnlyOutOfItsRootsReach` |
 | Formation member | its leader's task, under the same distance rule | | as above |
-| Formation member out of its leader's reach, or leader in a controller group | serial epilogue, the whole formation | `LANE_FORMATION` | |
+| Formation member out of its leader's reach, or leader or member in a controller group | serial epilogue, the whole formation | `LANE_FORMATION` | `FormationRunsSerially_AnyControllerRootOrMemberOutOfReach` |
 | Anything else | its own grid's task: a player's grid from its position, others' from their cell | | `IsInOwnedArea_MatchesIsWritableOfThatTask` |
 
-Known gaps: a charmed player out of its charmer's reach still runs in its own grid's task, and a formation member
-with its own controller root runs in that root's task while its leader's task also touches it.
+The rules are `Acore::MapThreading::ControlledUnitFoldedLane` and `FormationRunsSerially`; no known gaps.
 
 ## Who needs to know what
 

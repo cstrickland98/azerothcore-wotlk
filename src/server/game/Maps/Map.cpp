@@ -1165,8 +1165,7 @@ Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
     // A pet, guardian, totem, summon or charmed unit runs with its root, so their writes to each other stay inside
     // one task. Write permission stays positional: it joins the root's task only when it stands in that task's owned
     // area, and the task checks that again when it reaches it (Acore::MapThreading::ClaimUpdate). It must stand far
-    // enough inside that area for its own searches to stay in it. Farther away it runs serially (BuildGridTasks); only
-    // a charmed player still runs in its own grid's task then.
+    // enough inside that area for its own searches to stay in it. Farther away it runs serially (BuildGridTasks).
     int32 rootX = 0;
     int32 rootY = 0;
     if (root && CanFoldInto(obj, root) && GetObjectGridCoord(root, rootX, rootY))
@@ -1237,9 +1236,10 @@ void Map::BuildGridTasks(bool fullTick)
                 NoteSerialLaneGroups(obj);
 
             // Leader and members read each other's movement and unit state, so members run with the leader's task;
-            // a member out of its reach, or a leader in a controller group, runs the whole formation serially
+            // a member out of its reach, or a leader or member in a controller group, runs the whole formation serially
             if (Unit const* leader = FindFormationLeader(obj))
-                if (FindControllerRoot(leader) || !CanFoldInto(obj, leader))
+                if (Acore::MapThreading::FormationRunsSerially(FindControllerRoot(leader) != nullptr,
+                        FindControllerRoot(obj) != nullptr, CanFoldInto(obj, leader)))
                     _serialLaneGroups.insert(obj->ToCreature()->GetFormation());
         }
     }
@@ -1250,9 +1250,11 @@ void Map::BuildGridTasks(bool fullTick)
         if (!player || !player->IsInWorld())
             continue;
 
+        // A charmed player too far from its charmer runs serially, like a controlled creature
         Unit const* const root = FindControllerRoot(player);
         if (fullTick)
-            player->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, GetFoldedLaneReasons(player, root));
+            player->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, GetFoldedLaneReasons(player, root)
+                | Acore::MapThreading::ControlledUnitFoldedLane(root != nullptr, root && CanFoldInto(player, root)));
 
         MapGridTask* task = player->IsSerialLane() ? nullptr : GetUpdateTask(player, root);
         if (task)
@@ -1280,12 +1282,10 @@ void Map::BuildGridTasks(bool fullTick)
 
             // Transports have a lane of their own (Acore::MapThreading::LANE_TRANSPORT)
             Unit const* const root = FindControllerRoot(obj);
-            uint8 folded = GetFoldedLaneReasons(obj, root);
             // A unit too far to run with its root still reads and writes it (spell mods, owner state), so it runs
             // serially, and other tasks queue their work on it
-            if (root && !CanFoldInto(obj, root))
-                folded |= Acore::MapThreading::LANE_CONTROLLER_GROUP;
-
+            uint8 const folded = GetFoldedLaneReasons(obj, root)
+                | Acore::MapThreading::ControlledUnitFoldedLane(root != nullptr, root && CanFoldInto(obj, root));
             obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, folded);
 
             Unit const* const taskRoot = root ? root : FindFormationLeader(obj);
