@@ -130,6 +130,45 @@ namespace
         });
     }
 
+    // One creature a SmartAI summon row spawns: where, and whom it attacks once summoned
+    struct PlannedSummon
+    {
+        Position pos;
+        bool nextToSummonerAtZero;  // the x, y, z overload, where (0, 0, 0) means a point next to the summoner
+        bool personalSpawn;
+        ObjectGuid attack;
+    };
+
+    // Spawns each planned summon for summoner and starts its attack. A summon in the serial lane starts it at the end
+    // of the colour pass, after its IsSummonedBy (Map::SummonCreature); otherwise it is a direct call.
+    void SpawnPlannedSummons(WorldObject* summoner, std::vector<PlannedSummon> const& plans, uint32 entry,
+        TempSummonType type, uint32 duration)
+    {
+        for (PlannedSummon const& plan : plans)
+        {
+            TempSummon* summon = plan.nextToSummonerAtZero
+                ? summoner->SummonCreature(entry, plan.pos.GetPositionX(), plan.pos.GetPositionY(),
+                    plan.pos.GetPositionZ(), plan.pos.GetOrientation(), type, duration, nullptr, plan.personalSpawn)
+                : summoner->SummonCreature(entry, plan.pos, type, duration, 0, nullptr, plan.personalSpawn);
+            if (!summon || !plan.attack)
+                continue;
+
+            auto attack = [](WorldObject* obj, WorldObject* other)
+            {
+                Creature* creature = obj->ToCreature();
+                Unit* victim = other ? other->ToUnit() : nullptr;
+                if (creature && victim)
+                    creature->AI()->AttackStart(victim);
+            };
+
+            WorldObject* victim = summon->GetMap()->FindObjectForDeferredOp(plan.attack);
+            if (summon->IsSerialLane())
+                summon->GetMap()->RunOnOwnerAtPassEnd(summon, victim, attack);
+            else
+                attack(summon, victim);
+        }
+    }
+
     // Stores a copy of targets as list id of a target running SmartAI or SmartGameObjectAI
     void StoreTargetListOn(WorldObject* target, ObjectVector const& targets, uint32 id)
     {
@@ -1201,8 +1240,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
             for (WorldObject* target : targets)
                 if (IsCreature(target))
-                    if (target->ToCreature()->IsAIEnabled)
-                        target->ToCreature()->AI()->EnterEvadeMode();
+                    RunOnTarget(target, nullptr, [](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Creature* creature = obj->ToCreature(); creature && creature->IsAIEnabled)
+                            creature->AI()->EnterEvadeMode();
+                    });
 
             break;
         }
@@ -1803,58 +1845,58 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 break;
 
             bool personalSpawn = flags.HasFlag(SmartActionSummonCreatureFlags::PersonalSpawn);
+            uint32 const attackInvoker = e.action.summonCreature.attackInvoker;
+            bool const attackScriptOwner = e.action.summonCreature.attackScriptOwner;
+            // the invoker when the row says so and there is one, else the script owner when the row says so
+            ObjectGuid const invokerOrOwner = (unit && attackInvoker) ? unit->GetGUID()
+                : (me && attackScriptOwner) ? me->GetGUID() : ObjectGuid::Empty;
 
+            std::vector<PlannedSummon> plans;
             if (e.GetTargetType() == SMART_TARGET_RANDOM_POINT)
             {
                 float range = (float)e.target.randomPoint.range;
-                Position randomPoint;
                 Position srcPos = { e.target.x, e.target.y, e.target.z, e.target.o };
                 for (uint32 i = 0; i < e.target.randomPoint.amount; i++)
                 {
-                    if (e.target.randomPoint.self > 0)
-                        randomPoint = me->GetRandomPoint(me->GetPosition(), range);
-                    else
-                        randomPoint = me->GetRandomPoint(srcPos, range);
-                    if (Creature* summon = summoner->SummonCreature(e.action.summonCreature.creature, randomPoint, (TempSummonType)e.action.summonCreature.type, e.action.summonCreature.duration, 0, nullptr, personalSpawn))
-                    {
-                        if (unit && e.action.summonCreature.attackInvoker)
-                            summon->AI()->AttackStart(unit);
-                        else if (me && e.action.summonCreature.attackScriptOwner)
-                            summon->AI()->AttackStart(me);
-                    }
+                    Position randomPoint = e.target.randomPoint.self > 0 ? me->GetRandomPoint(me->GetPosition(), range)
+                        : me->GetRandomPoint(srcPos, range);
+                    plans.push_back({ randomPoint, false, personalSpawn, invokerOrOwner });
                 }
-                break;
             }
-
-            float x, y, z, o;
-            for (WorldObject* target : targets)
+            else
             {
-                target->GetPosition(x, y, z, o);
-                x += e.target.x;
-                y += e.target.y;
-                z += e.target.z;
-                o += e.target.o;
-                if (Creature* summon = summoner->SummonCreature(e.action.summonCreature.creature, x, y, z, o, (TempSummonType)e.action.summonCreature.type, e.action.summonCreature.duration, nullptr, personalSpawn))
+                float x, y, z, o;
+                for (WorldObject* target : targets)
                 {
-                    if (e.action.summonCreature.attackInvoker == 2) // pussywizard: proper attackInvoker implementation
-                        summon->AI()->AttackStart(unit);
-                    else if (e.action.summonCreature.attackInvoker)
-                        summon->AI()->AttackStart(target->ToUnit());
-                    else if (me && e.action.summonCreature.attackScriptOwner)
-                        summon->AI()->AttackStart(me);
+                    target->GetPosition(x, y, z, o);
+                    x += e.target.x;
+                    y += e.target.y;
+                    z += e.target.z;
+                    o += e.target.o;
+
+                    ObjectGuid attack;
+                    if (attackInvoker == 2) // pussywizard: proper attackInvoker implementation
+                        attack = unit ? unit->GetGUID() : ObjectGuid::Empty;
+                    else if (attackInvoker)
+                        attack = target->IsUnit() ? target->GetGUID() : ObjectGuid::Empty;
+                    else if (me && attackScriptOwner)
+                        attack = me->GetGUID();
+
+                    plans.push_back({ Position(x, y, z, o), true, personalSpawn, attack });
                 }
+
+                if (e.GetTargetType() == SMART_TARGET_POSITION)
+                    plans.push_back({ Position(e.target.x, e.target.y, e.target.z, e.target.o), true, false,
+                        invokerOrOwner });
             }
 
-            if (e.GetTargetType() != SMART_TARGET_POSITION)
-                break;
-
-            if (Creature* summon = summoner->SummonCreature(e.action.summonCreature.creature, e.target.x, e.target.y, e.target.z, e.target.o, (TempSummonType)e.action.summonCreature.type, e.action.summonCreature.duration))
+            // The summoner can be the invoker, which may stand in another grid task's area: it summons on its task
+            RunOnTarget(summoner, nullptr, [plans = std::move(plans), entry = e.action.summonCreature.creature,
+                type = (TempSummonType)e.action.summonCreature.type, duration = e.action.summonCreature.duration](
+                WorldObject* obj, WorldObject* /*source*/)
             {
-                if (unit && e.action.summonCreature.attackInvoker)
-                    summon->AI()->AttackStart(unit);
-                else if (me && e.action.summonCreature.attackScriptOwner)
-                    summon->AI()->AttackStart(me);
-            }
+                SpawnPlannedSummons(obj, plans, entry, type, duration);
+            });
             break;
         }
         case SMART_ACTION_SUMMON_GO:

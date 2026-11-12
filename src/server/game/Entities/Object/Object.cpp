@@ -2448,6 +2448,29 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
         return nullptr;
     }
 
+    // In a colour pass the summoner's JustSummoned and the summon's IsSummonedBy run at the end of the pass when the
+    // pass may not run that code: a summon in the serial lane (a script not on the allowlist), or a summoner the
+    // running task may not change. The units around the summon are notified right after, as below.
+    if (GetPassScratch() && (summon->IsSerialLane() || (summoner && !Acore::MapThreading::CanChange(summoner))))
+    {
+        RunOnOwnerAtPassEnd(summon, [this](WorldObject* obj)
+        {
+            Creature* creature = obj->ToCreature();
+            TempSummon* deferred = creature ? creature->ToTempSummon() : nullptr;
+            if (!deferred || !deferred->IsInWorld())
+                return;
+
+            deferred->InitSummon();
+            if (deferred->IsInWorld())
+            {
+                Acore::AIRelocationNotifier notifier(*deferred, true);
+                Cell::VisitObjects(deferred, notifier, GetVisibilityRange());
+            }
+        });
+
+        return summon;
+    }
+
     summon->InitSummon();
 
     // Parked by a grid task (AddToMap outside its owned area): the units around it may belong to another task, and
