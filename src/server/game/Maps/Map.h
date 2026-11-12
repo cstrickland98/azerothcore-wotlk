@@ -450,6 +450,11 @@ public:
     // Applies obj's lane change (WorldObject::SetLaneReasons) at the end of the running colour pass, in grid order
     // with the pass's other queued work; at once outside a pass
     void LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons);
+    // After obj's own lane changed, outside a pass: when obj is now serial and its controller group root is not, the
+    // root joins the serial lane at once (LANE_CONTROLLER_GROUP) instead of on the next full tick. Between full ticks
+    // only players are placed, with the lanes the last full tick gave them, so a player whose pet turned serial (a
+    // summon, a new AI) would otherwise keep running its code, which reaches the pet directly, in a colour pass.
+    void FoldSerialControllerRoot(WorldObject* obj);
 
     // some calls like isInWater should not use vmaps due to processor power
     // can return INVALID_HEIGHT if under z+2 z coord not found height

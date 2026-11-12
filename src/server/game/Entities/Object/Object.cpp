@@ -1303,7 +1303,12 @@ void WorldObject::SetLaneReasons(uint8 mask, uint8 reasons)
     if (map && map == Acore::MapThreading::Current().map && IsInWorld())
         map->LatchLaneReasons(this, mask, reasons);
     else
+    {
         ApplyLaneReasons(mask, reasons);
+        // Not from another thread while the object's map runs a pass: its next full tick folds the group
+        if (map && !map->InColourPass())
+            map->FoldSerialControllerRoot(this);
+    }
 }
 
 void WorldObject::AddToWorld()

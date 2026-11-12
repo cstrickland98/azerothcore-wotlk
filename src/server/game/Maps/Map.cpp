@@ -912,20 +912,41 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn, st
     scratch->deferred.push_back({ target, std::move(fn) });
 }
 
+namespace
+{
+    Unit const* FindControllerRoot(WorldObject const* obj);
+}
+
 void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
 {
     MapWorkerScratch* scratch = GetPassScratch();
     if (!scratch)
     {
         obj->ApplyLaneReasons(mask, reasons);
+        FoldSerialControllerRoot(obj);
         return;
     }
 
     obj->NoteLatchedLaneReasons(mask, reasons);
-    scratch->deferred.push_back({ obj->GetGUID(), [mask, reasons](WorldObject* target)
+    scratch->deferred.push_back({ obj->GetGUID(), [this, mask, reasons](WorldObject* target)
     {
         target->ApplyLatchedLaneReasons(mask, reasons);
+        FoldSerialControllerRoot(target);
     } });
+}
+
+void Map::FoldSerialControllerRoot(WorldObject* obj)
+{
+    if (!_colourPasses || !obj->IsSerialLane() || !obj->IsInWorld())
+        return;
+
+    Unit const* const root = FindControllerRoot(obj);
+    if (!root || root->IsSerialLane())
+        return;
+
+    if (WorldObject* const rootObj = FindObjectForDeferredOp(root->GetGUID()))
+        rootObj->ApplyLaneReasons(Acore::MapThreading::LANE_CONTROLLER_GROUP,
+            Acore::MapThreading::LANE_CONTROLLER_GROUP);
 }
 
 void Map::AtPassEnd(std::function<void()> fn, std::source_location site)
