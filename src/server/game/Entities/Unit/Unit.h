@@ -2165,7 +2165,8 @@ public:
     }
 
     [[nodiscard]] Vehicle* GetVehicle()   const { return m_vehicle; }
-    bool IsOnVehicle(Unit const* vehicle) const { return m_vehicle && m_vehicle == vehicle->GetVehicleKit(); }
+    // Through this unit's own vehicle, so a far vehicle unit's kit is not read (the base of a vehicle never changes)
+    bool IsOnVehicle(Unit const* vehicle) const { return m_vehicle && GetVehicleBase() == vehicle; }
     [[nodiscard]] Unit* GetVehicleBase()  const;
     [[nodiscard]] Creature* GetVehicleCreatureBase() const;
 
