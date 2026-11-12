@@ -1576,6 +1576,38 @@ namespace
     // A random-range timed action list call over more ids than this counts as not certified
     constexpr uint32 TIMED_ACTION_LIST_RANGE = 64;
 
+    bool AreRowsCertified(SmartAIEventList const& rows, uint32 depth);
+
+    // A creature a row summons enters the world inside the pass, so its AI's InitializeAI runs there before its own
+    // lane applies, and its summon hooks run there when that lane is clear. The row is certified only when that AI
+    // would be: a certified script or none, template spells inside the owned area, certified SmartAI rows. SmartAI rows
+    // are followed as deep as timed action lists.
+    bool IsSummonedTemplateCertified(CreatureTemplate const& creatureTemplate, uint32 depth)
+    {
+        if (creatureTemplate.ScriptID && !Acore::MapThreading::IsNamedScriptCertified(
+                Acore::MapThreading::NamedScriptKind::Creature, sObjectMgr->GetScriptName(creatureTemplate.ScriptID)))
+            return false;
+
+        for (uint32 const spellId : creatureTemplate.spells)
+            if (spellId && SearchesBeyondOwnedArea(spellId, 0))
+                return false;
+
+        if (creatureTemplate.AIName != "SmartAI")
+            return true;
+
+        if (depth >= TIMED_ACTION_LIST_DEPTH)
+            return false;
+
+        return AreRowsCertified(sSmartScriptMgr->GetScript(int32(creatureTemplate.Entry), SMART_SCRIPT_TYPE_CREATURE),
+            depth + 1);
+    }
+
+    bool IsSummonedEntryCertified(uint32 entry, uint32 depth)
+    {
+        CreatureTemplate const* creatureTemplate = sObjectMgr->GetCreatureTemplate(entry);
+        return !creatureTemplate || IsSummonedTemplateCertified(*creatureTemplate, depth);
+    }
+
     bool AreRowsCertified(SmartAIEventList const& rows, uint32 depth)
     {
         auto const isListCertified = [depth](uint32 id)
@@ -1610,6 +1642,10 @@ namespace
                     break;
                 case SMART_ACTION_CALL_TIMED_ACTIONLIST:
                     if (!isListCertified(row.action.timedActionList.id))
+                        return false;
+                    break;
+                case SMART_ACTION_SUMMON_CREATURE:
+                    if (!IsSummonedEntryCertified(row.action.summonCreature.creature, depth))
                         return false;
                     break;
                 case SMART_ACTION_CALL_RANDOM_TIMED_ACTIONLIST:
@@ -1653,6 +1689,11 @@ bool Acore::MapThreading::IsNamedScriptCertified(NamedScriptKind kind, std::stri
 bool Acore::MapThreading::AreSmartRowsCertified(SmartAIEventList const& rows)
 {
     return AreRowsCertified(rows, 0);
+}
+
+bool Acore::MapThreading::IsSummonedCreatureCertified(CreatureTemplate const& creatureTemplate)
+{
+    return IsSummonedTemplateCertified(creatureTemplate, 0);
 }
 
 bool Acore::MapThreading::SpellSearchesBeyondOwnedArea(uint32 spellId)

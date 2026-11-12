@@ -41,7 +41,7 @@ Every rule, check and error ID below cites one of these.
 | I8 | Other maps, and world-thread-only managers, are changed only on the world thread (`AtTickEnd`). |
 | I9 | Shared mutable state (containers on shared objects, statics, singletons) is owner-only, `Acore::Synchronized<T>`, or written only on the world thread outside map updates. |
 | I10 | Locks nest by tier (group, then link, then leaf). No game code runs under a link or leaf lock; the group lock is held only to copy member GUIDs. |
-| I11 | Scripts under `src/server/scripts/` use no threading API. They run in a serial step, as on one thread. |
+| I11 | Scripts under `src/server/scripts/` use no threading API. They run in a serial step, as on one thread, unless the allowlist certifies them (a certified script writes only its own creature). |
 | I12 | Queued work runs in grid order, never in the order workers happened to finish. |
 
 ## Lane order
@@ -157,11 +157,25 @@ other every update run in one task, or all serially, never in two tasks.
 
 The rules are `Acore::MapThreading::ControlledUnitFoldedLane` and `FormationRunsSerially`; no known gaps.
 
+### Work a colour pass hands on
+
+Besides the generic `RunOnOwner` and replay paths, these sites hold part of their work back in a colour pass. At
+one thread per map each runs in place, as upstream.
+
+| Site | In a colour pass | Runs | Unit test |
+|---|---|---|---|
+| `Map::SummonCreature` | a summon whose new AI is serial-only (its lane as it will be at the end of the pass, `GetLaneReasonsAtPassEnd`), or a summoner the task may not change: `InitSummon` (the summoner's `JustSummoned`, the summon's `IsSummonedBy`) and the notification of the units around it | end of pass | `LatchedLane_VisibleAtPassEndBeforeItApplies` |
+| SmartAI `SUMMON_CREATURE` | the summon's attack, when the summon is serial-only as above; the row itself counts as certified only when the summoned creature's AI would be (`IsSummonedCreatureCertified`), since its `InitializeAI` runs in the pass | end of pass, after `InitSummon` | `SummonedCreature_CertifiedOnlyWithACertifiedAI` |
+| `Creature::CallForHelp` | a search wider than the reach | end of pass | |
+| `CallOfHelpCreatureInRangeDo` | engaging, when the task may not change the helper or the enemy | end of pass | |
+| `Creature::SendZoneUnderAttackMessage` | the message to every player of the other team | end of tick (`AtTickEnd`) | |
+| SmartAI actions that write their targets | each target's write, through `RunOnTarget` in `SmartScript.cpp` (`RunOnOwner` when the task may not change it) | now, or end of pass | |
+
 ## Who needs to know what
 
 | Contributor | Needs to know |
 |---|---|
-| Boss or quest script writer | Your script runs in a serial step. Store `ObjectGuid` across updates, not pointers. Capturing `this` in your own events and scheduler is fine. No threading API in scripts (MT080). |
+| Boss or quest script writer | Your script runs in a serial step (unless it is on the allowlist). Store `ObjectGuid` across updates, not pointers. Capturing `this` in your own events and scheduler is fine. No threading API in scripts (MT080). |
 | SmartAI or DB editor | Nothing. `.debug threading <creature>` shows whether a creature runs in colour passes, and why not. |
 | Spell fixer | Same as script writers. A spell script makes its interactions run serially unless it is on the allowlist. |
 | Core developer | The three questions and the matrix above. Predicates `CanChange`, `CanReadContainers`. Verbs `RunOnOwner`, `AtPassEnd`, `AtTickEnd`, `DeferDelete`. `ACORE_ASSERT_OWNED`, `Acore::Synchronized<T>`, the allowlist. |

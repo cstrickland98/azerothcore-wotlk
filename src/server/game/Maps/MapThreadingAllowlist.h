@@ -25,6 +25,7 @@
 
 class Creature;
 class GameObject;
+struct CreatureTemplate;
 
 // Code certified to run inside a colour pass of a map updated by several threads (see MapThreading.h).
 // A SmartAI creature whose rows all use certified action, event and target types can run in a colour pass; any
@@ -202,8 +203,14 @@ namespace Acore::MapThreading
 
     // Whether every row may run inside a colour pass: its event, action and target types are certified, it casts no
     // spell that searches farther than a grid task owns, and so are the rows of the timed action lists it starts,
-    // followed two lists deep (a deeper list counts as not certified)
+    // followed two lists deep (a deeper list counts as not certified). A row that summons a creature also needs that
+    // creature's AI to be certified (IsSummonedCreatureCertified).
     bool AreSmartRowsCertified(SmartAIEventList const& rows);
+
+    // Whether a creature summoned inside a colour pass may run its AI there: its InitializeAI runs in the pass before
+    // its own lane applies. True for a certified script or none, template spells that stay inside the owned area, and
+    // certified SmartAI rows (followed as deep as timed action lists).
+    bool IsSummonedCreatureCertified(CreatureTemplate const& creatureTemplate);
 
     // The lane reasons a creature's or gameobject's scripts give it (LANE_SCRIPTED, LANE_SMART_ROWS), worked out once
     // its AI is set up. A creature template spell that searches farther than a grid task owns counts as LANE_SCRIPTED. scriptedAI: the AI came from a script (ScriptName, an AllCreatureScript or

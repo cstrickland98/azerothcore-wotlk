@@ -1312,6 +1312,10 @@ void WorldObject::AddToWorld()
     // In the world the position decides who owns it. Cleared after Object::AddToWorld, so the adding task still owns
     // the object up to the moment it is in the world
     _outOfWorldOwnerTask = 0;
+    // A change latched before the object last left the world never reached it (its end-of-pass step finds the object
+    // by GUID in the world)
+    _latchedLaneMask = 0;
+    _latchedLaneReasons = 0;
 #ifdef ACORE_DRAIN_BACKSTOP
     _enteredWorld = true;
 #endif
@@ -2449,9 +2453,11 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonPropert
     }
 
     // In a colour pass the summoner's JustSummoned and the summon's IsSummonedBy run at the end of the pass when the
-    // pass may not run that code: a summon in the serial lane (a script not on the allowlist), or a summoner the
-    // running task may not change. The units around the summon are notified right after, as below.
-    if (GetPassScratch() && (summon->IsSerialLane() || (summoner && !Acore::MapThreading::CanChange(summoner))))
+    // pass may not run that code: a summon in the serial lane (a script not on the allowlist; its AI chose that lane
+    // in AddToMap, and it applies at the end of the pass), or a summoner the running task may not change. The units
+    // around the summon are notified right after, as below.
+    if (GetPassScratch() && (summon->GetLaneReasonsAtPassEnd() ||
+        (summoner && !Acore::MapThreading::CanChange(summoner))))
     {
         RunOnOwnerAtPassEnd(summon, [this](WorldObject* obj)
         {

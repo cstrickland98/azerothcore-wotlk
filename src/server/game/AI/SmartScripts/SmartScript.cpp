@@ -139,8 +139,9 @@ namespace
         ObjectGuid attack;
     };
 
-    // Spawns each planned summon for summoner and starts its attack. A summon in the serial lane starts it at the end
-    // of the colour pass, after its IsSummonedBy (Map::SummonCreature); otherwise it is a direct call.
+    // Spawns each planned summon for summoner and starts its attack. A summon in the serial lane (as it will be at the
+    // end of the colour pass: its new AI's lane applies then) starts it at the end of the pass, after its
+    // IsSummonedBy (Map::SummonCreature); otherwise it is a direct call.
     void SpawnPlannedSummons(WorldObject* summoner, std::vector<PlannedSummon> const& plans, uint32 entry,
         TempSummonType type, uint32 duration)
     {
@@ -162,7 +163,7 @@ namespace
             };
 
             WorldObject* victim = summon->GetMap()->FindObjectForDeferredOp(plan.attack);
-            if (summon->IsSerialLane())
+            if (summon->GetLaneReasonsAtPassEnd())
                 summon->GetMap()->RunOnOwnerAtPassEnd(summon, victim, attack);
             else
                 attack(summon, victim);

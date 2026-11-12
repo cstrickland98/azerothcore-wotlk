@@ -878,9 +878,10 @@ void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
         return;
     }
 
+    obj->NoteLatchedLaneReasons(mask, reasons);
     scratch->deferred.push_back({ obj->GetGUID(), [mask, reasons](WorldObject* target)
     {
-        target->ApplyLaneReasons(mask, reasons);
+        target->ApplyLatchedLaneReasons(mask, reasons);
     } });
 }
 

@@ -13,8 +13,11 @@
  * this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CreatureData.h"
 #include "GridDefines.h"
 #include "MapThreading.h"
+#include "MapThreadingAllowlist.h"
+#include "ObjectMgr.h"
 #include "Random.h"
 #include "TestCreature.h"
 #include "TestMap.h"
@@ -673,6 +676,60 @@ TEST_F(MapThreadingTest, SerialLane_OwnedCreature_WritableButNotChangeable)
     EXPECT_FALSE(Acore::MapThreading::CanChange(creature));
     EXPECT_EQ(Acore::MapThreading::ClaimUpdate(creature, tick), Acore::MapThreading::TaskUpdate::Epilogue);
     EXPECT_NE(creature->GetLastUpdateTick(), tick);
+}
+
+// A lane change latched in a pass shows in GetLaneReasonsAtPassEnd at once and in GetLaneReasons only once its
+// end-of-pass step applied it; that step forgets the latch
+TEST_F(MapThreadingTest, LatchedLane_VisibleAtPassEndBeforeItApplies)
+{
+    TestCreature* creature = MakeCreature(_map, TASK_X + 0.5f, TASK_Y + 0.5f);
+    uint8 const scripted = Acore::MapThreading::LANE_SCRIPTED;
+    uint8 const smartRows = Acore::MapThreading::LANE_SMART_ROWS;
+
+    creature->NoteLatchedLaneReasons(scripted | smartRows, scripted);
+    EXPECT_EQ(creature->GetLaneReasons(), 0);
+    EXPECT_EQ(creature->GetLaneReasonsAtPassEnd(), scripted);
+
+    creature->ApplyLatchedLaneReasons(scripted | smartRows, scripted);
+    EXPECT_EQ(creature->GetLaneReasons(), scripted);
+    EXPECT_EQ(creature->GetLaneReasonsAtPassEnd(), scripted);
+
+    // A latch that clears the lane: still serial now, parallel at the end of the pass
+    creature->NoteLatchedLaneReasons(scripted, 0);
+    EXPECT_TRUE(creature->IsSerialLane());
+    EXPECT_EQ(creature->GetLaneReasonsAtPassEnd(), 0);
+
+    // Two latches in one pass: the later one wins for the reasons it names
+    creature->NoteLatchedLaneReasons(smartRows, smartRows);
+    EXPECT_EQ(creature->GetLaneReasonsAtPassEnd(), smartRows);
+}
+
+// A summoned creature's AI runs its InitializeAI in the pass that summons it, so a summon row is certified only with
+// a summoned AI that is: no script or a certified one, and SmartAI rows that are (none here)
+TEST_F(MapThreadingTest, SummonedCreature_CertifiedOnlyWithACertifiedAI)
+{
+    ObjectMgr::ScriptNameContainer& scriptNames = sObjectMgr->GetScriptNames();
+    std::size_t const namesBefore = scriptNames.size();
+    uint32 const uncertifiedId = uint32(scriptNames.size());
+    scriptNames.emplace_back("npc_not_on_the_allowlist");
+    uint32 const certifiedId = uint32(scriptNames.size());
+    scriptNames.emplace_back("npc_chicken_cluck");
+
+    auto creatureTemplate = std::make_unique<CreatureTemplate>();
+    creatureTemplate->Entry = 50002;
+    EXPECT_TRUE(Acore::MapThreading::IsSummonedCreatureCertified(*creatureTemplate));
+
+    creatureTemplate->AIName = "SmartAI";
+    EXPECT_TRUE(Acore::MapThreading::IsSummonedCreatureCertified(*creatureTemplate));
+
+    creatureTemplate->AIName.clear();
+    creatureTemplate->ScriptID = uncertifiedId;
+    EXPECT_FALSE(Acore::MapThreading::IsSummonedCreatureCertified(*creatureTemplate));
+
+    creatureTemplate->ScriptID = certifiedId;
+    EXPECT_TRUE(Acore::MapThreading::IsSummonedCreatureCertified(*creatureTemplate));
+
+    scriptNames.resize(namesBefore);
 }
 
 // Without a task context (one thread per map, or a serial step) every object may be changed and runs, serial lane

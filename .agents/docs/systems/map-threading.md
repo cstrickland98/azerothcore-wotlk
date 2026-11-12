@@ -22,7 +22,8 @@ Code: `src/server/game/Maps/MapThreading.*`, `Map.h` (threading block), `MapMgr:
 - New containers on shared objects: owner-only with `ACORE_ASSERT_OWNED(this)` in each mutator, or
   `Acore::Synchronized<T>` (MT010). New statics: `Synchronized`, world-thread-only, or moved into an object (MT020).
 - Group members: `Group::LockedMembers()`; no game code under `GetLock()` or any leaf/link lock (MT090).
-- No threading API under `src/server/scripts/` (MT080). Scripts run serially.
+- No threading API under `src/server/scripts/` (MT080). Scripts run serially, unless the allowlist certifies
+  them; a certified script writes only its own creature.
 - A new error ID is a `RULE_*` constant in `MapThreading.h` plus a `### MT-Rnn` section in `doc/MapThreading.md`.
 
 ## Verify

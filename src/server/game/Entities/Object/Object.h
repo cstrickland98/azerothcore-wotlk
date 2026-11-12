@@ -551,6 +551,26 @@ public:
         _laneReasons = uint8((_laneReasons & ~mask) | (reasons & mask));
     }
 
+    // The lane the object will have at the end of this colour pass: GetLaneReasons with the changes SetLaneReasons
+    // latched in this pass (Map::LatchLaneReasons). The task that latched them reads it, for example for a creature it
+    // has just summoned, whose AI chose its lane when it entered the world.
+    [[nodiscard]] uint8 GetLaneReasonsAtPassEnd() const
+    {
+        return uint8((_laneReasons & ~_latchedLaneMask) | _latchedLaneReasons);
+    }
+    // Map::LatchLaneReasons records a latched change here, and its end-of-pass step applies and forgets it
+    void NoteLatchedLaneReasons(uint8 mask, uint8 reasons)
+    {
+        _latchedLaneMask |= mask;
+        _latchedLaneReasons = uint8((_latchedLaneReasons & ~mask) | (reasons & mask));
+    }
+    void ApplyLatchedLaneReasons(uint8 mask, uint8 reasons)
+    {
+        ApplyLaneReasons(mask, reasons);
+        _latchedLaneMask = 0;
+        _latchedLaneReasons = 0;
+    }
+
     // Whether the unit ever had a charmer, an owner or a summoner. false means it has none now, so Map::BuildGridTasks
     // skips the search for its controller group without reading those fields. Set by the unit's own writes, never
     // cleared.
@@ -955,6 +975,8 @@ private:
     uint8 _laneReasons{0};                              // see GetLaneReasons
     bool _hasControllerLink{false};                     // see HasControllerLink; next to _laneReasons, which
                                                         // Map::BuildGridTasks reads for the same objects
+    uint8 _latchedLaneMask{0};                          // see GetLaneReasonsAtPassEnd
+    uint8 _latchedLaneReasons{0};
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 
