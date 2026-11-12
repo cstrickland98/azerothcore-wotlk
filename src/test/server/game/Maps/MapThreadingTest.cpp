@@ -905,7 +905,7 @@ TEST_F(MapThreadingTest, RunOnOwner_OutsidePass_RunsNowWithTheGivenObjects)
     EXPECT_EQ(calls, 3u);
 }
 
-TEST(MapThreadingTest, ShortFunctionNameKeepsClassAndFunction)
+TEST(MapThreadingNamesTest, ShortFunctionNameKeepsClassAndFunction)
 {
     using Acore::MapThreading::ShortFunctionName;
 
