@@ -2306,7 +2306,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (Creature* npc = target->ToCreature())
                 {
                     std::array<uint32, MAX_EQUIPMENT_ITEMS> slot;
-                    int8 const equipId = static_cast<int8>(e.action.equip.entry);
+                    // GetEquipmentInfo may resolve a random choice into equipId; the lambda below copies the result
+                    int8 equipId = static_cast<int8>(e.action.equip.entry);
                     if (equipId)
                     {
                         EquipmentInfo const* eInfo = sObjectMgr->GetEquipmentInfo(npc->GetEntry(), equipId);
