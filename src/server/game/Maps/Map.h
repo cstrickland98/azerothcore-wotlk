@@ -1097,6 +1097,7 @@ private:
         uint32 timer{0};
     };
     UpdateTime _updateTime;
+    int8 _logUpdateTime{-1};                                       // whether to keep _updateTime; -1 until the first update
     Acore::MapThreading::PassMetrics _passMetrics;                 // read and written by the map's update thread only
     // MapUpdate.ThreadsPerMap.Classifier, read when the map starts updating in colour passes
     bool _classifier{false};

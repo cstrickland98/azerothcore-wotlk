@@ -541,9 +541,14 @@ void Map::UpdatePlayerZoneStats(uint32 oldZone, uint32 newZone)
 
 void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 {
-    // World maps log their update time once a minute at any thread count, so runs can compare maps between one
-    // thread per map and colour passes
-    if (!IsWorldMap())
+    // A world map updated in colour passes logs its update time once a minute; with one thread it does so only with
+    // the classifier on, so runs can compare maps between one thread per map and colour passes. Otherwise one thread
+    // per map logs nothing new.
+    if (_logUpdateTime < 0)
+        _logUpdateTime = IsWorldMap() &&
+            (_colourPasses || sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_CLASSIFIER)) ? 1 : 0;
+
+    if (!_logUpdateTime)
     {
         RunUpdate(t_diff, s_diff);
         return;
