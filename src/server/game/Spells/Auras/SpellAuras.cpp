@@ -3005,10 +3005,14 @@ void Aura::CallScriptAfterEffectHandlers(AuraEffect const* aurEff, AuraApplicati
     // not 0, aurApp and its target until DeferDelete frees them after the tick.
     Map* const map = GetOwner()->GetMap();
     ++m_pendingRemoteUnapplies;
+    // An apply's handlers are skipped when the application was removed before they ran (a hit queued earlier in the
+    // merge order removed the aura; its remove handlers ran then and stay the last ones) or its target left the world.
     // mt-check: allow MT030 the aura is not freed while m_pendingRemoteUnapplies is not 0
-    auto deferred = [this, call]()
+    auto deferred = [this, call, aurApp, apply]()
     {
-        call();
+        if (!apply || (aurApp->GetRemoveMode() == AURA_REMOVE_NONE && aurApp->GetTarget()->IsInWorld()))
+            call();
+
         --m_pendingRemoteUnapplies;
     };
 
