@@ -127,8 +127,9 @@ namespace
             "starts a timed action list from a range on each target's script, on the target's task",
             "review:SetScript9 on the target runs through RunOnTarget", "c6200399c" },
         { SMART_ACTION_SUMMON_CREATURE, AllowScope::AnyDistance,
-            "refused: spawns at a target's position, which can be outside the owned area, before parked adds exist",
-            "review:Map::AddToMap inserts into the target position's grid at once", Acore::MapThreading::UNCERTIFIED },
+            "the summoner spawns on its task; a spawn outside the owned area is parked until the end of the pass",
+            "review:Map::AddToMap parks, Map::SummonCreature defers serial-lane AI hooks, attacks wait for them",
+            "92cd69ff3" },
         { SMART_ACTION_SET_UNIT_FLAG, AllowScope::AnyDistance,
             "sets unit flags on each target on its task",
             "review:SetFlag runs through RunOnTarget", "c6200399c" },
@@ -184,6 +185,9 @@ namespace
         { SMART_ACTION_SET_ROOT, AllowScope::AnyDistance,
             "roots or frees each target creature on its task",
             "review:SetControlled runs through RunOnTarget", "912541dea" },
+        { SMART_ACTION_EVADE, AllowScope::AnyDistance,
+            "each target creature evades on its task, as when it evades on its own",
+            "review:EnterEvadeMode runs through RunOnTarget", "92cd69ff3" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -522,7 +526,7 @@ namespace
         SmartTargetIndex.size() == SMART_TARGET_AC_END, "lookup arrays must cover each enum up to its end marker");
 
     // Spot checks that the index points back at the right rows
-    static_assert(SmartActionCertified[SMART_ACTION_CAST] && !SmartActionCertified[SMART_ACTION_SUMMON_CREATURE] &&
+    static_assert(SmartActionCertified[SMART_ACTION_CAST] && !SmartActionCertified[SMART_ACTION_ESCORT_START] &&
         !SmartActionCertified[SMART_ACTION_NONE], "SmartAI action allowlist index is wrong");
     static_assert(SmartEventCertified[SMART_EVENT_UPDATE_IC] && !SmartEventCertified[SMART_EVENT_GAME_EVENT_START],
         "SmartAI event allowlist index is wrong");
