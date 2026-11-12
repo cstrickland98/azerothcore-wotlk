@@ -958,6 +958,7 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
                     && map->InColourPass() && Acore::MapThreading::CanChange(caster)
                     && Acore::MapThreading::IsSerialInteraction(caster, target))))
                 {
+                    map->CountReplay(Acore::MapThreading::ReplaySite::PeriodicTick, caster, target);
                     // The held aura keeps this effect alive, and a removed application is freed on the next map
                     // update at the earliest (DeferDelete)
                     GetBase()->HoldForDeferredTick();

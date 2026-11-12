@@ -2805,8 +2805,13 @@ namespace
  *  - both sides are checked again first (CanReplayDeferredTarget), and a target that fails counts as missed;
  *  - pointers the spell keeps (original caster, cast item, explicit targets) are looked up again by GUID.
  */
-void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid)
+void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid, WorldObject const* target)
 {
+    // The side that made it leave the pass: the original caster when the task may not change it (IsOutsideTaskArea)
+    WorldObject const* actor = m_originalCaster && m_originalCaster != m_caster
+        && !Acore::MapThreading::CanChange(m_originalCaster) ? m_originalCaster : m_caster;
+    m_caster->GetMap()->CountReplay(Acore::MapThreading::ReplaySite::SpellHit, actor, target);
+
     if (!_deferredAlive)
         _deferredAlive = std::make_shared<bool>(true);
 
@@ -3039,7 +3044,7 @@ bool Spell::ResolveHeldBackTarget(TargetInfo* target, Unit*& effectUnit)
             if (IsOutsideTaskArea(redirect))
             {
                 target->rollsHeldBack = true;
-                DeferTargetToPassEnd(target->targetGUID);
+                DeferTargetToPassEnd(target->targetGUID, redirect);
                 return false;
             }
         }
@@ -3161,7 +3166,7 @@ void Spell::_DoAllEffectOnTarget(TargetInfo* target)
     // any target of a cast whose original caster the task may not write: process it in the end of the pass
     if (effectUnit && IsOutsideTaskArea(effectUnit))
     {
-        DeferTargetToPassEnd(target->targetGUID);
+        DeferTargetToPassEnd(target->targetGUID, effectUnit);
         return;
     }
 
@@ -3981,7 +3986,7 @@ void Spell::DoAllEffectOnTarget(GOTargetInfo* target)
     // stay out of colour passes): hit it in the end of the pass
     if (IsOutsideTaskArea(go))
     {
-        DeferTargetToPassEnd(target->targetGUID);
+        DeferTargetToPassEnd(target->targetGUID, go);
         return;
     }
 

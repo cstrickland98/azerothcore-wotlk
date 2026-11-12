@@ -805,7 +805,8 @@ public:
 
     void DoAllEffectOnTarget(TargetInfo* target);
     void _DoAllEffectOnTarget(TargetInfo* target);      // DoAllEffectOnTarget once target->processed is set
-    void DeferTargetToPassEnd(ObjectGuid targetGuid);
+    // target is the object the GUID names, for the classifier's replay counters
+    void DeferTargetToPassEnd(ObjectGuid targetGuid, WorldObject const* target);
     void ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState);
     void ProcessDeferredGameObject(ObjectGuid targetGuid, uint32 deferredState);
     void RefreshPointersForReplay();

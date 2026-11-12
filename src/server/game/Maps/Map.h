@@ -364,6 +364,10 @@ public:
     }
     void RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn,
         std::source_location site = std::source_location::current());
+    // MapUpdate.ThreadsPerMap.Classifier: counts an interaction between actor and target (either may be nullptr) that
+    // leaves this map's colour pass, with the reason it does. Call it where the interaction is queued; it does nothing
+    // outside a pass or with the classifier off.
+    void CountReplay(Acore::MapThreading::ReplaySite site, WorldObject const* actor, WorldObject const* target);
     // RunOnOwner that queues in a colour pass of this map even when the running task may change target: for an
     // interaction that must leave the pass (Acore::MapThreading::IsSerialInteraction). Run now outside a pass.
     template<class Fn>

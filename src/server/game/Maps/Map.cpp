@@ -41,6 +41,7 @@
 #include "Pet.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
+#include "SpellAuras.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
 #include "VMapFactory.h"
@@ -810,6 +811,43 @@ void Map::CountQueued(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind
         && Acore::MapThreading::GridColourIndex(gridX, gridY)
             > Acore::MapThreading::GridColourIndex(context.gridX, context.gridY))
         ++scratch.classifier.ownerOpsBeforeOwnerRan;
+}
+
+void Map::CountReplay(Acore::MapThreading::ReplaySite site, WorldObject const* actor, WorldObject const* target)
+{
+    using Acore::MapThreading::ReplayCause;
+
+    if (!_classifier)
+        return;
+
+    MapWorkerScratch* scratch = GetPassScratch();
+    if (!scratch)
+        return;
+
+    auto const sideCause = [](WorldObject const* obj, ReplayCause serialLane, ReplayCause notOwned)
+    {
+        return Acore::MapThreading::IsWritable(obj) ? serialLane : notOwned;
+    };
+
+    ReplayCause cause = ReplayCause::SerialAura;
+    if (actor && !Acore::MapThreading::CanChange(actor))
+        cause = sideCause(actor, ReplayCause::ActorSerialLane, ReplayCause::ActorNotOwned);
+    else if (target && !Acore::MapThreading::CanChange(target))
+        cause = sideCause(target, ReplayCause::TargetSerialLane, ReplayCause::TargetNotOwned);
+
+    ++scratch->classifier.replays[std::size_t(site)][std::size_t(cause)];
+    if (cause != ReplayCause::SerialAura)
+        return;
+
+    // Both sides may be changed here, so their own auras may be read
+    for (WorldObject const* obj : { actor, target })
+        if (Unit const* unit = obj ? obj->ToUnit() : nullptr; unit && unit->HasSerialInteractionAuras())
+            for (auto const& [spellId, aura] : unit->GetOwnedAuras())
+                if (aura->HasSerialInteractionScripts())
+                {
+                    ++scratch->classifier.serialAuraSpells[spellId];
+                    return;
+                }
 }
 
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
@@ -2044,6 +2082,30 @@ void Map::LogClassifierStats()
             freed += Acore::StringFormat("{}{} {}", freed.empty() ? "" : ", ",
                 Acore::MapThreading::GetRetiredKindName(Acore::MapThreading::RetiredKind(i)), counts.freed[i]);
 
+    std::string replays;
+    for (std::size_t site = 0; site < counts.replays.size(); ++site)
+    {
+        std::string causes;
+        for (std::size_t cause = 0; cause < counts.replays[site].size(); ++cause)
+            if (counts.replays[site][cause])
+                causes += Acore::StringFormat("{}{} {}", causes.empty() ? "" : ", ",
+                    Acore::MapThreading::GetReplayCauseName(Acore::MapThreading::ReplayCause(cause)),
+                    counts.replays[site][cause]);
+
+        if (!causes.empty())
+            replays += Acore::StringFormat("{}{}: {}", replays.empty() ? "" : "; ",
+                Acore::MapThreading::GetReplaySiteName(Acore::MapThreading::ReplaySite(site)), causes);
+    }
+
+    std::vector<std::pair<uint32, uint64>> auraSpells(counts.serialAuraSpells.begin(), counts.serialAuraSpells.end());
+    std::size_t const auraSpellsShown = std::min<std::size_t>(auraSpells.size(), 10);
+    std::partial_sort(auraSpells.begin(), auraSpells.begin() + auraSpellsShown, auraSpells.end(),
+        [](auto const& a, auto const& b) { return a.second > b.second; });
+    std::string topAuraSpells;
+    for (std::size_t i = 0; i < auraSpellsShown; ++i)
+        topAuraSpells += Acore::StringFormat("{}{} x{}", topAuraSpells.empty() ? "" : ", ", auraSpells[i].first,
+            auraSpells[i].second);
+
     // The entries that keep the most objects serial, busiest first
     std::vector<std::pair<uint64, uint64>> entries(stats.serialByEntry.begin(), stats.serialByEntry.end());
     std::size_t const shown = std::min<std::size_t>(entries.size(), 10);
@@ -2057,12 +2119,14 @@ void Map::LogClassifierStats()
 
     LOG_INFO("maps.threading", "Map {} classifier: objects per full tick {:.1f} in grid tasks, {:.1f} serial "
         "({:.1f}%), serial by reason: {}; serial entries: {}; prologue {:.1f} players, {:.2f} ms/tick; serial "
-        "epilogue {:.1f} objects, {:.2f} ms/tick; queued: {}, owner ops before their owner ran {}; freed: {}", GetId(),
+        "epilogue {:.1f} objects, {:.2f} ms/tick; queued: {}, owner ops before their owner ran {}; freed: {}; "
+        "replays by cause: {}; serial aura spells: {}", GetId(),
         stats.parallelObjects / fullTicks, stats.serialObjects / fullTicks,
         placed ? 100.0 * double(stats.serialObjects) / double(placed) : 0.0, lanes.empty() ? "none" : lanes,
         topEntries.empty() ? "none" : topEntries, stats.prologuePlayers / ticks, stats.prologueMs / ticks,
         stats.serialTaskObjects / ticks, stats.serialTaskMs / ticks, queued, counts.ownerOpsBeforeOwnerRan,
-        freed.empty() ? "none" : freed);
+        freed.empty() ? "none" : freed, replays.empty() ? "none" : replays,
+        topAuraSpells.empty() ? "none" : topAuraSpells);
 
     _classifierStats = Acore::MapThreading::ClassifierStats();
 }

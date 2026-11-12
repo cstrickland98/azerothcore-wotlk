@@ -3016,6 +3016,7 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         && (!Acore::MapThreading::CanChange(this) || !Acore::MapThreading::CanChange(victim)
             || Acore::MapThreading::IsSerialInteraction(this, victim)))
     {
+        map->CountReplay(Acore::MapThreading::ReplaySite::Melee, this, victim);
         map->RunOnOwnerAtPassEnd(this, victim, [attType, extra, ignoreCasting](WorldObject* attackerObj,
             WorldObject* victimObj)
         {
@@ -7066,6 +7067,7 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
         if (map && (!Acore::MapThreading::CanChange(actor)
             || (map->InColourPass() && Acore::MapThreading::IsSerialInteraction(actor, victim))))
         {
+            map->CountReplay(Acore::MapThreading::ReplaySite::Proc, actor, victim);
             if (victim->IsAlive() && procVictim)
                 victim->ProcSkillsAndReactives(true, actor, procVictim, procExtra, attType, procSpellInfo, amount, procAura,
                     procAuraEffectIndex, procSpell, damageInfo, healInfo, procPhase);

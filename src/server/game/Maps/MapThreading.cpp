@@ -860,6 +860,42 @@ std::string_view Acore::MapThreading::ShortFunctionName(char const* functionName
     return name;
 }
 
+char const* Acore::MapThreading::GetReplaySiteName(ReplaySite site)
+{
+    switch (site)
+    {
+        case ReplaySite::Melee:
+            return "melee";
+        case ReplaySite::Proc:
+            return "proc";
+        case ReplaySite::PeriodicTick:
+            return "periodic tick";
+        case ReplaySite::SpellHit:
+            return "spell hit";
+        default:
+            return "?";
+    }
+}
+
+char const* Acore::MapThreading::GetReplayCauseName(ReplayCause cause)
+{
+    switch (cause)
+    {
+        case ReplayCause::ActorSerialLane:
+            return "actor serial lane";
+        case ReplayCause::ActorNotOwned:
+            return "actor not owned";
+        case ReplayCause::TargetSerialLane:
+            return "target serial lane";
+        case ReplayCause::TargetNotOwned:
+            return "target not owned";
+        case ReplayCause::SerialAura:
+            return "serial aura";
+        default:
+            return "?";
+    }
+}
+
 char const* Acore::MapThreading::GetQueuedKindName(QueuedKind kind)
 {
     switch (kind)
@@ -885,6 +921,13 @@ void Acore::MapThreading::ClassifierCounts::Add(ClassifierCounts const& other)
     ownerOpsBeforeOwnerRan += other.ownerOpsBeforeOwnerRan;
     for (std::size_t i = 0; i < freed.size(); ++i)
         freed[i] += other.freed[i];
+
+    for (std::size_t site = 0; site < replays.size(); ++site)
+        for (std::size_t cause = 0; cause < replays[site].size(); ++cause)
+            replays[site][cause] += other.replays[site][cause];
+
+    for (auto const& [spellId, count] : other.serialAuraSpells)
+        serialAuraSpells[spellId] += count;
 }
 
 Acore::MapThreading::ViolationCounts Acore::MapThreading::TakeViolationCounts(Map const* map)

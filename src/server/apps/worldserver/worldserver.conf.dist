@@ -1394,10 +1394,11 @@ MapUpdate.ThreadsPerMap.ShuffleSeed = 0
 #    MapUpdate.ThreadsPerMap.Classifier
 #        Description: Counts, for each continent updated in colour passes, what ran outside the passes and
 #                     why: objects in the serial lane by reason and by entry, the real players' serial
-#                     prologue, the serial epilogue, work queued to the end of a pass by kind, and frees by
-#                     type. Logged once a minute in the maps.threading category. Costs a little per queued
-#                     operation; on continents updated by one thread it only logs each continent's update
-#                     time once a minute. Takes effect on startup.
+#                     prologue, the serial epilogue, work queued to the end of a pass by kind, frees by
+#                     type, and the interactions that left a pass by cause. Logged once a minute in the
+#                     maps.threading category. Costs a little per queued operation; on continents updated
+#                     by one thread it only logs each continent's update time once a minute. Takes effect
+#                     on startup.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 

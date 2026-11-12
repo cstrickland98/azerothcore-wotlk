@@ -561,6 +561,30 @@ namespace Acore::MapThreading
     };
 
     char const* GetQueuedKindName(QueuedKind kind);
+
+    // Interactions that leave a colour pass whole, by kind, for the classifier's replay counters (Map::CountReplay)
+    enum class ReplaySite : uint8
+    {
+        Melee,              // Unit::AttackerStateUpdate
+        Proc,               // Unit::ProcSkillsAndAuras, actor side
+        PeriodicTick,       // AuraEffect::Update, a tick on a target
+        SpellHit,           // Spell::DeferTargetToPassEnd
+        Max
+    };
+
+    // Why it left the pass: the first side the task may not change, else an aura script without an allowlist entry
+    enum class ReplayCause : uint8
+    {
+        ActorSerialLane,    // the actor is in the task's owned area, in the serial lane
+        ActorNotOwned,      // the actor is outside the task's owned area (or parked by another task)
+        TargetSerialLane,
+        TargetNotOwned,
+        SerialAura,         // both sides may be changed; one carries an aura with serial-interaction scripts
+        Max
+    };
+
+    char const* GetReplaySiteName(ReplaySite site);
+    char const* GetReplayCauseName(ReplayCause cause);
     // "Class::Function" from a std::source_location::function_name(), without return type, calling convention and
     // parameters; the whole name when it has no parameter list
     std::string_view ShortFunctionName(char const* functionName);
@@ -573,6 +597,10 @@ namespace Acore::MapThreading
         // op could have run inside the owner's task instead of at the end of the pass
         uint64 ownerOpsBeforeOwnerRan = 0;
         std::array<uint64, std::size_t(RetiredKind::Max)> freed{};
+        // Interactions that left the pass, by site and cause (Map::CountReplay)
+        std::array<std::array<uint64, std::size_t(ReplayCause::Max)>, std::size_t(ReplaySite::Max)> replays{};
+        // For ReplayCause::SerialAura: the spell of the first such aura found on the actor, else the target
+        std::unordered_map<uint32, uint64> serialAuraSpells;
 
         void Add(ClassifierCounts const& other);
     };
