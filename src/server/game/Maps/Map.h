@@ -890,9 +890,29 @@ private:
     // Notes the controller group, formation and vehicle of obj, a member with a serial lane of its own, in
     // _serialLaneGroups and _serialVehicles
     void NoteSerialLaneGroups(WorldObject const* obj);
-    // The lane reasons obj takes from its groups this tick (Acore::MapThreading::LANE_FOLDED); root as for
-    // GetUpdateTask
-    [[nodiscard]] uint8 GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const;
+    // What the first sweep of a full tick's BuildGridTasks read of one in-world player or updatable object. The
+    // placement sweep after it works from this copy and touches the object again only to change its folded lanes or
+    // to fold it into its root, so at 20,000 objects it does not take every object's cache misses a second time.
+    // Nothing writes these fields between the two sweeps.
+    struct GridPlacement
+    {
+        WorldObject* obj{nullptr};
+        Unit const* root{nullptr};               // FindControllerRoot
+        Unit const* formationLeader{nullptr};    // FindFormationLeader
+        CreatureGroup const* formation{nullptr}; // the creature's formation, leader or member
+        Unit const* vehicleRoot{nullptr};        // FindVehicleRoot
+        int32 gridX{0};
+        int32 gridY{0};
+        uint8 laneReasons{0};
+        bool hasGrid{false};                     // GetObjectGridCoord found gridX and gridY
+    };
+
+    [[nodiscard]] static GridPlacement ReadGridPlacement(WorldObject* obj);
+    // The lane reasons the object takes from its groups this tick (Acore::MapThreading::LANE_FOLDED)
+    [[nodiscard]] uint8 GetFoldedLaneReasons(GridPlacement const& placement) const;
+    // Applies the placed object's folded lanes for this tick (fold: whether it can run with its root's task) and
+    // returns the task it runs in, nullptr for the serial lane. As GetUpdateTask, from the placement.
+    MapGridTask* PlaceObject(GridPlacement const& placement, Unit const* taskRoot);
     void BuildGridTasks(bool fullTick);
     // Updates the sessions of the players still on this map (map-filtered packets and query callbacks), and the
     // players too on a tick without t_diff, as Map::Update does
@@ -1091,6 +1111,11 @@ private:
     // Outermost vehicle bases with a serial-lane passenger or base, found with _serialLaneGroups
     // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
     std::unordered_set<Unit const*> _serialVehicles;
+    // The first sweep's copies, in update order (GridPlacement)
+    // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
+    std::vector<GridPlacement> _placedPlayers;
+    // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
+    std::vector<GridPlacement> _placedObjects;
     std::vector<WorldObject*> _updatableRemovals;
     std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick;   // see FindObjectForDeferredOp
     std::mutex _retiredLock;

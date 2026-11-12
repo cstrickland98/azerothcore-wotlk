@@ -1217,25 +1217,61 @@ void Map::NoteSerialLaneGroups(WorldObject const* obj)
         _serialVehicles.insert(vehicleRoot);
 }
 
-uint8 Map::GetFoldedLaneReasons(WorldObject const* obj, Unit const* root) const
+Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
+{
+    GridPlacement placement;
+    placement.obj = obj;
+    placement.root = FindControllerRoot(obj);
+    placement.formationLeader = FindFormationLeader(obj);
+    if (Creature const* creature = obj->ToCreature())
+        placement.formation = creature->GetFormation();
+    placement.vehicleRoot = FindVehicleRoot(obj);
+    placement.hasGrid = GetObjectGridCoord(obj, placement.gridX, placement.gridY);
+    placement.laneReasons = obj->GetLaneReasons();
+    return placement;
+}
+
+uint8 Map::GetFoldedLaneReasons(GridPlacement const& placement) const
 {
     if (_serialLaneGroups.empty())
         return 0;
 
     uint8 folded = 0;
-    if (_serialLaneGroups.count(root ? static_cast<void const*>(root) : static_cast<void const*>(obj)))
+    if (_serialLaneGroups.count(placement.root ? static_cast<void const*>(placement.root)
+            : static_cast<void const*>(placement.obj)))
         folded |= Acore::MapThreading::LANE_CONTROLLER_GROUP;
 
-    Creature const* creature = obj->ToCreature();
-    CreatureGroup const* formation = creature ? creature->GetFormation() : nullptr;
-    if (formation && _serialLaneGroups.count(formation))
+    if (placement.formation && _serialLaneGroups.count(placement.formation))
         folded |= Acore::MapThreading::LANE_FORMATION;
 
-    if (!_serialVehicles.empty())
-        if (Unit const* vehicleRoot = FindVehicleRoot(obj); vehicleRoot && _serialVehicles.count(vehicleRoot))
-            folded |= Acore::MapThreading::LANE_VEHICLE;
+    if (placement.vehicleRoot && !_serialVehicles.empty() && _serialVehicles.count(placement.vehicleRoot))
+        folded |= Acore::MapThreading::LANE_VEHICLE;
 
     return folded;
+}
+
+Map::MapGridTask* Map::PlaceObject(GridPlacement const& placement, Unit const* taskRoot)
+{
+    // A unit too far to run with its root still reads and writes it (spell mods, owner state), so it runs serially,
+    // and other tasks queue their work on it
+    bool const canFoldIntoRoot = placement.root && CanFoldInto(placement.obj, placement.root);
+    uint8 const folded = GetFoldedLaneReasons(placement)
+        | Acore::MapThreading::ControlledUnitFoldedLane(placement.root != nullptr, canFoldIntoRoot);
+    uint8 const reasons = uint8((placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED) | folded);
+    if (reasons != placement.laneReasons)
+        placement.obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, folded);
+
+    if (reasons || !placement.hasGrid)
+        return nullptr;
+
+    // GetUpdateTask: with the root's task when it can fold into it, else its own grid's
+    int32 rootX = 0;
+    int32 rootY = 0;
+    bool const canFold = taskRoot == placement.root ? canFoldIntoRoot : CanFoldInto(placement.obj, taskRoot);
+    if (taskRoot && canFold && GetObjectGridCoord(taskRoot, rootX, rootY))
+        return GetOrCreateGridTask(rootX, rootY);
+
+    return GetOrCreateGridTask(placement.gridX, placement.gridY);
 }
 
 Map::MapGridTask* Map::GetUpdateTask(WorldObject const* obj, Unit const* root)
@@ -1305,41 +1341,39 @@ void Map::BuildGridTasks(bool fullTick)
     {
         _serialLaneGroups.clear();
         _serialVehicles.clear();
+        _placedPlayers.clear();
+        _placedObjects.clear();
         for (MapReference const& ref : m_mapRefMgr)
-            if (Player const* player = ref.GetSource(); player && player->IsInWorld()
-                && (player->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED))
-                NoteSerialLaneGroups(player);
+        {
+            Player* player = ref.GetSource();
+            if (!player || !player->IsInWorld())
+                continue;
 
-        for (WorldObject const* obj : _updatableObjectList)
+            GridPlacement const& placement = _placedPlayers.emplace_back(ReadGridPlacement(player));
+            if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
+                NoteSerialLaneGroups(player);
+        }
+
+        for (WorldObject* obj : _updatableObjectList)
         {
             if (!obj->IsInWorld())
                 continue;
 
-            if (obj->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED)
+            GridPlacement const& placement = _placedObjects.emplace_back(ReadGridPlacement(obj));
+            if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
                 NoteSerialLaneGroups(obj);
 
             // Leader and members read each other's movement and unit state, so members run with the leader's task;
             // a member out of its reach, or a leader or member in a controller group, runs the whole formation serially
-            if (Unit const* leader = FindFormationLeader(obj))
+            if (Unit const* leader = placement.formationLeader)
                 if (Acore::MapThreading::FormationRunsSerially(FindControllerRoot(leader) != nullptr,
-                        FindControllerRoot(obj) != nullptr, CanFoldInto(obj, leader)))
-                    _serialLaneGroups.insert(obj->ToCreature()->GetFormation());
+                        placement.root != nullptr, CanFoldInto(obj, leader)))
+                    _serialLaneGroups.insert(placement.formation);
         }
     }
 
-    for (MapReference const& ref : m_mapRefMgr)
+    auto const placePlayer = [this, fullTick](Player* player, MapGridTask* task)
     {
-        Player* player = ref.GetSource();
-        if (!player || !player->IsInWorld())
-            continue;
-
-        // A charmed player too far from its charmer runs serially, like a controlled creature
-        Unit const* const root = FindControllerRoot(player);
-        if (fullTick)
-            player->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, GetFoldedLaneReasons(player, root)
-                | Acore::MapThreading::ControlledUnitFoldedLane(root != nullptr, root && CanFoldInto(player, root)));
-
-        MapGridTask* task = player->IsSerialLane() ? nullptr : GetUpdateTask(player, root);
         if (task)
         {
             task->players.push_back(player);
@@ -1354,25 +1388,33 @@ void Map::BuildGridTasks(bool fullTick)
 
         if (fullTick && _classifier)
             CountLane(player);
+    };
+
+    if (fullTick)
+    {
+        // A charmed player too far from its charmer runs serially, like a controlled creature
+        for (GridPlacement const& placement : _placedPlayers)
+            placePlayer(static_cast<Player*>(placement.obj), PlaceObject(placement, placement.root));
+    }
+    else
+    {
+        for (MapReference const& ref : m_mapRefMgr)
+        {
+            Player* player = ref.GetSource();
+            if (!player || !player->IsInWorld())
+                continue;
+
+            placePlayer(player, player->IsSerialLane() ? nullptr : GetUpdateTask(player, FindControllerRoot(player)));
+        }
     }
 
     if (fullTick)
     {
-        for (WorldObject* obj : _updatableObjectList)
+        for (GridPlacement const& placement : _placedObjects)
         {
-            if (!obj->IsInWorld())
-                continue;
-
             // Transports have a lane of their own (Acore::MapThreading::LANE_TRANSPORT)
-            Unit const* const root = FindControllerRoot(obj);
-            // A unit too far to run with its root still reads and writes it (spell mods, owner state), so it runs
-            // serially, and other tasks queue their work on it
-            uint8 const folded = GetFoldedLaneReasons(obj, root)
-                | Acore::MapThreading::ControlledUnitFoldedLane(root != nullptr, root && CanFoldInto(obj, root));
-            obj->ApplyLaneReasons(Acore::MapThreading::LANE_FOLDED, folded);
-
-            Unit const* const taskRoot = root ? root : FindFormationLeader(obj);
-            MapGridTask* task = obj->IsSerialLane() ? nullptr : GetUpdateTask(obj, taskRoot);
+            WorldObject* const obj = placement.obj;
+            MapGridTask* task = PlaceObject(placement, placement.root ? placement.root : placement.formationLeader);
             if (task)
             {
                 task->objects.push_back(obj);
