@@ -174,6 +174,16 @@ namespace
         { SMART_ACTION_SEND_TARGET_TO_TARGET, AllowScope::AnyDistance,
             "copies a stored target list into each target's script on its task, as GUIDs when deferred",
             "review:StoreTargetList on the target runs on its task", "c6200399c" },
+        { SMART_ACTION_SOUND, AllowScope::AnyDistance,
+            "each target plays the sound on its task",
+            "review:PlayDistanceSound and PlayDirectSound run through RunOnTarget", "912541dea" },
+        { SMART_ACTION_CALL_FOR_HELP, AllowScope::AnyDistance,
+            "each target calls for help on its task; a wide search or a far assistant waits for the end of the pass",
+            "review:CallForHelp runs through RunOnTarget, Creature::CallForHelp and CallOfHelpCreatureInRangeDo defer",
+            "912541dea" },
+        { SMART_ACTION_SET_ROOT, AllowScope::AnyDistance,
+            "roots or frees each target creature on its task",
+            "review:SetControlled runs through RunOnTarget", "912541dea" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -1441,10 +1451,28 @@ namespace
 {
     using Acore::MapThreading::NamedScriptAllowEntry;
 
-    // Scripts attached by name that are certified to run inside a colour pass. None is reviewed yet: a creature or
-    // gameobject with a ScriptName runs in the serial lane, and an aura script with interaction hooks makes its owner's
-    // hits and procs run outside the colour passes.
-    constexpr std::array<NamedScriptAllowEntry, 0> NamedScriptEntries{};
+    using Acore::MapThreading::NamedScriptKind;
+
+    // Scripts attached by name that are certified to run inside a colour pass. Any other creature or gameobject with a
+    // ScriptName runs in the serial lane, and an aura script with interaction hooks makes its owner's hits and procs
+    // run outside the colour passes. Scripts cannot use the threading API, so a certified script changes only the
+    // object it runs for. Rows marked UNCERTIFIED record a review that refused the script.
+    constexpr std::array NamedScriptEntries
+    {
+        NamedScriptAllowEntry{ "npc_chicken_cluck", NamedScriptKind::Creature, AllowScope::OwnedArea,
+            "changes only itself (faction, quest-giver flag, evade); reads the emoting or questing player's quest status",
+            "review:npc_chicken_cluckAI and its quest hooks write only me", "912541dea" },
+        NamedScriptAllowEntry{ "npc_air_force_bots", NamedScriptKind::Creature, AllowScope::AnyDistance,
+            "refused: starts the attack of, and casts through, its summoned guard, which can be far from the bot",
+            "review:MoveInLineOfSight calls lastSpawnedGuard->AI()->AttackStart and CastSpell",
+            Acore::MapThreading::UNCERTIFIED },
+        NamedScriptAllowEntry{ "npc_infernal_attacker", NamedScriptKind::Creature, AllowScope::AnyDistance,
+            "refused: its death makes its summoner, which can be far from it, summon the next attacker",
+            "review:JustDied calls caster->AI()->SetData", Acore::MapThreading::UNCERTIFIED },
+        NamedScriptAllowEntry{ "npc_invis_infernal_caster", NamedScriptKind::Creature, AllowScope::AnyDistance,
+            "refused: reads and casts on its attacker at any distance, safe only while the attacker is serial",
+            "review:UpdateAI reads the attacker's display id and casts on it", Acore::MapThreading::UNCERTIFIED },
+    };
 
     constexpr bool IsValidNamedScriptTable()
     {
