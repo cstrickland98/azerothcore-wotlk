@@ -1031,13 +1031,9 @@ namespace
     // Longest chain followed from a unit to its controller group root; a longer one stops at the last unit reached
     constexpr uint32 MaxControllerChain = 4;
 
-    // The unit one step up unit's controller group: its charmer, else its owner, else its summoner. nullptr for a
-    // root: a vehicle base and a vehicle passenger are their own roots, and a unit not on unit's map ends the chain.
-    Unit* NextControllerUp(Unit const* unit)
+    // unit's charmer, else its owner, else its summoner
+    ObjectGuid ControllerGuid(Unit const* unit)
     {
-        if (unit->GetVehicleKit() || unit->GetVehicle())
-            return nullptr;
-
         ObjectGuid guid = unit->GetCharmerGUID();
         if (!guid)
             guid = unit->GetOwnerGUID();
@@ -1046,6 +1042,17 @@ namespace
             if (TempSummon const* summon = unit->ToTempSummon())
                 guid = summon->GetSummonerGUID();
 
+        return guid;
+    }
+
+    // The unit one step up unit's controller group: its charmer, else its owner, else its summoner. nullptr for a
+    // root: a vehicle base and a vehicle passenger are their own roots, and a unit not on unit's map ends the chain.
+    Unit* NextControllerUp(Unit const* unit)
+    {
+        if (unit->GetVehicleKit() || unit->GetVehicle())
+            return nullptr;
+
+        ObjectGuid const guid = ControllerGuid(unit);
         if (!guid || !guid.IsUnit() || guid == unit->GetGUID())
             return nullptr;
 
@@ -1059,6 +1066,17 @@ namespace
         Unit const* const unit = obj->ToUnit();
         if (!unit)
             return nullptr;
+
+        // A unit that never had a controller is its own root; its controller fields are not read
+        if (!unit->HasControllerLink())
+        {
+#ifdef ACORE_MAP_THREAD_CHECKS
+            if (ControllerGuid(unit))
+                LOG_ERROR("maps", "Map threading: {} has a controller {} but no controller link",
+                    unit->GetGUID().ToString(), ControllerGuid(unit).ToString());
+#endif
+            return nullptr;
+        }
 
         Unit const* root = nullptr;
         Unit const* current = unit;

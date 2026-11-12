@@ -33,6 +33,7 @@ TempSummon::TempSummon(SummonPropertiesEntry const* properties, ObjectGuid owner
     if (owner)
     {
         m_summonerGUID = owner;
+        NoteControllerLink();
     }
 
     m_unitTypeMask |= UNIT_MASK_SUMMON;

@@ -8073,6 +8073,7 @@ void Unit::SetOwnerGUID(ObjectGuid owner)
     if (!owner)
         return;
 
+    NoteControllerLink();
     m_applyResilience = !IsVehicle() && owner.IsPlayer();
 
     // Update owner dependent fields
@@ -8411,6 +8412,7 @@ void Unit::SetCharm(Unit* charm, bool apply)
         // PvP, FFAPvP
         charm->SetByteValue(UNIT_FIELD_BYTES_2, 1, GetByteValue(UNIT_FIELD_BYTES_2, 1));
 
+        charm->NoteControllerLink();
         if (!charm->AddGuidValue(UNIT_FIELD_CHARMEDBY, GetGUID()))
             LOG_FATAL("entities.unit", "Unit {} is being charmed, but it already has a charmer {}", charm->GetEntry(), charm->GetCharmerGUID().ToString());
 

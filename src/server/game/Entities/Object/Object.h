@@ -551,6 +551,11 @@ public:
         _laneReasons = uint8((_laneReasons & ~mask) | (reasons & mask));
     }
 
+    // Whether the unit ever had a charmer, an owner or a summoner. false means it has none now, so Map::BuildGridTasks
+    // skips the search for its controller group without reading those fields. Set by the unit's own writes, never
+    // cleared.
+    [[nodiscard]] bool HasControllerLink() const { return _hasControllerLink; }
+
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint(WorldObject const* searcher, float& x, float& y, float& z, float searcher_size, float distance2d, float absAngle, float controlZ = 0, Position const* startPos = nullptr) const;
@@ -901,6 +906,8 @@ protected:
     ZoneScript* m_zoneScript;
 
     virtual void ProcessPositionDataChanged(PositionFullTerrainStatus const& data);
+    // Called by every write of a charmer, owner or summoner (see HasControllerLink)
+    void NoteControllerLink() { _hasControllerLink = true; }
     // The lazy refresh behind the zone, area, floor, outdoors and liquid getters
     void RefreshPendingPositionData() const;
     uint32 _zoneId;
@@ -946,6 +953,8 @@ private:
 
     uint32 m_lastUpdateTick{0};                         // see GetLastUpdateTick
     uint8 _laneReasons{0};                              // see GetLaneReasons
+    bool _hasControllerLink{false};                     // see HasControllerLink; next to _laneReasons, which
+                                                        // Map::BuildGridTasks reads for the same objects
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 
