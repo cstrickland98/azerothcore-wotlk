@@ -189,8 +189,9 @@ namespace
         { SMART_ACTION_EVADE, AllowScope::AnyDistance,
             "each target creature evades on its task, as when it evades on its own",
             "review:EnterEvadeMode runs through RunOnTarget", "92cd69ff3" },
-        { SMART_ACTION_ZONE_UNDER_ATTACK, AllowScope::Self,
-            "the owner warns the other team of an attack; from a colour pass the message waits for the tick end",
+        { SMART_ACTION_ZONE_UNDER_ATTACK, AllowScope::AnyDistance,
+            "the owner warns the other team of an attack; it reads each target's controlling player by GUID at any "
+            "distance and changes nothing on the map; from a colour pass the message waits for the tick end",
             "review:Creature::SendZoneUnderAttackMessage uses MapMgr::AtTickEnd in a colour pass", "7cc282598" },
         { SMART_ACTION_MORPH_TO_ENTRY_OR_MODEL, AllowScope::AnyDistance,
             "changes or restores the model of each target creature on its task",
