@@ -631,6 +631,7 @@ public:
     // (e.g. the owner of a trap) when set, otherwise the caster itself if it is a Unit.
     Unit* GetUnitCasterForEffectHandlers() const;
     Unit* GetOriginalTarget() const;
+    [[nodiscard]] ObjectGuid GetOriginalTargetGUID() const { return m_originalTargetGUID; }
     // the GameObject this spell is cast from, if any: the caster itself, a GameObject
     // original caster, or the GameObject behind a summoned world trigger
     GameObject* GetGameObjectCaster() const;

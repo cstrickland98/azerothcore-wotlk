@@ -6111,14 +6111,13 @@ class spell_item_meteoric_inspiration : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        Spell const* spell = eventInfo.GetProcSpell();
-        if (!spell)
+        if (!eventInfo.HasProcSpell())
             return false;
 
-        SpellInfo const* spellInfo = spell->GetSpellInfo();
+        SpellInfo const* spellInfo = eventInfo.GetProcSpellInfo();
 
         // totems cast by Call of the Elements are triggered
-        if (!spell->IsTriggered() || spellInfo->HasAttribute(SPELL_ATTR7_CAN_BE_MULTI_CAST))
+        if (!eventInfo.IsProcSpellTriggered() || spellInfo->HasAttribute(SPELL_ATTR7_CAN_BE_MULTI_CAST))
             return HasManaCost(spellInfo);
 
         if (!spellInfo->HasAttribute(SPELL_ATTR3_NOT_A_PROC))
@@ -6139,7 +6138,7 @@ class spell_item_meteoric_inspiration : public AuraScript
                 break;
         }
 
-        SpellInfo const* channel = spell->GetTriggeredByAuraSpellInfo();
+        SpellInfo const* channel = eventInfo.GetProcSpellTriggeredByAuraSpellInfo();
         return channel && channel->IsChanneled() && (HasManaCost(channel) || IsPenanceChannel(channel));
     }
 

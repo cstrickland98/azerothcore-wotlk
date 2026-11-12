@@ -308,10 +308,85 @@ ProcEventInfo::ProcEventInfo(Unit* actor, Unit* actionTarget, Unit* procTarget, 
 {
 }
 
+ProcSpellFacts ProcSpellFacts::Of(Spell const& spell)
+{
+    ProcSpellFacts facts;
+    facts.spellInfo = spell.GetSpellInfo();
+    facts.triggeredByAuraSpellInfo = spell.GetTriggeredByAuraSpellInfo();
+    facts.triggered = spell.IsTriggered();
+    facts.castByItem = spell.m_CastItem != nullptr;
+    facts.procDisabled = spell.IsProcDisabled();
+    facts.castTime = spell.GetCastTime();
+    facts.originalTargetGUID = spell.GetOriginalTargetGUID();
+    facts.appliedMods = spell.m_appliedMods;
+    return facts;
+}
+
+SpellInfo const* ProcEventInfo::GetProcSpellInfo() const
+{
+    if (_spell)
+        return _spell->GetSpellInfo();
+    return _spellFacts ? _spellFacts->spellInfo : nullptr;
+}
+
+SpellInfo const* ProcEventInfo::GetProcSpellTriggeredByAuraSpellInfo() const
+{
+    if (_spell)
+        return _spell->GetTriggeredByAuraSpellInfo();
+    return _spellFacts ? _spellFacts->triggeredByAuraSpellInfo : nullptr;
+}
+
+bool ProcEventInfo::IsProcSpellTriggered() const
+{
+    if (_spell)
+        return _spell->IsTriggered();
+    return _spellFacts && _spellFacts->triggered;
+}
+
+bool ProcEventInfo::IsProcSpellCastByItem() const
+{
+    if (_spell)
+        return _spell->m_CastItem != nullptr;
+    return _spellFacts && _spellFacts->castByItem;
+}
+
+bool ProcEventInfo::IsProcSpellProcDisabled() const
+{
+    if (_spell)
+        return _spell->IsProcDisabled();
+    return _spellFacts && _spellFacts->procDisabled;
+}
+
+int32 ProcEventInfo::GetProcSpellCastTime() const
+{
+    if (_spell)
+        return _spell->GetCastTime();
+    return _spellFacts ? _spellFacts->castTime : 0;
+}
+
+bool ProcEventInfo::IsProcSpellModifiedBy(Aura const* aura) const
+{
+    if (_spell)
+        return _spell->m_appliedMods.count(const_cast<Aura*>(aura)) != 0;
+    return _spellFacts && _spellFacts->appliedMods.count(const_cast<Aura*>(aura)) != 0;
+}
+
+Unit* ProcEventInfo::GetProcSpellOriginalTarget() const
+{
+    if (_spell)
+        return _spell->GetOriginalTarget();
+    if (!_spellFacts || !_actor)
+        return nullptr;
+    return ObjectAccessor::GetUnit(*_actor, _spellFacts->originalTargetGUID);
+}
+
 SpellInfo const* ProcEventInfo::GetSpellInfo() const
 {
     if (_spell)
         return _spell->GetSpellInfo();
+
+    if (_spellFacts && _spellFacts->spellInfo)
+        return _spellFacts->spellInfo;
 
     if (_damageInfo)
         return _damageInfo->GetSpellInfo();
@@ -326,6 +401,9 @@ SpellSchoolMask ProcEventInfo::GetSchoolMask() const
 {
     if (_spell)
         return _spell->GetSpellInfo()->GetSchoolMask();
+
+    if (_spellFacts && _spellFacts->spellInfo)
+        return _spellFacts->spellInfo->GetSchoolMask();
 
     if (_damageInfo)
         return _damageInfo->GetSchoolMask();
@@ -6955,7 +7033,7 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             procAura, procAuraEffectIndex, spell, damage, heal, procPhase);
     };
     auto procActorAuras = [=](Unit* procActor, Unit* procVictimUnit, Spell const* spell, DamageInfo* damage,
-        HealInfo* heal)
+        HealInfo* heal, ProcSpellFacts const* spellFacts)
     {
         // Calculate spellTypeMask based on phase and actual damage/heal info
         uint32 spellTypeMask = 0;
@@ -6975,10 +7053,11 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             spellTypeMask = PROC_SPELL_TYPE_NO_DMG_HEAL;
 
         procActor->TriggerAurasProcOnEvent(nullptr, nullptr, procVictimUnit, procAttacker, procVictim, spellTypeMask,
-            procPhase, procExtra, const_cast<Spell*>(spell), damage, heal);
+            procPhase, procExtra, const_cast<Spell*>(spell), damage, heal, spellFacts);
     };
 
-    // A periodic tick on a victim far from its caster: the actor side runs on the actor's owner, with copied values.
+    // A periodic tick on a victim far from its caster: the actor side runs on the actor's owner, with copied values
+    // and the facts the proc checks read from the spell, which may be gone by then.
     // So does a proc between units of which one carries aura scripts that run code on procs without an allowlist
     // entry: it leaves the colour pass.
     if (actor && victim && actor != victim)
@@ -6997,9 +7076,12 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             std::optional<HealInfo> healCopy;
             if (healInfo)
                 healCopy.emplace(*healInfo, nullptr, nullptr);
+            std::optional<ProcSpellFacts> spellFacts;
+            if (procSpell)
+                spellFacts.emplace(ProcSpellFacts::Of(*procSpell));
 
             map->RunOnOwnerAtPassEnd(actor, [procActorSkills, procActorAuras, victimGuid = victim->GetGUID(),
-                procAttacker, damageCopy, healCopy](WorldObject* target)
+                procAttacker, damageCopy, healCopy, spellFacts = std::move(spellFacts)](WorldObject* target)
             {
                 Unit* deferredActor = target->ToUnit();
                 Unit* deferredVictim = ObjectAccessor::GetUnit(*target, victimGuid);
@@ -7017,7 +7099,8 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
                 HealInfo* healPtr = heal ? &*heal : nullptr;
                 if (procAttacker)
                     procActorSkills(deferredActor, deferredVictim, nullptr, damagePtr, healPtr);
-                procActorAuras(deferredActor, deferredVictim, nullptr, damagePtr, healPtr);
+                procActorAuras(deferredActor, deferredVictim, nullptr, damagePtr, healPtr,
+                    spellFacts ? &*spellFacts : nullptr);
             });
             return;
         }
@@ -7033,7 +7116,7 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
 
     // Handle aura procs via new proc system (TriggerAurasProcOnEvent)
     if (actor)
-        procActorAuras(actor, victim, procSpell, damageInfo, healInfo);
+        procActorAuras(actor, victim, procSpell, damageInfo, healInfo, nullptr);
 }
 
 void Unit::SendPeriodicAuraLog(SpellPeriodicAuraLogInfo* pInfo)
@@ -13211,14 +13294,13 @@ namespace
     // The procs of a pet's or totem's spell on its owner's spell-mod auras (Cobra Strikes) when the owner is outside
     // the running task's area: at the end of the pass, on the owner's auras the spell used, matched by pointer the
     // way the direct path matches them. The spell's pointers are never dereferenced: an aura removed since the cast
-    // started leaves its pointer behind, and the owner's own task removes them. The event keeps copies of the damage
-    // and heal, and not the spell, which may have finished by then.
+    // started leaves its pointer behind, and the owner's own task removes them. The event keeps copies of the damage,
+    // the heal and the spell's facts, and not the spell, which may have finished by then.
     void QueueSpellModOwnerProcs(Map* map, Player* modOwner, Unit* actor, Unit* actionTarget, uint32 typeMask,
-        uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell const* spell, DamageInfo const* damageInfo,
-        HealInfo const* healInfo)
+        uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, ProcSpellFacts spellFacts,
+        DamageInfo const* damageInfo, HealInfo const* healInfo)
     {
-        Spell::UsedSpellMods modAuras = spell->m_appliedMods;
-        if (modAuras.empty())
+        if (spellFacts.appliedMods.empty())
             return;
 
         std::optional<DamageInfo> damageCopy;
@@ -13228,7 +13310,7 @@ namespace
         if (healInfo)
             healCopy.emplace(*healInfo, nullptr, nullptr);
 
-        map->RunOnOwner(modOwner, actor, [modAuras = std::move(modAuras), actionTargetGuid = actionTarget ?
+        map->RunOnOwner(modOwner, actor, [spellFacts = std::move(spellFacts), actionTargetGuid = actionTarget ?
             actionTarget->GetGUID() : ObjectGuid::Empty, typeMask, spellTypeMask, spellPhaseMask, hitMask, damageCopy,
             healCopy](WorldObject* ownerObj, WorldObject* actorObj)
         {
@@ -13248,7 +13330,7 @@ namespace
 
             std::list<AuraApplication*> procAuras;
             for (auto const& [spellId, app] : owner->GetAppliedAuras())
-                if (!app->GetRemoveMode() && modAuras.count(app->GetBase()))
+                if (!app->GetRemoveMode() && spellFacts.appliedMods.count(app->GetBase()))
                     procAuras.push_back(app);
 
             if (procAuras.empty())
@@ -13263,6 +13345,7 @@ namespace
 
             ProcEventInfo eventInfo(procActor, procTarget, procTarget, typeMask, spellTypeMask, spellPhaseMask, hitMask,
                 nullptr, damage ? &*damage : nullptr, heal ? &*heal : nullptr);
+            eventInfo.SetProcSpellFacts(&spellFacts);
             Unit::AuraApplicationProcContainer aurasTriggeringProc;
             owner->GetProcAurasTriggeredOnEvent(aurasTriggeringProc, &procAuras, eventInfo);
             procActor->TriggerAurasProcOnEvent(eventInfo, aurasTriggeringProc);
@@ -13270,10 +13353,11 @@ namespace
     }
 }
 
-void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo)
+void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo, ProcSpellFacts const* spellFacts)
 {
     // prepare data for self trigger
     ProcEventInfo myProcEventInfo = ProcEventInfo(this, actionTarget, actionTarget, typeMaskActor, spellTypeMask, spellPhaseMask, hitMask, spell, damageInfo, healInfo);
+    myProcEventInfo.SetProcSpellFacts(spellFacts);
     AuraApplicationProcContainer myAurasTriggeringProc;
     GetProcAurasTriggeredOnEvent(myAurasTriggeringProc, myProcAuras, myProcEventInfo);
 
@@ -13282,15 +13366,17 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
     {
         // an owner another map task owns right now has its auras procced (and possibly removed) on its owner
         Map* map = FindMap();
-        if (modOwner != this && spell && map && !Acore::MapThreading::CanChange(modOwner))
+        Spell::UsedSpellMods const* usedMods = spell ? &spell->m_appliedMods
+            : spellFacts ? &spellFacts->appliedMods : nullptr;
+        if (modOwner != this && usedMods && map && !Acore::MapThreading::CanChange(modOwner))
             QueueSpellModOwnerProcs(map, modOwner, this, actionTarget, typeMaskActor, spellTypeMask, spellPhaseMask,
-                hitMask, spell, damageInfo, healInfo);
-        else if (modOwner != this && spell)
+                hitMask, spell ? ProcSpellFacts::Of(*spell) : *spellFacts, damageInfo, healInfo);
+        else if (modOwner != this && usedMods)
         {
             std::list<AuraApplication*> modAuras;
             for (auto itr = modOwner->GetAppliedAuras().begin(); itr != modOwner->GetAppliedAuras().end(); ++itr)
             {
-                if (spell->m_appliedMods.count(itr->second->GetBase()) != 0)
+                if (usedMods->count(itr->second->GetBase()) != 0)
                     modAuras.push_back(itr->second);
             }
 
@@ -13301,6 +13387,7 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
 
     // prepare data for target trigger
     ProcEventInfo targetProcEventInfo = ProcEventInfo(this, actionTarget, this, typeMaskActionTarget, spellTypeMask, spellPhaseMask, hitMask, spell, damageInfo, healInfo);
+    targetProcEventInfo.SetProcSpellFacts(spellFacts);
     AuraApplicationProcContainer targetAurasTriggeringProc;
     if (typeMaskActionTarget && actionTarget)
         actionTarget->GetProcAurasTriggeredOnEvent(targetAurasTriggeringProc, targetProcAuras, targetProcEventInfo);
@@ -13313,8 +13400,7 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
 
 void Unit::TriggerAurasProcOnEvent(ProcEventInfo& eventInfo, AuraApplicationProcContainer& aurasTriggeringProc)
 {
-    Spell const* triggeringSpell = eventInfo.GetProcSpell();
-    bool const disableProcs = triggeringSpell && triggeringSpell->IsProcDisabled();
+    bool const disableProcs = eventInfo.IsProcSpellProcDisabled();
     if (disableProcs)
         SetCantProc(true);
 

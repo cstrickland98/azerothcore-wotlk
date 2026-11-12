@@ -900,7 +900,7 @@ class spell_hun_misdirection : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         // Do not trigger from Mend Pet
-        if ((eventInfo.GetProcSpell() && (eventInfo.GetProcSpell()->GetSpellInfo()->SpellFamilyFlags[0] & 0x800000)) || (eventInfo.GetHealInfo() && (eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[0] & 0x800000)))
+        if ((eventInfo.HasProcSpell() && (eventInfo.GetProcSpellInfo()->SpellFamilyFlags[0] & 0x800000)) || (eventInfo.GetHealInfo() && (eventInfo.GetHealInfo()->GetSpellInfo()->SpellFamilyFlags[0] & 0x800000)))
             return false;
 
         return GetTarget()->GetThreatMgr().HasRedirects();
@@ -1245,10 +1245,9 @@ class spell_hun_lock_and_load : public AuraScript
             return false;
 
         // immune to Frost Trap slow (bosses) in WotLK patch 3.2.0
-        if (Spell const* procSpell = eventInfo.GetProcSpell())
-             if (Unit* target = procSpell->GetOriginalTarget())
-                 if (target->IsImmunedToSpell(sSpellMgr->GetSpellInfo(SPELL_FROST_TRAP_SLOW)))
-                     return false;
+        if (Unit* target = eventInfo.GetProcSpellOriginalTarget())
+            if (target->IsImmunedToSpell(sSpellMgr->GetSpellInfo(SPELL_FROST_TRAP_SLOW)))
+                return false;
 
         return roll_chance_i(aurEff->GetAmount());
     }

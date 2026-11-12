@@ -1335,7 +1335,7 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
             break;
         case SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK:
             // skip melee hits and instant cast spells
-            if (!eventInfo.GetProcSpell() || !eventInfo.GetProcSpell()->GetCastTime())
+            if (!eventInfo.HasProcSpell() || !eventInfo.GetProcSpellCastTime())
                 return false;
             break;
         case SPELL_AURA_SPELL_MAGNET:

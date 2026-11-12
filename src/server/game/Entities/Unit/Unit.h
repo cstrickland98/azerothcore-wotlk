@@ -38,6 +38,7 @@
 #include <boost/container/flat_map.hpp>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <utility>
 
 #define WORLD_TRIGGER   12999
@@ -460,6 +461,23 @@ public:
     void AddHitMask(uint32 hitMask) { m_hitMask |= hitMask; }
 };
 
+// What the proc checks read from the spell behind a proc event, copied for procs that run after the spell may be
+// gone. The aura pointers are only compared, never dereferenced; a removed aura is freed after the tick, so a
+// pointer here cannot name a different aura before the procs run.
+struct ProcSpellFacts
+{
+    static ProcSpellFacts Of(Spell const& spell);
+
+    SpellInfo const* spellInfo = nullptr;
+    SpellInfo const* triggeredByAuraSpellInfo = nullptr;
+    bool triggered = false;
+    bool castByItem = false;
+    bool procDisabled = false;
+    int32 castTime = 0;
+    ObjectGuid originalTargetGUID;
+    std::set<Aura*> appliedMods;
+};
+
 class ProcEventInfo
 {
 private:
@@ -476,6 +494,7 @@ private:
     HealInfo* _healInfo;
     SpellInfo const* const _triggeredByAuraSpell;
     int8 _procAuraEffectIndex;
+    ProcSpellFacts const* _spellFacts = nullptr;
 
 public:
     explicit ProcEventInfo(Unit* actor, Unit* actionTarget, Unit* procTarget, uint32 typeMask, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell const* spell, DamageInfo* damageInfo, HealInfo* healInfo, SpellInfo const* triggeredByAuraSpell = nullptr, int8 procAuraEffectIndex = -1);
@@ -489,6 +508,19 @@ public:
     [[nodiscard]] SpellInfo const* GetSpellInfo() const;
     [[nodiscard]] SpellSchoolMask GetSchoolMask() const;
     [[nodiscard]] Spell const* GetProcSpell() const { return _spell; }
+
+    // The spell behind the event: the live spell, else the facts copied from it for a proc that runs later
+    void SetProcSpellFacts(ProcSpellFacts const* spellFacts) { _spellFacts = spellFacts; }
+    [[nodiscard]] bool HasProcSpell() const { return _spell || _spellFacts; }
+    [[nodiscard]] SpellInfo const* GetProcSpellInfo() const;
+    [[nodiscard]] SpellInfo const* GetProcSpellTriggeredByAuraSpellInfo() const;
+    [[nodiscard]] bool IsProcSpellTriggered() const;
+    [[nodiscard]] bool IsProcSpellCastByItem() const;
+    [[nodiscard]] bool IsProcSpellProcDisabled() const;
+    [[nodiscard]] int32 GetProcSpellCastTime() const;
+    [[nodiscard]] bool IsProcSpellModifiedBy(Aura const* aura) const;
+    [[nodiscard]] Unit* GetProcSpellOriginalTarget() const;
+
     [[nodiscard]] DamageInfo* GetDamageInfo() const { return _damageInfo; }
     [[nodiscard]] HealInfo* GetHealInfo() const { return _healInfo; }
     [[nodiscard]] SpellInfo const* GetTriggerAuraSpell() const { return _triggeredByAuraSpell; }
@@ -1681,7 +1713,8 @@ public:
     void GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo);
 
     void TriggerAurasProcOnEvent(CalcDamageInfo& damageInfo);
-    void TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo);
+    void TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo,
+        ProcSpellFacts const* spellFacts = nullptr);
     void TriggerAurasProcOnEvent(ProcEventInfo& eventInfo, AuraApplicationProcContainer& procAuras);
 
     [[nodiscard]] float GetWeaponProcChance() const;

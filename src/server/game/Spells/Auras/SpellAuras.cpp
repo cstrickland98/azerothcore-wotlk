@@ -2590,10 +2590,10 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
         return 0;
 
     // check spell triggering us
-    if (Spell const* spell = eventInfo.GetProcSpell())
+    if (eventInfo.HasProcSpell())
     {
         // Do not allow auras to proc from effect triggered from itself
-        if (spell->GetTriggeredByAuraSpellInfo() == m_spellInfo)
+        if (eventInfo.GetProcSpellTriggeredByAuraSpellInfo() == m_spellInfo)
             return 0;
 
         // check if aura can proc when spell is triggered (exception for hunter auto shot & wands)
@@ -2604,12 +2604,13 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
             !(eventInfo.GetTypeMask() & AUTO_ATTACK_PROC_FLAG_MASK) &&
             !(eventInfo.GetTypeMask() & (PROC_FLAG_KILL | PROC_FLAG_KILLED | PROC_FLAG_DEATH)))
         {
-            if (spell->IsTriggered() && !spell->GetSpellInfo()->HasAttribute(SPELL_ATTR3_NOT_A_PROC))
+            if (eventInfo.IsProcSpellTriggered()
+                && !eventInfo.GetProcSpellInfo()->HasAttribute(SPELL_ATTR3_NOT_A_PROC))
                 return 0;
         }
 
         // do not allow aura proc if proc is caused by a spell cast by item
-        if (spell->m_CastItem && (procEntry->AttributesMask & PROC_ATTR_CANT_PROC_FROM_ITEM_CAST))
+        if (eventInfo.IsProcSpellCastByItem() && (procEntry->AttributesMask & PROC_ATTR_CANT_PROC_FROM_ITEM_CAST))
             return 0;
     }
 
@@ -2637,8 +2638,7 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
     // only applies when consuming charges or stacks
     if ((procEntry->AttributesMask & PROC_ATTR_REQ_SPELLMOD) && (IsUsingCharges() || (procEntry->AttributesMask & PROC_ATTR_USE_STACKS_FOR_CHARGES)))
     {
-        Spell const* procSpell = eventInfo.GetProcSpell();
-        if (!procSpell || procSpell->m_appliedMods.find(const_cast<Aura*>(this)) == procSpell->m_appliedMods.end())
+        if (!eventInfo.IsProcSpellModifiedBy(this))
             return 0;
     }
 

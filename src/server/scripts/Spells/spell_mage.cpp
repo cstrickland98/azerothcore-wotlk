@@ -972,11 +972,11 @@ class spell_mage_fingers_of_frost : public AuraScript
 
     void PrepareProc(ProcEventInfo& eventInfo)
     {
-        if (Spell const* spell = eventInfo.GetProcSpell())
+        if (eventInfo.HasProcSpell())
         {
-            bool isTriggered = spell->IsTriggered();
+            bool isTriggered = eventInfo.IsProcSpellTriggered();
             bool isCastPhase = (eventInfo.GetSpellPhaseMask() & PROC_SPELL_PHASE_CAST) != 0;
-            bool isChanneled = spell->GetSpellInfo()->IsChanneled();
+            bool isChanneled = eventInfo.GetProcSpellInfo()->IsChanneled();
             bool prevent = false;
 
             if (isTriggered)

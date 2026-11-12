@@ -248,6 +248,13 @@ map (`Aura::CallScriptAfterEffectHandlers`, rule `AuraScriptWaitsForPassEnd`, un
 `AuraScriptWaitsForPassEnd_OnlyForAFarCasterInAGridTask`). The On apply / On remove handlers still run in place,
 because they can prevent the default effect.
 
+A deferred proc runs after its `Spell` may be freed, so it carries a copy of what the proc checks read from the spell
+(`ProcSpellFacts`: spell info, the aura that triggered it, triggered / item-cast / procs-disabled flags, cast time,
+original target, the spell-mod auras it used). Proc checks and scripts read the spell through the `ProcEventInfo`
+accessors (`HasProcSpell`, `GetProcSpellInfo`, `IsProcSpellTriggered`, `IsProcSpellModifiedBy`, ...), which take the
+live spell when there is one and the copy otherwise; `GetProcSpell()` is null in a deferred proc. Unit tests:
+`ProcSpellFactsTest`.
+
 Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configuration only, the default) add:
 - the delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor
   checks it was released through `DeferDelete` or never entered the world;
