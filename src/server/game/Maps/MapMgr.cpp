@@ -582,9 +582,10 @@ void MapMgr::Update(uint32 diff)
         i_timer[i].Update(diff);
 
     // From before the LFG and map updates are scheduled until after the world drain, so every free of the tick is
-    // deferred to a point no thread of the tick can reach. Read once: a continent created during the tick changes
-    // nothing until the next one.
-    bool const deferFrees = _colourPassMaps.load(std::memory_order_relaxed);
+    // deferred to a point no thread of the tick can reach. From the configuration too, not only the continents made so
+    // far: a continent created during the tick may already run its colour passes in it.
+    bool const deferFrees = _colourPassMaps.load(std::memory_order_relaxed)
+        || Acore::MapThreading::ColourPassesConfigured();
     if (deferFrees)
         Acore::MapThreading::BeginMapUpdate();
 
