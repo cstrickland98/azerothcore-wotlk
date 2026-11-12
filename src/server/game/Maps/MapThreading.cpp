@@ -846,11 +846,14 @@ char const* Acore::MapThreading::GetRetiredKindName(RetiredKind kind)
 std::string_view Acore::MapThreading::ShortFunctionName(char const* functionName)
 {
     std::string_view name(functionName);
-    std::size_t const params = name.find('(');
-    if (params == std::string_view::npos)
-        return name;
+    // A lambda is named after the function around it: GCC writes "Scope::Function()::<lambda(...)>", MSVC writes
+    // "void __cdecl Scope::Function::<lambda_1>::operator ()(...) const"
+    if (std::size_t const lambda = name.find("::<lambda"); lambda != std::string_view::npos)
+        name = name.substr(0, lambda);
 
-    name = name.substr(0, params);
+    if (std::size_t const params = name.find('('); params != std::string_view::npos)
+        name = name.substr(0, params);
+
     if (std::size_t const space = name.rfind(' '); space != std::string_view::npos)
         name.remove_prefix(space + 1);
 

@@ -1013,6 +1013,8 @@ TEST(MapThreadingNamesTest, ShortFunctionNameKeepsClassAndFunction)
     EXPECT_EQ(ShortFunctionName("void __cdecl Unit::SetPhaseMask(uint32,bool)"), "Unit::SetPhaseMask");
     EXPECT_EQ(ShortFunctionName("void Unit::SetPhaseMask(uint32, bool)"), "Unit::SetPhaseMask");
     EXPECT_EQ(ShortFunctionName("Spell::HandleHit()::<lambda(WorldObject*)>"), "Spell::HandleHit");
+    EXPECT_EQ(ShortFunctionName("void __cdecl Spell::HandleHit::<lambda_2>::operator ()(WorldObject *) const"),
+        "Spell::HandleHit");
     EXPECT_EQ(ShortFunctionName("Map::Update"), "Map::Update");
     EXPECT_EQ(ShortFunctionName(""), "");
 }
