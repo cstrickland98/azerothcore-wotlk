@@ -1179,26 +1179,7 @@ namespace Acore
         CallOfHelpCreatureInRangeDo(Unit* funit, Unit* enemy, float range)
             : i_funit(funit), i_enemy(enemy), i_range(range)
         {}
-        void operator()(Creature* u)
-        {
-            if (u == i_funit)
-                return;
-
-            if (!u->CanAssistTo(i_funit, i_enemy, false))
-                return;
-
-            // too far
-            if (!u->IsWithinDistInMap(i_funit, i_range))
-                return;
-
-            // only if see assisted creature's enemy
-            if (!u->IsWithinLOSInMap(i_enemy))
-                return;
-
-            u->SetNoCallForHelp(true); // avoid recursive call for help causing stack overflow
-            u->EngageWithTarget(i_enemy);
-            u->SetNoCallForHelp(false);
-        }
+        void operator()(Creature* u);
     private:
         Unit* const i_funit;
         Unit* const i_enemy;

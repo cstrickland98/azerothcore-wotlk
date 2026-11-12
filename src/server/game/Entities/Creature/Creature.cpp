@@ -2630,6 +2630,22 @@ void Creature::CallForHelp(float radius, Unit* target /*= nullptr*/)
     if (m_alreadyCallForHelp) // avoid recursive call for help for any reason
         return;
 
+    // A call reaching beyond the running grid task's owned area searches at the end of the pass instead
+    Map* map = GetMap();
+    if (!Acore::MapThreading::IsSearchInOwnedArea(*map, GetPositionX(), GetPositionY(), radius))
+    {
+        map->AtPassEnd([map, guid = GetGUID(), targetGuid = target->GetGUID(), radius]()
+        {
+            Creature* creature = map->GetCreature(guid);
+            WorldObject* targetObject = map->FindObjectForDeferredOp(targetGuid);
+            Unit* targetUnit = targetObject ? targetObject->ToUnit() : nullptr;
+            if (creature && creature->IsInWorld() && !creature->IsDuringRemoveFromWorld() && targetUnit
+                && targetUnit->IsInWorld())
+                creature->CallForHelp(radius, targetUnit);
+        });
+        return;
+    }
+
     Acore::CallOfHelpCreatureInRangeDo u_do(this, target, radius);
     Acore::CreatureWorker<Acore::CallOfHelpCreatureInRangeDo> worker(this, u_do);
     Cell::VisitObjects(this, worker, radius);

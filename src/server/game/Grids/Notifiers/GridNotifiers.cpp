@@ -421,3 +421,43 @@ bool AnyDeadUnitSpellTargetInRangeCheck::operator()(Creature* u)
 {
     return AnyDeadUnitObjectInRangeCheck::operator()(u) && i_check(u);
 }
+
+void CallOfHelpCreatureInRangeDo::operator()(Creature* u)
+{
+    if (u == i_funit)
+        return;
+
+    if (!u->CanAssistTo(i_funit, i_enemy, false))
+        return;
+
+    // too far
+    if (!u->IsWithinDistInMap(i_funit, i_range))
+        return;
+
+    // only if see assisted creature's enemy
+    if (!u->IsWithinLOSInMap(i_enemy))
+        return;
+
+    auto engage = [](Creature* assistant, Unit* enemy)
+    {
+        assistant->SetNoCallForHelp(true); // avoid recursive call for help causing stack overflow
+        assistant->EngageWithTarget(enemy);
+        assistant->SetNoCallForHelp(false);
+    };
+
+    // In a colour pass the assistant or the enemy can belong to another grid task: the engage, with its recursion
+    // guard, then runs whole at the end of the pass, skipped when either unit is gone or dead by then
+    if (MapThreading::CanChange(u) && MapThreading::CanChange(i_enemy))
+    {
+        engage(u, i_enemy);
+        return;
+    }
+
+    u->GetMap()->RunOnOwnerAtPassEnd(u, i_enemy, [engage](WorldObject* obj, WorldObject* other)
+    {
+        Creature* assistant = obj->ToCreature();
+        Unit* enemy = other ? other->ToUnit() : nullptr;
+        if (assistant && enemy && assistant->IsAlive() && enemy->IsAlive())
+            engage(assistant, enemy);
+    });
+}

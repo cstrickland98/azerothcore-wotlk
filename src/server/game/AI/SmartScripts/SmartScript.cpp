@@ -399,10 +399,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsUnit(target))
                 {
-                    if (e.action.sound.distance == 1)
-                        target->PlayDistanceSound(e.action.sound.sound, e.action.sound.onlySelf ? target->ToPlayer() : nullptr);
-                    else
-                        target->PlayDirectSound(e.action.sound.sound, e.action.sound.onlySelf ? target->ToPlayer() : nullptr);
+                    RunOnTarget(target, nullptr, [sound = e.action.sound.sound, onlySelf = e.action.sound.onlySelf,
+                        distance = e.action.sound.distance](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (distance == 1)
+                            obj->PlayDistanceSound(sound, onlySelf ? obj->ToPlayer() : nullptr);
+                        else
+                            obj->PlayDirectSound(sound, onlySelf ? obj->ToPlayer() : nullptr);
+                    });
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SOUND: target: {} ({}), sound: {}, onlyself: {}",
                                    target->GetName(), target->GetGUID().ToString(), e.action.sound.sound, e.action.sound.onlySelf);
                 }
@@ -1542,12 +1546,21 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsCreature(target))
                 {
-                    target->ToCreature()->CallForHelp(float(e.action.callHelp.range));
-                    if (e.action.callHelp.withEmote)
+                    RunOnTarget(target, nullptr, [range = e.action.callHelp.range, withEmote = e.action.callHelp.withEmote](
+                        WorldObject* obj, WorldObject* /*source*/)
                     {
-                        Acore::BroadcastTextBuilder builder(target, CHAT_MSG_MONSTER_EMOTE, BROADCAST_TEXT_CALL_FOR_HELP, LANG_UNIVERSAL, nullptr);
-                        sCreatureTextMgr->SendChatPacket(target, builder, CHAT_MSG_MONSTER_EMOTE);
-                    }
+                        Creature* creature = obj->ToCreature();
+                        if (!creature)
+                            return;
+
+                        creature->CallForHelp(float(range));
+                        if (withEmote)
+                        {
+                            Acore::BroadcastTextBuilder builder(creature, CHAT_MSG_MONSTER_EMOTE,
+                                BROADCAST_TEXT_CALL_FOR_HELP, LANG_UNIVERSAL, nullptr);
+                            sCreatureTextMgr->SendChatPacket(creature, builder, CHAT_MSG_MONSTER_EMOTE);
+                        }
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_FOR_HELP: Creature {}, target: {}",
                               me->GetGUID().ToString(), target->GetGUID().ToString());
                 }
@@ -2740,7 +2753,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
                 if (IsCreature(target))
-                    target->ToCreature()->SetControlled(e.action.setRoot.root != 0, UNIT_STATE_ROOT);
+                    RunOnTarget(target, nullptr, [root = e.action.setRoot.root != 0](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (Creature* creature = obj->ToCreature())
+                            creature->SetControlled(root, UNIT_STATE_ROOT);
+                    });
             break;
         }
         case SMART_ACTION_SET_GO_FLAG:
