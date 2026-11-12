@@ -62,6 +62,21 @@ TEST_F(ControllerLinkTest, OwnerSetsLink)
     EXPECT_FALSE(owner->HasControllerLink());
 }
 
+// The path a real charm takes
+// cppcheck-suppress syntaxError
+TEST_F(ControllerLinkTest, CharmSetsLinkOnTheCharmedUnit)
+{
+    TestCreature* charmer = CreateTestCreature(1, 90001, 14);
+    TestCreature* creature = CreateTestCreature(2, 90002, 14);
+
+    charmer->SetCharm(creature, true);
+    EXPECT_TRUE(creature->HasControllerLink());
+    EXPECT_FALSE(charmer->HasControllerLink());
+
+    charmer->SetCharm(creature, false);
+    EXPECT_TRUE(creature->HasControllerLink());
+}
+
 // cppcheck-suppress syntaxError
 TEST_F(ControllerLinkTest, SummonerSetsLink)
 {

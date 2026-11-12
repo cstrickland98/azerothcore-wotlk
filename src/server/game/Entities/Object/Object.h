@@ -573,7 +573,8 @@ public:
 
     // Whether the unit ever had a charmer, an owner or a summoner. false means it has none now, so Map::BuildGridTasks
     // skips the search for its controller group without reading those fields. Set by the unit's own writes, never
-    // cleared.
+    // cleared. A GM debug command that writes the charmer or owner field by index bypasses it; such a unit is not
+    // folded into its controller's task.
     [[nodiscard]] bool HasControllerLink() const { return _hasControllerLink; }
 
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
