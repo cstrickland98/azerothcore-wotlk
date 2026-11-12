@@ -65,8 +65,9 @@ Map::~Map()
 {
     // UnloadAll must be called before deleting the map
 
-    // Objects still waiting for this map's next update: freed now when no map update runs, otherwise by the world
-    // drain at the end of this tick. No thread queues on a map that is being destroyed.
+    // Objects still on this map's retire list: freed now when no map update runs, otherwise by the world drain at the
+    // end of this tick, which no longer takes the list from this map. No thread queues on a map that is being destroyed.
+    sMapMgr->ForgetRetiringMap(this);
     Acore::MapThreading::ReleaseRetired(_retired);
 
     _workerPool.reset();
@@ -571,17 +572,7 @@ void Map::RunUpdate(uint32 t_diff, uint32 s_diff)
     // thread-local store and restore per update
     Acore::MapThreading::ScopedMapUpdate updating(this);
 
-    // Before anything else touches objects: the previous tick ended on every thread, so none still holds them
-    if (_colourPasses)
-    {
-        std::chrono::steady_clock::time_point const retireStart = std::chrono::steady_clock::now();
-        FreeRetiredObjects();
-        _passMetrics.retireMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()
-            - retireStart).count();
-    }
-    else
-        FreeRetiredObjects();
-
+    // Objects this map retired in the previous tick were freed at its end (MapMgr::RunWorldDrain)
     if (_colourPasses)
     {
         UpdateParallel(t_diff, s_diff);
@@ -967,7 +958,16 @@ void Map::RetireObject(Acore::MapThreading::RetiredObject const& retired)
     if (_classifier)
         ++_retiredOutsideTasks[std::size_t(retired.kind)];
 
+    if (_retired.IsEmpty())
+        sMapMgr->NoteRetiringMap(this);
+
     _retired.Add(retired);
+}
+
+void Map::TakeRetiredObjects(Acore::MapThreading::RetireList& into)
+{
+    std::lock_guard<std::mutex> guard(_retiredLock);
+    into.Append(_retired);
 }
 
 bool Map::FreeRetiredObjects()
@@ -981,7 +981,7 @@ bool Map::FreeRetiredObjects()
         retired.Swap(_retired);
     }
 
-    // Objects queued while these are unlinked or freed wait for this map's next update
+    // Objects queued while these are unlinked or freed are taken by the next round (UnloadAll loops)
     retired.Drain();
     return true;
 }
@@ -1581,6 +1581,9 @@ void Map::FinishPass(uint32 shuffleSeed)
         {
             // Another map's thread may queue on this map's list at the same time
             std::lock_guard<std::mutex> guard(_retiredLock);
+            if (_retired.IsEmpty())
+                sMapMgr->NoteRetiringMap(this);
+
             _retired.Append(scratch.retired);
         }
 
@@ -2085,10 +2088,9 @@ void Map::LogPassMetrics(Acore::MapThreading::ViolationCounts const& violations)
     // A pass cannot end before its longest grid task: when that is most of the pass, more threads do not help
     LOG_INFO("maps.threading", "Map {} colour passes: {} passes, mean pass {:.2f} ms, longest grid task per pass "
         "{:.2f} ms, utilisation {:.0f}%, imbalance {:.2f}, end-of-pass ms/tick {:.2f}, replayed: owner ops {}, pass-end "
-        "ops {} (deferred spell targets among them), retire ms/tick {:.2f}, violations by ID: {}", GetId(),
+        "ops {} (deferred spell targets among them), violations by ID: {}", GetId(),
         metrics.passes, passMs / passes, metrics.heaviestTaskMs / passes, utilisation * 100.0, imbalance,
-        metrics.passEndMs / ticks, metrics.ownerOps, metrics.passEndOps, metrics.retireMs / ticks,
-        byRule.empty() ? "none" : byRule);
+        metrics.passEndMs / ticks, metrics.ownerOps, metrics.passEndOps, byRule.empty() ? "none" : byRule);
 
     std::string const mapId = std::to_string(GetId());
     std::string const instanceId = std::to_string(GetInstanceId());
@@ -2103,8 +2105,6 @@ void Map::LogPassMetrics(Acore::MapThreading::ViolationCounts const& violations)
     METRIC_VALUE("map_threading_owner_ops", metrics.ownerOps, METRIC_TAG("map_id", mapId),
         METRIC_TAG("map_instanceid", instanceId));
     METRIC_VALUE("map_threading_pass_end_ops", metrics.passEndOps, METRIC_TAG("map_id", mapId),
-        METRIC_TAG("map_instanceid", instanceId));
-    METRIC_VALUE("map_threading_retire_ms", metrics.retireMs / ticks, METRIC_TAG("map_id", mapId),
         METRIC_TAG("map_instanceid", instanceId));
     for (auto const& [rule, count] : violations.byRule)
     {

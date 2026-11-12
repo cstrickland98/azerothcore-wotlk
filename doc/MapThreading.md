@@ -36,7 +36,7 @@ Every rule, check and error ID below cites one of these.
 | I3 | An interaction between two objects (hit, swing, tick, proc, aura, threat, spawn) runs where both sides may be changed, or the whole interaction is replayed at the end of the pass or in the serial epilogue. Nothing about the target is computed in the colour pass. |
 | I4 | Every object updates exactly once per tick, as at N = 1. |
 | I5 | Reads are free inside the owned area. Beyond it, only published fields are read; containers, strings and sub-object pointers (current spell, movement generator, vehicle kit) are never read across tasks. `CanReadContainers(obj)` is the test. |
-| I6 | No object another thread can reach is freed before every such thread has moved on. Freeing goes through `DeferDelete`; destructors touch only their own memory and private sub-objects. |
+| I6 | No object another thread can reach is freed before every such thread has moved on. Freeing goes through `DeferDelete`, which frees inline when no map updates and otherwise at the end of the tick, on the world thread, when no map updates (`MapMgr::RunWorldDrain` takes every map's retire list); destructors touch only their own memory and private sub-objects. |
 | I7 | Queued work captures values and GUIDs, never object pointers, and resolves the GUIDs when it runs. |
 | I8 | Other maps, and world-thread-only managers, are changed only on the world thread (`AtTickEnd`). |
 | I9 | Shared mutable state (containers on shared objects, statics, singletons) is owner-only, `Acore::Synchronized<T>`, or written only on the world thread outside map updates. |

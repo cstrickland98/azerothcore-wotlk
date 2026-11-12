@@ -435,9 +435,11 @@ public:
     void ClearRemovedThisTick() { _removedThisTick.clear(); }
     // Queues an object on this map's retire list (Acore::MapThreading::DeferDelete); any thread
     void RetireObject(Acore::MapThreading::RetiredObject const& retired);
-    // Unlinks, then frees, the objects queued on this map's retire list. Map::Update runs it first, so objects
-    // queued during a tick are freed in the next one, after every thread of the previous tick has moved on. Returns
-    // whether there was anything to free.
+    // Moves the objects queued on this map's retire list to the end of into. MapMgr's world drain takes every map's
+    // list at the end of the tick, when no map updates: an object's unlink may write units of other maps.
+    void TakeRetiredObjects(Acore::MapThreading::RetireList& into);
+    // Unlinks, then frees, the objects queued on this map's retire list, for a map no thread updates (unloading, or
+    // shutdown). Returns whether there was anything to free.
     bool FreeRetiredObjects();
     // Drops unit from the delayed visibility set carried across ticks (MapUpdate.ThreadsPerMap > 1)
     void ForgetDelayedVisibility(Unit* unit);

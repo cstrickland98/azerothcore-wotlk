@@ -390,8 +390,9 @@ namespace Acore::MapThreading
     // While a map update runs, DeferDelete does not free at once: it queues the object and frees it after every
     // thread that could hold its pointer has moved on. Cross-map objects (RetiresToWorldDrain) go to the world drain,
     // which MapMgr::Update frees on the world thread at the end of the tick, after the maps' remove lists. Every other
-    // object goes to a map's retire list: the map of the running grid task, or outside a task the object's own map,
-    // freed at the start of that map's next update. An object with neither goes to the world drain.
+    // object goes to a map's retire list: the map of the running grid task, or outside a task the object's own map.
+    // An object with neither goes to the world drain. The world drain also takes every map's retire list, so all of
+    // them are freed together at the end of the tick, when no map updates (an unlink may write units of any map).
     //
     // Both lists free in two steps: first every queued object's Unlink() (for types that have one) while all queued
     // memory is alive, then every destructor. A destructor runs in the second step and must not call DeferDelete.
@@ -609,7 +610,6 @@ namespace Acore::MapThreading
         uint64 ownerOps = 0;            // changes queued for the owning grid task (Map::RunOnOwner)
         uint64 passEndOps = 0;          // work queued for the end of the pass (Map::AtPassEnd), which holds
                                         // the spell hits deferred on targets outside the casting task's area
-        double retireMs = 0.0;          // freeing the map's retire list at the start of its updates
         double heaviestTaskMs = 0.0;    // each pass's longest grid task, summed: the pass cannot be shorter
     };
 

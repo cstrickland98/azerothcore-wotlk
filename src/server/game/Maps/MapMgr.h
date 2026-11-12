@@ -177,6 +177,11 @@ public:
     // the end of the tick, after the maps' remove lists; any thread
     void RetireToWorldDrain(Acore::MapThreading::RetiredObject const& retired);
     void RetireToWorldDrain(Acore::MapThreading::RetireList& retired);
+    // map's retire list went from empty to not empty: the world drain takes it at the end of the tick (any thread;
+    // the map holds its retire lock)
+    void NoteRetiringMap(Map* map);
+    // map is being destroyed: its retire list is released by its destructor instead
+    void ForgetRetiringMap(Map* map);
 
     // Frees every map's retire list, then the world drain, on the calling thread. For shutdown, where no map update
     // runs any more: after KickAll and after UnloadAll.
@@ -242,6 +247,8 @@ private:
     bool _testMapUpdate;                        // SetMapsUpdatingForTest holds a running map update
     std::mutex _worldDrainLock;
     Acore::MapThreading::RetireList _worldDrain;       // guarded by _worldDrainLock
+    // mt-check: allow MT010 every access holds _worldDrainLock; see NoteRetiringMap
+    std::vector<Map*> _retiringMaps;
 };
 
 template<typename Worker>

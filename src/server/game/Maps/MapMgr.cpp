@@ -782,6 +782,18 @@ void MapMgr::RetireToWorldDrain(Acore::MapThreading::RetireList& retired)
     _worldDrain.Append(retired);
 }
 
+void MapMgr::NoteRetiringMap(Map* map)
+{
+    std::lock_guard<std::mutex> guard(_worldDrainLock);
+    _retiringMaps.push_back(map);
+}
+
+void MapMgr::ForgetRetiringMap(Map* map)
+{
+    std::lock_guard<std::mutex> guard(_worldDrainLock);
+    std::erase(_retiringMaps, map);
+}
+
 void MapMgr::RunWorldDrain()
 {
     Acore::MapThreading::RetireList drain;
@@ -789,6 +801,17 @@ void MapMgr::RunWorldDrain()
         std::lock_guard<std::mutex> guard(_worldDrainLock);
         drain.Swap(_worldDrain);
     }
+
+    // And the retire list of every map that queued something: no map updates now, so no thread still holds these
+    // objects, and their unlinks may write units of any map
+    std::vector<Map*> retiringMaps;
+    {
+        std::lock_guard<std::mutex> guard(_worldDrainLock);
+        retiringMaps.swap(_retiringMaps);
+    }
+
+    for (Map* map : retiringMaps)
+        map->TakeRetiredObjects(drain);
 
     drain.UnlinkAll();
 
