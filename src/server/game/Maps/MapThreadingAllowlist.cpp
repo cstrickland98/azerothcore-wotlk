@@ -128,8 +128,9 @@ namespace
             "review:SetScript9 on the target runs through RunOnTarget", "c6200399c" },
         { SMART_ACTION_SUMMON_CREATURE, AllowScope::AnyDistance,
             "the summoner spawns on its task; a spawn outside the owned area is parked until the end of the pass",
-            "review:Map::AddToMap parks, Map::SummonCreature defers serial-lane AI hooks, attacks wait for them",
-            "92cd69ff3" },
+            "review:Map::AddToMap parks; the row is certified only with a certified summoned AI (IsSummonedEntryCertified), "
+            "and Map::SummonCreature defers the hooks of a summon whose lane is serial at the end of the pass",
+            "22fe390e9" },
         { SMART_ACTION_SET_UNIT_FLAG, AllowScope::AnyDistance,
             "sets unit flags on each target on its task",
             "review:SetFlag runs through RunOnTarget", "c6200399c" },
