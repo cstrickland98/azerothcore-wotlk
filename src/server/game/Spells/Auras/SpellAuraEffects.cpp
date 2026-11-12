@@ -796,10 +796,7 @@ void AuraEffect::HandleEffect(AuraApplication* aurApp, uint8 mode, bool apply)
         return;
 
     // call scripts triggering additional events after apply/remove
-    if (apply)
-        GetBase()->CallScriptAfterEffectApplyHandlers(this, aurApp, (AuraEffectHandleModes)mode);
-    else
-        GetBase()->CallScriptAfterEffectRemoveHandlers(this, aurApp, (AuraEffectHandleModes)mode);
+    GetBase()->CallScriptAfterEffectHandlers(this, aurApp, (AuraEffectHandleModes)mode, apply);
 }
 
 void AuraEffect::HandleEffect(Unit* target, uint8 mode, bool apply)

@@ -2963,6 +2963,61 @@ void Aura::CallScriptAfterEffectRemoveHandlers(AuraEffect const* aurEff, AuraApp
     }
 }
 
+bool Aura::HasAfterEffectHandler(AuraEffect const* aurEff, bool apply) const
+{
+    for (AuraScript* script : m_loadedScripts)
+        for (AuraScript::EffectApplyHandler& handler : apply ? script->AfterEffectApply : script->AfterEffectRemove)
+            if (handler.IsEffectAffected(m_spellInfo, aurEff->GetEffIndex()))
+                return true;
+
+    return false;
+}
+
+void Aura::CallScriptAfterEffectHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp,
+    AuraEffectHandleModes mode, bool apply)
+{
+    auto call = [this, aurEff, aurApp, mode, apply]()
+    {
+        if (apply)
+            CallScriptAfterEffectApplyHandlers(aurEff, aurApp, mode);
+        else
+            CallScriptAfterEffectRemoveHandlers(aurEff, aurApp, mode);
+    };
+
+    // Most auras have no script, and outside a grid task every unit may be changed
+    if (m_loadedScripts.empty() || !Acore::MapThreading::InColourPassTask())
+    {
+        call();
+        return;
+    }
+
+    Unit* const caster = GetCaster();
+    bool const casterIsOtherUnit = caster && caster != aurApp->GetTarget();
+    if (!Acore::MapThreading::AuraScriptWaitsForPassEnd(true, HasAfterEffectHandler(aurEff, apply), casterIsOtherUnit,
+            casterIsOtherUnit && Acore::MapThreading::CanChange(caster)))
+    {
+        call();
+        return;
+    }
+
+    // The handlers may act on the caster, which another task may be updating. Queued work runs in queue order, so an
+    // apply's handlers still run before a later remove's. The aura stays allocated while m_pendingRemoteUnapplies is
+    // not 0, aurApp and its target until DeferDelete frees them after the tick.
+    Map* const map = GetOwner()->GetMap();
+    ++m_pendingRemoteUnapplies;
+    // mt-check: allow MT030 the aura is not freed while m_pendingRemoteUnapplies is not 0
+    auto deferred = [this, call]()
+    {
+        call();
+        --m_pendingRemoteUnapplies;
+    };
+
+    if (caster->FindMap() != map)
+        sMapMgr->AtTickEnd(deferred);
+    else
+        map->AtPassEnd(deferred);
+}
+
 bool Aura::CallScriptEffectPeriodicHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp)
 {
     bool preventDefault = false;

@@ -286,6 +286,12 @@ public:
     bool CallScriptEffectRemoveHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp, AuraEffectHandleModes mode);
     void CallScriptAfterEffectApplyHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp, AuraEffectHandleModes mode);
     void CallScriptAfterEffectRemoveHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp, AuraEffectHandleModes mode);
+    // The After apply (apply) or After remove handlers of aurEff: now, or at the end of the pass when they may act on
+    // a caster the running grid task may not change (on another map: at the end of the tick)
+    void CallScriptAfterEffectHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp,
+        AuraEffectHandleModes mode, bool apply);
+    // Whether a loaded script has an After apply (apply) or After remove handler for aurEff
+    [[nodiscard]] bool HasAfterEffectHandler(AuraEffect const* aurEff, bool apply) const;
     bool CallScriptEffectPeriodicHandlers(AuraEffect const* aurEff, AuraApplication const* aurApp);
     void CallScriptEffectUpdatePeriodicHandlers(AuraEffect* aurEff);
     void CallScriptEffectCalcAmountHandlers(AuraEffect const* aurEff, int32& amount, bool& canBeRecalculated);
@@ -362,8 +368,8 @@ protected:
     // Whether reading m_applications needs its lock: only where a far target's task can unapply concurrently, on a
     // map that updates in colour passes (a per-map constant), or for an owner without a map
     [[nodiscard]] bool ApplicationsNeedLock() const;
-    // queued ops that hold this aura and have not run yet: QueueRemoteUnapply, QueueSerialRetarget (owner task /
-    // serial step only)
+    // queued ops that hold this aura and have not run yet: QueueRemoteUnapply, QueueSerialRetarget,
+    // CallScriptAfterEffectHandlers (owner task / serial step only)
     uint32 m_pendingRemoteUnapplies = 0;
     bool m_serialRetargetQueued = false;                // a QueueSerialRetarget op is queued (owner task only)
     uint32 m_pendingDeferredTicks = 0;                  // queued periodic ticks not run yet (owner task / serial step)

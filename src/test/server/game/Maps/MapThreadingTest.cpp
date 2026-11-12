@@ -598,6 +598,25 @@ TEST_F(MapThreadingTest, FormationRunsSerially_AnyControllerRootOrMemberOutOfRea
     EXPECT_TRUE(FormationRunsSerially(false, true, true));
 }
 
+// An aura script's After apply / After remove handler waits for the end of the pass only inside a grid task, and only
+// when it may act on another unit, its caster, that the task may not change
+TEST_F(MapThreadingTest, AuraScriptWaitsForPassEnd_OnlyForAFarCasterInAGridTask)
+{
+    using Acore::MapThreading::AuraScriptWaitsForPassEnd;
+    for (bool inTask : { false, true })
+        for (bool hasHandler : { false, true })
+            for (bool otherCaster : { false, true })
+                for (bool canChange : { false, true })
+                    EXPECT_EQ(AuraScriptWaitsForPassEnd(inTask, hasHandler, otherCaster, canChange),
+                        inTask && hasHandler && otherCaster && !canChange)
+                        << inTask << hasHandler << otherCaster << canChange;
+
+    // spell_gen_steal_weapon: the After remove handler resets the display of a caster 6.4 km away
+    EXPECT_TRUE(AuraScriptWaitsForPassEnd(true, true, true, false));
+    // One thread per map: never
+    EXPECT_FALSE(AuraScriptWaitsForPassEnd(false, true, true, false));
+}
+
 // Update numbers are never 0 (the stamp of an object never updated) and never repeat
 TEST_F(MapThreadingTest, NewUpdateTick_NeverZeroNeverRepeated)
 {

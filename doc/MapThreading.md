@@ -241,6 +241,12 @@ load per checked call, so a server with `MapUpdate.ThreadsPerMap = 1` pays nothi
 
 Not checked at runtime yet: the spell and aura `CallScript*` loops. A unit's own aura hooks run in the colour pass by
 design, and spell scripts have no allowlist kind, so "a script not on the allowlist" does not mark a broken rule there.
+Instead, aura scripts follow one rule at their choke points: periodic ticks that act on a far caster run where the
+caster is updated (`RunTickOnCaster`), procs are deferred, and the After apply / After remove handlers of an aura whose
+caster is another unit the grid task may not change run at the end of the pass, or of the tick for a caster on another
+map (`Aura::CallScriptAfterEffectHandlers`, rule `AuraScriptWaitsForPassEnd`, unit test
+`AuraScriptWaitsForPassEnd_OnlyForAFarCasterInAGridTask`). The On apply / On remove handlers still run in place,
+because they can prevent the default effect.
 
 Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configuration only, the default) add:
 - the delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor

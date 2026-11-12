@@ -216,6 +216,15 @@ namespace Acore::MapThreading
         return leaderHasControllerRoot || memberHasControllerRoot || !memberCanFoldIntoLeader;
     }
 
+    // A script handler that runs after an aura effect is applied or removed may act on the aura's caster. Inside a grid
+    // task, when the caster is another unit that task may not change, the handler waits for the end of the pass
+    // (Aura::CallScriptAfterEffectHandlers).
+    constexpr bool AuraScriptWaitsForPassEnd(bool inGridTask, bool hasHandler, bool casterIsOtherUnit,
+        bool canChangeCaster)
+    {
+        return inGridTask && hasHandler && casterIsOtherUnit && !canChangeCaster;
+    }
+
     // A number for one update of a map that runs colour passes: never 0, and different for every update of every map,
     // so an object that changes maps cannot match its new map's number by chance (it wraps after 2^32 updates)
     uint32 NewUpdateTick();
