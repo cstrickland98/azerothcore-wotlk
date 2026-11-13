@@ -111,9 +111,7 @@ enum InvisInfernalCaster
     NPC_INFERNAL_ATTACKER      = 21419,
     MODEL_INVISIBLE            = 20577,
     MODEL_INFERNAL             = 17312,
-    SPELL_SUMMON_INFERNAL      = 37277,
-    TYPE_INFERNAL              = 1,
-    DATA_DIED                  = 1
+    SPELL_SUMMON_INFERNAL      = 37277
 };
 
 class npc_invis_infernal_caster : public CreatureScript
@@ -135,9 +133,10 @@ public:
             events.ScheduleEvent(EVENT_CAST_SUMMON_INFERNAL, 1s, 3s);
         }
 
-        void SetData(uint32 id, uint32 data) override
+        // Replace a dead attacker. The core calls this on the summoner, however far from it the attacker died.
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
         {
-            if (id == TYPE_INFERNAL && data == DATA_DIED)
+            if (summon->GetEntry() == NPC_INFERNAL_ATTACKER)
                 SummonInfernal();
         }
 
@@ -200,21 +199,6 @@ public:
             me->GetMotionMaster()->MoveRandom(5.0f);
         }
 
-        void IsSummonedBy(WorldObject* summoner) override
-        {
-            if (!summoner)
-                return;
-
-            if (summoner->ToCreature())
-                casterGUID = summoner->ToCreature()->GetGUID();
-        }
-
-        void JustDied(Unit* /*killer*/) override
-        {
-            if (Creature* caster = ObjectAccessor::GetCreature(*me, casterGUID))
-                caster->AI()->SetData(TYPE_INFERNAL, DATA_DIED);
-        }
-
         void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
         {
             if (spell->Id == SPELL_SUMMON_INFERNAL)
@@ -232,9 +216,6 @@ public:
 
             DoMeleeAttackIfReady();
         }
-
-    private:
-        ObjectGuid casterGUID;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
