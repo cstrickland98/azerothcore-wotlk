@@ -449,11 +449,12 @@ namespace
             "c6200399c" },
         { SMART_TARGET_SUMMONED_CREATURES, AllowScope::AnyDistance, "the owner's summons, looked up by GUID",
             "review:GetTargets", "c6200399c" },
+        { SMART_TARGET_INVOKER_PARTY, AllowScope::AnyDistance,
+            "the invoker's group members on this map and their pets, found by GUID from a copy of the member list",
+            "review:GetTargets walks Group::LockedMembers; pets are looked up only for members on this map",
+            "0ce9f21d4" },
 
         // Refused
-        { SMART_TARGET_INVOKER_PARTY, AllowScope::AnyDistance,
-            "refused: walks the invoker's group without the group lock and looks up members' pets",
-            "review:GetTargets iterates Group members unlocked", Acore::MapThreading::UNCERTIFIED },
         { SMART_TARGET_ACTION_INVOKER_VEHICLE, AllowScope::AnyDistance,
             "refused: reads the vehicle kit of an invoker that can be outside the owned area",
             "review:GetTargets reads GetVehicle() of the invoker", Acore::MapThreading::UNCERTIFIED },
@@ -565,8 +566,8 @@ namespace
         !SmartActionCertified[SMART_ACTION_NONE], "SmartAI action allowlist index is wrong");
     static_assert(SmartEventCertified[SMART_EVENT_UPDATE_IC] && !SmartEventCertified[SMART_EVENT_GAME_EVENT_START],
         "SmartAI event allowlist index is wrong");
-    static_assert(SmartTargetCertified[SMART_TARGET_SELF] && !SmartTargetCertified[SMART_TARGET_INVOKER_PARTY],
-        "SmartAI target allowlist index is wrong");
+    static_assert(SmartTargetCertified[SMART_TARGET_SELF] &&
+        !SmartTargetCertified[SMART_TARGET_ACTION_INVOKER_VEHICLE], "SmartAI target allowlist index is wrong");
 
     template <std::size_t Size, std::size_t Count>
     AllowEntry const* FindListed(AllowEntry const (&entries)[Count], std::array<uint8, Size> const& index, uint32 value)
