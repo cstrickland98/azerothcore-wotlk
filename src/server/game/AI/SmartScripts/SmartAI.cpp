@@ -21,6 +21,7 @@
 #include "GridDefines.h"
 #include "GridNotifiers.h"
 #include "Group.h"
+#include "Map.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
 #include "ScriptedCreature.h"
@@ -1315,10 +1316,19 @@ void SmartAI::StopFollow(bool complete)
         Player* player = ObjectAccessor::GetPlayer(*me, mFollowGuid);
         if (player && mFollowCredit > 0)
         {
-            if (!mFollowCreditType)
-                player->RewardPlayerAndGroupAtEvent(mFollowCredit, me);
-            else
-                player->GroupEventHappens(mFollowCredit, me);
+            // the followed player can stand in another grid task's area: credit it on its owner
+            player->GetMap()->RunOnOwner(player, me, [credit = mFollowCredit, groupEvent = mFollowCreditType != 0](
+                WorldObject* target, WorldObject* source)
+            {
+                Player* creditedPlayer = target->ToPlayer();
+                if (!creditedPlayer)
+                    return;
+
+                if (!groupEvent)
+                    creditedPlayer->RewardPlayerAndGroupAtEvent(credit, source);
+                else
+                    creditedPlayer->GroupEventHappens(credit, source);
+            });
         }
 
         SetDespawnTime(5000);
