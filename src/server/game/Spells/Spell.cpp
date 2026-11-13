@@ -2823,10 +2823,15 @@ void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid, WorldObject const* targe
         if (!*alive)
             return;
 
+        // As cast() around its hits: the last target is counted off before its replay, and a replay that takes the
+        // caster out of the world (KillAllEvents(false)) would otherwise delete the spell under it
+        bool const wasExecuted = m_executedCurrently;
+        SetExecutedCurrently(true);
         --m_deferredTargets;
         ProcessDeferredTarget(targetGuid, deferredState);
         // single exit: whatever happened to this target, the last one runs what the cast held back
         RunPostponedFinish();
+        SetExecutedCurrently(wasExecuted);
     });
 }
 
