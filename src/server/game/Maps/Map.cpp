@@ -851,15 +851,22 @@ void Map::CountReplay(Acore::MapThreading::ReplaySite site, WorldObject const* a
                 }
 }
 
+void Map::PushDeferred(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
+    WorldObject const* countedTarget, ObjectGuid target, std::function<void(WorldObject*)> fn)
+{
+    CountQueued(scratch, kind, countedTarget);
+    ++scratch.queuedBySite[site.function_name()];
+    scratch.deferred.push_back({ target, std::move(fn), site.function_name() });
+}
+
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
     WorldObject* target, std::function<void(WorldObject*)> fn)
 {
-    ++scratch.queuedBySite[site.function_name()];
-
     // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
     // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
     if (Map* targetMap = target->FindMap(); targetMap && targetMap != this)
     {
+        ++scratch.queuedBySite[site.function_name()];
         CountQueued(scratch, Acore::MapThreading::QueuedKind::OtherMap, target);
         sMapMgr->AtTickEnd([targetMapId = targetMap->GetId(), targetInstanceId = targetMap->GetInstanceId(),
             targetGuid = target->GetGUID(), fn = std::move(fn)]()
@@ -871,8 +878,7 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
         return;
     }
 
-    CountQueued(scratch, kind, target);
-    scratch.deferred.push_back({ target->GetGUID(), std::move(fn), site.function_name() });
+    PushDeferred(scratch, kind, site, target, target->GetGUID(), std::move(fn));
 }
 
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
@@ -908,9 +914,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn, st
         return;
     }
 
-    CountQueued(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, obj);
-    ++scratch->queuedBySite[site.function_name()];
-    scratch->deferred.push_back({ target, std::move(fn), site.function_name() });
+    PushDeferred(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, site, obj, target, std::move(fn));
 }
 
 namespace
@@ -953,12 +957,8 @@ void Map::FoldSerialControllerRoot(WorldObject* obj)
 void Map::AtPassEnd(std::function<void()> fn, std::source_location site)
 {
     if (MapWorkerScratch* scratch = GetPassScratch())
-    {
-        CountQueued(*scratch, Acore::MapThreading::QueuedKind::PassEnd, nullptr);
-        ++scratch->queuedBySite[site.function_name()];
-        scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); },
-            site.function_name() });
-    }
+        PushDeferred(*scratch, Acore::MapThreading::QueuedKind::PassEnd, site, nullptr, ObjectGuid::Empty,
+            [fn = std::move(fn)](WorldObject*) { fn(); });
     else
         fn();
 }
