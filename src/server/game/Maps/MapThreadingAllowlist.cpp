@@ -278,6 +278,12 @@ namespace
         { SMART_ACTION_NONE, AllowScope::Self,
             "does nothing; ProcessAction logs the row as unhandled and runs its link",
             "review:ProcessAction default case", "2b06be68a" },
+        { SMART_ACTION_FOLLOW, AllowScope::AnyDistance,
+            "the owner follows a target, reading its position; on arrival the owner credits the followed player and "
+            "its group on their tasks",
+            "review:SetFollow and StopFollow change me; the follow link to the target is locked (AbstractFollower); "
+            "StopFollow credits through RunOnOwner, RewardPlayerAndGroupAtEvent and GroupEventHappens per member",
+            "326afe4c4" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -423,6 +429,9 @@ namespace
             "review:ProcessEvent", "c6200399c" },
         { SMART_EVENT_IS_IN_MELEE_RANGE, AllowScope::OwnedArea, "reads the distance to the owner's victim",
             "review:ProcessEvent; a victim is within the owner's visibility (CanCreatureAttack)", "c6200399c" },
+        { SMART_EVENT_FOLLOW_COMPLETED, AllowScope::Self,
+            "raised by the owner's follow when it reaches its end creature; the invoker is the followed player",
+            "review:SmartAI::StopFollow", "326afe4c4" },
 
         // Never certified: raised by the game event manager, outside the map
         { SMART_EVENT_GAME_EVENT_START, AllowScope::World, "raised by a game event start",
