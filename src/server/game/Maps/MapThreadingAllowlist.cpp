@@ -162,8 +162,10 @@ namespace
             "starts random movement on each target creature on its task, else on the owner",
             "review:MoveRandom and MoveIdle on targets run through RunOnTarget", "c6200399c" },
         { SMART_ACTION_ESCORT_START, AllowScope::AnyDistance,
-            "refused: SmartAI::EndPath later credits or fails the escorting players and their group directly",
-            "review:SmartAI::EndPath writes players without RunOnOwner", Acore::MapThreading::UNCERTIFIED },
+            "the owner starts its escort path and stores the escorting players; the path's end credits or fails "
+            "their quest, and their group's, on each player's task",
+            "review:StartPath changes me; IsEscortInvokerInRange reads positions and a copy of the member list; "
+            "EndPath ends each player's quest through RunOnOwner", "7faff1a1a" },
         { SMART_ACTION_DO_ACTION, AllowScope::AnyDistance,
             "raises ACTION_DONE on each target's AI on its task; the instance branch only acts on instance maps",
             "review:DoAction runs through RunOnTarget; colour passes run only on continents", "c6200399c" },
@@ -284,6 +286,15 @@ namespace
             "review:SetFollow and StopFollow change me; the follow link to the target is locked (AbstractFollower); "
             "StopFollow credits through RunOnOwner, RewardPlayerAndGroupAtEvent and GroupEventHappens per member",
             "326afe4c4" },
+        { SMART_ACTION_ESCORT_PAUSE, AllowScope::Self,
+            "pauses the owner's escort path",
+            "review:SmartAI::PausePath changes me", "7faff1a1a" },
+        { SMART_ACTION_ESCORT_STOP, AllowScope::Self,
+            "stops the owner's escort path; its end credits or fails the escorting players' quest on their tasks",
+            "review:SmartAI::StopPath changes me, EndPath ends each player's quest through RunOnOwner", "7faff1a1a" },
+        { SMART_ACTION_ESCORT_RESUME, AllowScope::Self,
+            "resumes the owner's escort path",
+            "review:SmartAI::SetWPPauseTimer changes me", "7faff1a1a" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -429,6 +440,10 @@ namespace
             "review:ProcessEvent", "c6200399c" },
         { SMART_EVENT_IS_IN_MELEE_RANGE, AllowScope::OwnedArea, "reads the distance to the owner's victim",
             "review:ProcessEvent; a victim is within the owner's visibility (CanCreatureAttack)", "c6200399c" },
+        { SMART_EVENT_ESCORT_START, AllowScope::Self, "raised by the owner's escort path", "review:ProcessEvent",
+            "7faff1a1a" },
+        { SMART_EVENT_ESCORT_STOPPED, AllowScope::Self, "raised by the owner's escort path", "review:ProcessEvent",
+            "7faff1a1a" },
         { SMART_EVENT_FOLLOW_COMPLETED, AllowScope::Self,
             "raised by the owner's follow when it reaches its end creature; the invoker is the followed player",
             "review:SmartAI::StopFollow", "326afe4c4" },
@@ -623,7 +638,7 @@ namespace
         SmartTargetIndex.size() == SMART_TARGET_AC_END, "lookup arrays must cover each enum up to its end marker");
 
     // Spot checks that the index points back at the right rows
-    static_assert(SmartActionCertified[SMART_ACTION_CAST] && !SmartActionCertified[SMART_ACTION_ESCORT_START] &&
+    static_assert(SmartActionCertified[SMART_ACTION_CAST] && !SmartActionCertified[SMART_ACTION_SET_INST_DATA] &&
         !SmartActionCertified[SMART_ACTION_TELEPORT], "SmartAI action allowlist index is wrong");
     static_assert(SmartEventCertified[SMART_EVENT_UPDATE_IC] && !SmartEventCertified[SMART_EVENT_GAME_EVENT_START],
         "SmartAI event allowlist index is wrong");
