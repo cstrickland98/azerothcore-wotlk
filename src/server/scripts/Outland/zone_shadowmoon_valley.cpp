@@ -243,6 +243,9 @@ enum MatureNetherwing
     NPC_EVENT_PINGER            = 22131
 };
 
+// how far from the drake the player who placed the carcass may stand for the drake to go and eat it
+float const CARCASS_PLAYER_RANGE = 50.0f;
+
 class npc_mature_netherwing_drake : public CreatureScript
 {
 public:
@@ -314,7 +317,12 @@ public:
                 {
                     if (bCanEat && !bIsEating)
                     {
-                        if (Unit* unit = ObjectAccessor::GetUnit(*me, uiPlayerGUID))
+                        // The drake looks for the carcass around the player only while the player is near it. A
+                        // farther player may be moving on another thread when the map updates on several threads,
+                        // so its position is read through its published fields.
+                        Unit* unit = ObjectAccessor::GetUnit(*me, uiPlayerGUID);
+                        if (unit && me->GetDistance2d(unit->GetPublishedPositionX(), unit->GetPublishedPositionY())
+                                <= CARCASS_PLAYER_RANGE)
                         {
                             if (GameObject* go = unit->FindNearestGameObject(GO_CARCASS, 10))
                             {
@@ -336,9 +344,10 @@ public:
 
                         if (Player* player = ObjectAccessor::GetPlayer(*me, uiPlayerGUID))
                         {
-                            player->KilledMonsterCredit(NPC_EVENT_PINGER);
+                            DoKilledMonsterCredit(player, NPC_EVENT_PINGER);
 
-                            if (GameObject* go = player->FindNearestGameObject(GO_CARCASS, 10))
+                            // the drake stands at the carcass it ate
+                            if (GameObject* go = me->FindNearestGameObject(GO_CARCASS, 10))
                                 go->Delete();
                         }
 
