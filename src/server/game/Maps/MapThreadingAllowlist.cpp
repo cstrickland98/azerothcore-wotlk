@@ -1529,10 +1529,61 @@ namespace
     // Spells a spell triggers are followed this deep
     constexpr uint32 TRIGGERED_SPELL_DEPTH = 2;
 
+    // Whether every destination the spell's targets give comes from a nearest-entry search (TARGET_DEST_NEARBY_ENTRY).
+    // When that search finds nothing the destination stays unset, at the map origin.
+    bool HasOnlyNearbyDestination(SpellInfo const& spellInfo)
+    {
+        bool nearby = false;
+        for (SpellEffectInfo const& effect : spellInfo.GetEffects())
+        {
+            if (!effect.IsEffect())
+                continue;
+
+            for (SpellImplicitTargetInfo const* target : { &effect.TargetA, &effect.TargetB })
+            {
+                if (target->GetObjectType() != TARGET_OBJECT_TYPE_DEST)
+                    continue;
+
+                if (target->GetSelectionCategory() != TARGET_SELECT_CATEGORY_NEARBY)
+                    return false;
+
+                nearby = true;
+            }
+        }
+
+        return nearby;
+    }
+
+    // Whether the spell picks targets in an area or cone around its destination
+    bool SearchesAroundDestination(uint32 spellId)
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!spellInfo)
+            return false;
+
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            if (!effect.IsEffect())
+                continue;
+
+            for (SpellImplicitTargetInfo const* target : { &effect.TargetA, &effect.TargetB })
+                if (target->GetReferenceType() == TARGET_REFERENCE_TYPE_DEST &&
+                    (target->GetSelectionCategory() == TARGET_SELECT_CATEGORY_AREA ||
+                        target->GetSelectionCategory() == TARGET_SELECT_CATEGORY_CONE))
+                    return true;
+        }
+
+        return false;
+    }
+
     // Whether casting the spell may search for targets farther than a grid task owns: a nearest-target search over
     // its range, or an area or cone search over its radius, wider than WidestSearchInOwnedArea, in the spell or in a
     // spell it triggers. Such a search reads grids other tasks change, and a cast with a cast time finishes from the
     // caster's own update, where it cannot be moved out of the pass.
+    // A missile also counts when its destination comes only from a nearest-entry search and the spell it triggers
+    // searches around that destination: Spell::EffectTriggerMissileSpell hands the destination on even when the
+    // search found nothing, so the triggered spell searches around the map origin, from the caster's own update when
+    // the missile lands.
     bool SearchesBeyondOwnedArea(uint32 spellId, uint32 depth)
     {
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
@@ -1541,6 +1592,7 @@ namespace
 
         float const widest = Acore::MapThreading::WidestSearchInOwnedArea();
         float const range = std::max(spellInfo->GetMaxRange(false), spellInfo->GetMaxRange(true));
+        bool const nearbyDestinationOnly = HasOnlyNearbyDestination(*spellInfo);
         for (SpellEffectInfo const& effect : spellInfo->GetEffects())
         {
             if (!effect.IsEffect())
@@ -1563,6 +1615,11 @@ namespace
                         break;
                 }
             }
+
+            if (nearbyDestinationOnly && (effect.Effect == SPELL_EFFECT_TRIGGER_MISSILE ||
+                effect.Effect == SPELL_EFFECT_TRIGGER_MISSILE_SPELL_WITH_VALUE) &&
+                SearchesAroundDestination(effect.TriggerSpell))
+                return true;
 
             if (effect.TriggerSpell && depth < TRIGGERED_SPELL_DEPTH &&
                 SearchesBeyondOwnedArea(effect.TriggerSpell, depth + 1))

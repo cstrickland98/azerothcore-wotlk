@@ -437,7 +437,9 @@ Searches that already leave the pass this way:
   far-visible objects up to about 187 yd instead of 400 yd. Real players update in the serial prologue and keep 400;
 - a spell whose nearest-target search (over its range) or area search (over its radius) is wider than about 187 yd,
   itself or in a spell it triggers: a creature with such a template spell, or SmartAI rows that cast one, runs in the
-  serial lane (`LANE_SCRIPTED`, `LANE_SMART_ROWS`), worked out once when its AI is set up.
+  serial lane (`LANE_SCRIPTED`, `LANE_SMART_ROWS`), worked out once when its AI is set up. A missile whose
+  destination comes only from a nearest-entry search counts too when the spell it triggers searches around that
+  destination: a search that found nothing leaves the destination at the map origin.
 
 ### MT-R08
 
