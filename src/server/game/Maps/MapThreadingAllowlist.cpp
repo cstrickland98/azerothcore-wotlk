@@ -258,6 +258,26 @@ namespace
         { SMART_ACTION_MOUNT_TO_ENTRY_OR_MODEL, AllowScope::AnyDistance,
             "mounts or dismounts each target on its task",
             "review:Mount and Dismount run through RunOnTarget, the display is picked first", "2b06be68a" },
+        { SMART_ACTION_CREATE_TIMED_EVENT, AllowScope::Self,
+            "adds a timed event to the script's own stored events",
+            "review:mStoredEvents of this script only", "2b06be68a" },
+        { SMART_ACTION_TRIGGER_TIMED_EVENT, AllowScope::Self,
+            "raises the script's own TIMED_EVENT_TRIGGERED rows",
+            "review:ProcessEventsFor on this script", "2b06be68a" },
+        { SMART_ACTION_REMOVE_TIMED_EVENT, AllowScope::Self,
+            "removes a timed event from the script's own stored events",
+            "review:mRemIDs of this script only", "2b06be68a" },
+        { SMART_ACTION_COMBAT_STOP, AllowScope::Self,
+            "the owner leaves combat, as when it evades",
+            "review:Unit::CombatStop on me; attackers and combat partners are changed on their owners "
+            "(RemoveAllAttackers, CombatManager use RunOnOwner)", "2b06be68a" },
+        { SMART_ACTION_SET_FLY, AllowScope::Self,
+            "changes the owner's flying, gravity and run speed",
+            "review:SetCanFly, SetSpeed and SetDisableGravity on me; a creature's SetSpeed changes no pet",
+            "2b06be68a" },
+        { SMART_ACTION_NONE, AllowScope::Self,
+            "does nothing; ProcessAction logs the row as unhandled and runs its link",
+            "review:ProcessAction default case", "2b06be68a" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -595,7 +615,7 @@ namespace
 
     // Spot checks that the index points back at the right rows
     static_assert(SmartActionCertified[SMART_ACTION_CAST] && !SmartActionCertified[SMART_ACTION_ESCORT_START] &&
-        !SmartActionCertified[SMART_ACTION_NONE], "SmartAI action allowlist index is wrong");
+        !SmartActionCertified[SMART_ACTION_TELEPORT], "SmartAI action allowlist index is wrong");
     static_assert(SmartEventCertified[SMART_EVENT_UPDATE_IC] && !SmartEventCertified[SMART_EVENT_GAME_EVENT_START],
         "SmartAI event allowlist index is wrong");
     static_assert(SmartTargetCertified[SMART_TARGET_SELF] &&
