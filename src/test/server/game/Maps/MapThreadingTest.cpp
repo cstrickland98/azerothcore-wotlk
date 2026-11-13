@@ -548,8 +548,9 @@ TEST_F(MapThreadingTest, IsInOwnedArea_SearchReachShrinksTheNeighbourHalf)
     EXPECT_FALSE(Acore::MapThreading::IsInOwnedArea(twoGridsAway, TASK_X, TASK_Y));
 }
 
-// The placement rule that controlled units and formation members rely on (Map.cpp CanFoldInto): a unit the owned-area
-// test accepts with a search reach can search that far in any direction without leaving the task's owned area
+// The placement rule that controlled units and formation members rely on (MapThreadingPass.cpp CanFoldInto): a unit
+// the owned-area test accepts with a search reach can search that far in any direction without leaving the task's
+// owned area
 TEST_F(MapThreadingTest, Property_FoldedUnitSearchesStayInOwnedArea)
 {
     float const reach = Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH;
