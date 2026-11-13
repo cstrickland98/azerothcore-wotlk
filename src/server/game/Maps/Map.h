@@ -908,9 +908,10 @@ private:
     };
 
     [[nodiscard]] static GridPlacement ReadGridPlacement(WorldObject* obj);
-    // Notes the placed object's controller root, vehicle base and formation leader when one has a serial lane of its
-    // own, as NoteSerialLaneGroups would for it: one out of every player's sight drops off the update list, so the
-    // first sweep never reaches it, while a summon that runs with it stays on the list
+    // Notes the placed object's controller root, formation leader and vehicle when one of them, or any unit its vehicle
+    // carries, has a serial lane of its own, as NoteSerialLaneGroups would for it: one out of every player's sight
+    // drops off the update list, so the first sweep never reaches it, while a summon that runs with it stays on the
+    // list
     void NoteSerialLaneLeaders(GridPlacement const& placement);
     // The lane reasons the object takes from its groups this tick (Acore::MapThreading::LANE_FOLDED)
     [[nodiscard]] uint8 GetFoldedLaneReasons(GridPlacement const& placement) const;

@@ -1215,6 +1215,33 @@ namespace
         return creature->GetFormation();
     }
 
+    // Whether unit has a serial lane of its own, not only one folded in from its groups
+    bool HasOwnSerialLane(Unit const* unit)
+    {
+        return (unit->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED) != 0;
+    }
+
+    // Whether a passenger of vehicle, or of a vehicle it carries, has a serial lane of its own
+    bool CarriesOwnSerialLane(Unit const* vehicle, uint32 depth)
+    {
+        Vehicle const* const kit = vehicle->GetVehicleKit();
+        if (!kit || depth >= MaxControllerChain)
+            return false;
+
+        for (auto const& seat : kit->Seats)
+        {
+            if (seat.second.IsEmpty())
+                continue;
+
+            Unit const* const passenger = ObjectAccessor::GetUnit(*vehicle, seat.second.Passenger.Guid);
+            if (passenger && passenger != vehicle &&
+                (HasOwnSerialLane(passenger) || CarriesOwnSerialLane(passenger, depth + 1)))
+                return true;
+        }
+
+        return false;
+    }
+
     // The leader of the formation obj follows in, nullptr for a leader or a creature in no formation
     Unit const* FindFormationLeader(WorldObject const* obj)
     {
@@ -1254,19 +1281,18 @@ void Map::NoteSerialLaneGroups(WorldObject const* obj)
 
 void Map::NoteSerialLaneLeaders(GridPlacement const& placement)
 {
-    auto const hasOwnSerialLane = [](Unit const* unit)
-    {
-        return (unit->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED) != 0;
-    };
-
-    if (placement.root && hasOwnSerialLane(placement.root))
+    if (placement.root && HasOwnSerialLane(placement.root))
         _serialLaneGroups.insert(placement.root);
 
-    if (placement.formationLeader && hasOwnSerialLane(placement.formationLeader))
+    if (placement.formationLeader && HasOwnSerialLane(placement.formationLeader))
         _serialLaneGroups.insert(placement.formation);
 
-    if (placement.vehicleRoot && placement.vehicleRoot != placement.obj && hasOwnSerialLane(placement.vehicleRoot))
-        _serialVehicles.insert(placement.vehicleRoot);
+    // Any unit of the vehicle makes all of it serial: its outermost base, a vehicle it carries, or a passenger at any
+    // depth, each of which may be off the update list while another member is on it
+    Unit const* const vehicleRoot = placement.vehicleRoot;
+    if (vehicleRoot && !_serialVehicles.count(vehicleRoot) &&
+        ((vehicleRoot != placement.obj && HasOwnSerialLane(vehicleRoot)) || CarriesOwnSerialLane(vehicleRoot, 0)))
+        _serialVehicles.insert(vehicleRoot);
 }
 
 Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
