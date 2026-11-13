@@ -220,6 +220,12 @@ namespace
         { SMART_ACTION_CALL_SCRIPT_RESET, AllowScope::Self,
             "resets the script's own timers, phase and counters and raises its RESET rows",
             "review:SmartScript::OnReset changes only this script", "f432e5598" },
+        { SMART_ACTION_SUMMON_GO, AllowScope::AnyDistance,
+            "the owner summons on its task, a target summons on the target's task; a gameobject placed outside the "
+            "owned area is parked until the end of the pass",
+            "review:WorldObject::SummonGameObject writes only the summoner, RunOnTarget for targets, Map::AddToMap "
+            "parks; the row is certified only with a certified gameobject AI (IsSummonedGameObjectCertified)",
+            "aec5d4674" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -1691,6 +1697,43 @@ namespace
         return !creatureTemplate || IsSummonedTemplateCertified(*creatureTemplate, depth);
     }
 
+    // A summoned gameobject's AI starts in GameObject::Create, inside the pass, before its own lane applies
+    bool IsGameObjectAICertified(GameObjectTemplate const& goTemplate, uint32 depth)
+    {
+        if (goTemplate.ScriptId && !Acore::MapThreading::IsNamedScriptCertified(
+                Acore::MapThreading::NamedScriptKind::GameObject, sObjectMgr->GetScriptName(goTemplate.ScriptId)))
+            return false;
+
+        if (goTemplate.AIName != "SmartGameObjectAI")
+            return true;
+
+        if (depth >= TIMED_ACTION_LIST_DEPTH)
+            return false;
+
+        return AreRowsCertified(sSmartScriptMgr->GetScript(int32(goTemplate.entry), SMART_SCRIPT_TYPE_GAMEOBJECT),
+            depth + 1);
+    }
+
+    // The row is certified only when the summoned gameobject's AI would be, and its linked trap's, which Create makes
+    // too. A static transport is refused: it is a transport, not a plain gameobject.
+    bool IsSummonedGameObjectCertified(uint32 entry, uint32 depth)
+    {
+        GameObjectTemplate const* goTemplate = sObjectMgr->GetGameObjectTemplate(entry);
+        if (!goTemplate)
+            return true;
+
+        if (sObjectMgr->IsGameObjectStaticTransport(entry) || !IsGameObjectAICertified(*goTemplate, depth))
+            return false;
+
+        uint32 const linkedEntry = goTemplate->GetLinkedGameObjectEntry();
+        if (!linkedEntry)
+            return true;
+
+        GameObjectTemplate const* linkedTemplate = sObjectMgr->GetGameObjectTemplate(linkedEntry);
+        return !linkedTemplate || (!linkedTemplate->GetLinkedGameObjectEntry() &&
+            !sObjectMgr->IsGameObjectStaticTransport(linkedEntry) && IsGameObjectAICertified(*linkedTemplate, depth));
+    }
+
     bool AreRowsCertified(SmartAIEventList const& rows, uint32 depth)
     {
         auto const isListCertified = [depth](uint32 id)
@@ -1729,6 +1772,10 @@ namespace
                     break;
                 case SMART_ACTION_SUMMON_CREATURE:
                     if (!IsSummonedEntryCertified(row.action.summonCreature.creature, depth))
+                        return false;
+                    break;
+                case SMART_ACTION_SUMMON_GO:
+                    if (!IsSummonedGameObjectCertified(row.action.summonGO.entry, depth))
                         return false;
                     break;
                 case SMART_ACTION_CALL_RANDOM_TIMED_ACTIONLIST:
