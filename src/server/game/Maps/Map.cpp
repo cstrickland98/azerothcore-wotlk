@@ -1217,6 +1217,23 @@ void Map::NoteSerialLaneGroups(WorldObject const* obj)
         _serialVehicles.insert(vehicleRoot);
 }
 
+void Map::NoteSerialLaneLeaders(GridPlacement const& placement)
+{
+    auto const hasOwnSerialLane = [](Unit const* unit)
+    {
+        return (unit->GetLaneReasons() & ~Acore::MapThreading::LANE_FOLDED) != 0;
+    };
+
+    if (placement.root && hasOwnSerialLane(placement.root))
+        _serialLaneGroups.insert(placement.root);
+
+    if (placement.formationLeader && hasOwnSerialLane(placement.formationLeader))
+        _serialLaneGroups.insert(placement.formation);
+
+    if (placement.vehicleRoot && placement.vehicleRoot != placement.obj && hasOwnSerialLane(placement.vehicleRoot))
+        _serialVehicles.insert(placement.vehicleRoot);
+}
+
 Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
 {
     GridPlacement placement;
@@ -1352,6 +1369,8 @@ void Map::BuildGridTasks(bool fullTick)
             GridPlacement const& placement = _placedPlayers.emplace_back(ReadGridPlacement(player));
             if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
                 NoteSerialLaneGroups(player);
+
+            NoteSerialLaneLeaders(placement);
         }
 
         for (WorldObject* obj : _updatableObjectList)
@@ -1362,6 +1381,8 @@ void Map::BuildGridTasks(bool fullTick)
             GridPlacement const& placement = _placedObjects.emplace_back(ReadGridPlacement(obj));
             if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
                 NoteSerialLaneGroups(obj);
+
+            NoteSerialLaneLeaders(placement);
 
             // Leader and members read each other's movement and unit state, so members run with the leader's task;
             // a member out of its reach, or a leader or member in a controller group, runs the whole formation serially
