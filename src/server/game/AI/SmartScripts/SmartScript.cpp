@@ -532,7 +532,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (IsUnit(target))
                 {
                     uint32 sound = temp[urand(0, count - 1)];
-                    target->PlayDirectSound(sound, e.action.randomSound.onlySelf ? target->ToPlayer() : nullptr);
+                    RunOnTarget(target, nullptr, [sound, onlySelf = e.action.randomSound.onlySelf](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        obj->PlayDirectSound(sound, onlySelf ? obj->ToPlayer() : nullptr);
+                    });
                     LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_RANDOM_SOUND: target: {} ({}), sound: {}, onlyself: {}",
                               target->GetName(), target->GetGUID().ToString(), sound, e.action.randomSound.onlySelf);
                 }
@@ -1186,7 +1190,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsGameObject(target))
                 {
-                    target->ToGameObject()->ResetDoorOrButton();
+                    RunOnTarget(target, nullptr, [](WorldObject* obj, WorldObject* /*source*/)
+                    {
+                        if (GameObject* go = obj->ToGameObject())
+                            go->ResetDoorOrButton();
+                    });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_RESET_GOBJECT. Gameobject {} (entry: {}) reset",
                               target->GetGUID().ToString(), target->GetEntry());
                 }
@@ -3002,21 +3010,36 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
                 if (IsGameObject(target))
-                    target->ToGameObject()->SetUInt32Value(GAMEOBJECT_FLAGS, e.action.goFlag.flag);
+                    RunOnTarget(target, nullptr, [flag = e.action.goFlag.flag](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        if (GameObject* go = obj->ToGameObject())
+                            go->SetUInt32Value(GAMEOBJECT_FLAGS, flag);
+                    });
             break;
         }
         case SMART_ACTION_ADD_GO_FLAG:
         {
             for (WorldObject* target : targets)
                 if (IsGameObject(target))
-                    target->ToGameObject()->SetFlag(GAMEOBJECT_FLAGS, e.action.goFlag.flag);
+                    RunOnTarget(target, nullptr, [flag = e.action.goFlag.flag](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        if (GameObject* go = obj->ToGameObject())
+                            go->SetFlag(GAMEOBJECT_FLAGS, flag);
+                    });
             break;
         }
         case SMART_ACTION_REMOVE_GO_FLAG:
         {
             for (WorldObject* target : targets)
                 if (IsGameObject(target))
-                    target->ToGameObject()->RemoveFlag(GAMEOBJECT_FLAGS, e.action.goFlag.flag);
+                    RunOnTarget(target, nullptr, [flag = e.action.goFlag.flag](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        if (GameObject* go = obj->ToGameObject())
+                            go->RemoveFlag(GAMEOBJECT_FLAGS, flag);
+                    });
             break;
         }
     case SMART_ACTION_SUMMON_CREATURE_GROUP:
