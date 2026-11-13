@@ -81,6 +81,11 @@ struct DynTreeImpl : public ParentTree
 
     void balance()
     {
+        // Every node change goes through insert or remove above, so with no change since the last balance every node
+        // is balanced already: skip the walk over all 64 x 64 nodes
+        if (!unbalanced_times)
+            return;
+
         base::balance();
         unbalanced_times = 0;
     }
