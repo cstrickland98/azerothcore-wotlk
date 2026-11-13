@@ -710,6 +710,9 @@ TEST_F(MapThreadingTest, SummonedCreature_CertifiedOnlyWithACertifiedAI)
 {
     ObjectMgr::ScriptNameContainer& scriptNames = sObjectMgr->GetScriptNames();
     std::size_t const namesBefore = scriptNames.size();
+    // Script id 0 means no script, as in ObjectMgr, which keeps an empty name there
+    if (scriptNames.empty())
+        scriptNames.emplace_back("");
     uint32 const uncertifiedId = uint32(scriptNames.size());
     scriptNames.emplace_back("npc_not_on_the_allowlist");
     uint32 const certifiedId = uint32(scriptNames.size());
