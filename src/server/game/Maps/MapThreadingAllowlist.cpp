@@ -226,6 +226,22 @@ namespace
             "review:WorldObject::SummonGameObject writes only the summoner, RunOnTarget for targets, Map::AddToMap "
             "parks; the row is certified only with a certified gameobject AI (IsSummonedGameObjectCertified)",
             "aec5d4674" },
+        { SMART_ACTION_MOVE_FORWARD, AllowScope::AnyDistance,
+            "each target creature moves forward on its task",
+            "review:GetClosePoint and MovePoint run through RunOnTarget", "3eeb5a058" },
+        { SMART_ACTION_SET_RANGED_MOVEMENT, AllowScope::AnyDistance,
+            "each target creature chases its victim at the new range on its task",
+            "review:MoveChase runs through RunOnTarget; the chase link to the victim is locked (AbstractFollower)",
+            "3eeb5a058" },
+        { SMART_ACTION_JUMP_TO_POS, AllowScope::AnyDistance,
+            "the owner jumps, reading a target's position, or each target creature jumps on its task",
+            "review:MoveJump on me, or through RunOnTarget", "3eeb5a058" },
+        { SMART_ACTION_STOP_MOTION, AllowScope::AnyDistance,
+            "each target stops moving on its task",
+            "review:StopMoving and MovementExpired run through RunOnTarget", "3eeb5a058" },
+        { SMART_ACTION_SET_HOME_POS, AllowScope::AnyDistance,
+            "sets the home position of each target creature on its task, or of the owner",
+            "review:SetHomePosition runs through RunOnTarget, or on me", "3eeb5a058" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
