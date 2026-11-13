@@ -85,6 +85,7 @@ namespace Acore::MapThreading
     constexpr char const* RULE_ALL_PLAYERS = "MT-R06";       // a task walked every player of a map
     constexpr char const* RULE_SEARCH_REACH = "MT-R07";      // a task searched cells beyond its owned area
     constexpr char const* RULE_SCRIPT_HOOK = "MT-R08";       // a task ran a script hook not certified for colour passes
+    constexpr char const* RULE_SCRIPT_NOT_OWNED = "MT-R09";  // a task ran a spell or aura script for an object it does not own
 
     // One broken rule, as ReportViolation logs it or hands it to the sink
     struct ViolationInfo

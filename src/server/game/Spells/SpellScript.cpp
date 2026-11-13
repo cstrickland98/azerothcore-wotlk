@@ -16,10 +16,30 @@
  */
 
 #include "SpellScript.h"
+#include "GameObject.h"
+#include "MapThreading.h"
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "StringFormat.h"
 #include <string>
+
+#ifdef ACORE_MAP_THREAD_CHECKS
+namespace
+{
+    // A spell script runs in the grid task that updates its spell's caster, an aura script in the one that updates its
+    // aura's owner; spell scripts have no allowlist, so this is the only rule they follow in a colour pass. Builds with
+    // map-thread checks report a hook dispatched in a colour pass for an object the running task does not own.
+    void CheckScriptObjectOwned(WorldObject const* obj, char const* site, char const* role, uint32 hook,
+        std::string const* scriptName, uint32 spellId)
+    {
+        if (obj && !Acore::MapThreading::IsWritable(obj))
+            Acore::MapThreading::ReportViolation(Acore::MapThreading::RULE_SCRIPT_NOT_OWNED, site, obj,
+                Acore::StringFormat("ran hook {} of script '{}' (spell {}) for the {}", hook,
+                    scriptName ? *scriptName : "?", spellId, role));
+    }
+}
+#endif
 
 bool _SpellScript::_Validate(SpellInfo const* entry)
 {
@@ -364,6 +384,24 @@ void SpellScript::_InitHit()
 void SpellScript::_PrepareScriptCall(SpellScriptHookType hookType)
 {
     m_currentScriptState = hookType;
+
+#ifdef ACORE_MAP_THREAD_CHECKS
+    if (hookType >= SPELL_SCRIPT_STATE_END && Acore::MapThreading::InCheckedPass())
+    {
+        CheckScriptObjectOwned(m_spell->GetCaster(), "SpellScript hook", "caster", hookType, m_scriptName,
+            m_scriptSpellId);
+
+        // Only the effect target hooks come right after the spell set its target pointers for the target being
+        // handled; in the hit hooks they may still hold an earlier target
+        if (hookType == SPELL_SCRIPT_HOOK_EFFECT_LAUNCH_TARGET || hookType == SPELL_SCRIPT_HOOK_EFFECT_HIT_TARGET)
+        {
+            CheckScriptObjectOwned(m_spell->unitTarget, "SpellScript hook", "target", hookType, m_scriptName,
+                m_scriptSpellId);
+            CheckScriptObjectOwned(m_spell->gameObjTarget, "SpellScript hook", "target", hookType, m_scriptName,
+                m_scriptSpellId);
+        }
+    }
+#endif
 }
 
 void SpellScript::_FinishScriptCall()
@@ -958,6 +996,17 @@ void AuraScript::_PrepareScriptCall(AuraScriptHookType hookType, AuraApplication
     m_currentScriptState = hookType;
     m_defaultActionPrevented = false;
     m_auraApplication = aurApp;
+
+#ifdef ACORE_MAP_THREAD_CHECKS
+    if (hookType >= SPELL_SCRIPT_STATE_END && Acore::MapThreading::InCheckedPass())
+    {
+        CheckScriptObjectOwned(m_aura->GetOwner(), "AuraScript hook", "aura owner", hookType, m_scriptName,
+            m_scriptSpellId);
+        if (aurApp && aurApp->GetTarget() != m_aura->GetOwner())
+            CheckScriptObjectOwned(aurApp->GetTarget(), "AuraScript hook", "aura target", hookType, m_scriptName,
+                m_scriptSpellId);
+    }
+#endif
 }
 
 void AuraScript::_FinishScriptCall()

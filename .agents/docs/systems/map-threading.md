@@ -24,6 +24,8 @@ Code: `src/server/game/Maps/MapThreading.*`, `Map.h` (threading block), `MapMgr:
 - Group members: `Group::LockedMembers()`; no game code under `GetLock()` or any leaf/link lock (MT090).
 - No threading API under `src/server/scripts/` (MT080). Scripts run serially, unless the allowlist certifies
   them; a certified script writes only its own creature.
+- Spell and aura scripts have no allowlist: they run in the task of the spell's caster or the aura's owner, so a hit,
+  proc or tick on another task's object leaves the pass before its hooks run (checks builds report MT-R09).
 - A new error ID is a `RULE_*` constant in `MapThreading.h` plus a `### MT-Rnn` section in `doc/MapThreading.md`.
 
 ## Verify

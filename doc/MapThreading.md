@@ -253,9 +253,10 @@ load per checked call, so a server with `MapUpdate.ThreadsPerMap = 1` pays nothi
   enum) of a hook that no certified allowlist entry covers, or that the hook table says never fires in a colour pass
   ([MT-R08](#mt-r08)). The answer for each hook is worked out at startup, so a dispatch looks up one entry.
 
-Not checked at runtime yet: the spell and aura `CallScript*` loops. A unit's own aura hooks run in the colour pass by
-design, and spell scripts have no allowlist kind, so "a script not on the allowlist" does not mark a broken rule there.
-Instead, aura scripts follow one rule at their choke points: periodic ticks that act on a far caster run where the
+The spell and aura `CallScript*` loops are not checked against the allowlist: a unit's own aura hooks run in the colour
+pass by design, and spell scripts have no allowlist kind, so "a script not on the allowlist" does not mark a broken rule
+there. Builds with `MAP_THREAD_CHECKS` check whom such a hook runs for instead ([MT-R09](#mt-r09), below). Aura
+scripts also follow one rule at their choke points: periodic ticks that act on a far caster run where the
 caster is updated (`RunTickOnCaster`), procs are deferred, and the After apply / After remove handlers of an aura whose
 caster is another unit the grid task may not change run at the end of the pass, or of the tick for a caster on another
 map (`Aura::CallScriptAfterEffectHandlers`, rule `AuraScriptWaitsForPassEnd`, unit test
@@ -274,7 +275,11 @@ Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configurat
   checks it was released through `DeferDelete` or never entered the world;
 - the serial-step log of changes to another map's objects ([MT-R03](#mt-r03));
 - the lock-tier order checks, and the world-thread checks of session teardown;
-- the visibility diagnostics, which `MAP_THREAD_CHECKS_SV` also compiles into other builds.
+- the visibility diagnostics, which `MAP_THREAD_CHECKS_SV` also compiles into other builds;
+- the spell and aura script hook checks ([MT-R09](#mt-r09)): a spell script hook dispatched in a colour pass for a
+  spell whose caster the task does not own, or, in the effect target hooks, whose unit or gameobject target it does not
+  own; an aura script hook for an aura whose owner, or the target of the application it runs for, the task does not
+  own. Checked where every hook is dispatched (`SpellScript::_PrepareScriptCall`, `AuraScript::_PrepareScriptCall`).
 
 Everything else is not checked at runtime. A plain member write on an object the task does not own, outside the
 functions above, is found only by ThreadSanitizer or AddressSanitizer runs, and only for content those runs reach.
@@ -329,6 +334,7 @@ fails the codestyle run when one is missing.
 | [MT-R06](#mt-r06) | A task walked every player of a map | I2, I5 |
 | [MT-R07](#mt-r07) | A task searched cells beyond its owned area | I5 |
 | [MT-R08](#mt-r08) | A task ran a script hook not certified for colour passes | I2, I11 |
+| [MT-R09](#mt-r09) | A task ran a spell or aura script for an object it does not own | I2 |
 
 ### MT-R01
 
@@ -461,6 +467,27 @@ What to do:
   entries), or move its call site out of the pass (`AtPassEnd`, a serial step). For a script without an entry under
   `Emulate`, certify it with an allowlist entry and evidence, or leave it uncertified: then continents stay on one
   thread.
+
+### MT-R09
+
+**A task ran a spell or aura script for an object it does not own.**
+
+Checked in builds with `MAP_THREAD_CHECKS` only. A spell script runs in the grid task that updates its spell's caster,
+an aura script in the one that updates its aura's owner, and a hit or aura application on an object of another task
+leaves the pass (the spell hit replay, the deferred procs and ticks). A grid task in a colour pass dispatched a spell
+script hook for a spell whose caster it does not own (or, in an effect launch-target or hit-target hook, whose target it
+does not own), or an aura script hook for an aura whose owner, or the target of the application it runs for, it does
+not own. Spell scripts have no allowlist, so the script may change that object, or others near it, while their own
+task runs.
+
+The message names the hook (its `SpellScriptHookType` or `AuraScriptHookType` value), the script, the spell id and the
+object. The hit hooks (before hit, on hit, after hit) are checked for the caster only: the spell's target pointers may
+still hold an earlier target there.
+
+What to do:
+- **Server owner:** as MT-R01.
+- **Developer:** find the first frame outside the script call. The core reached the spell or aura from the wrong task:
+  make that path leave the pass (`RunOnOwner`, `AtPassEnd`, a hit or proc replay) like the existing ones.
 
 ## Appendix: v1 and v2 names
 
