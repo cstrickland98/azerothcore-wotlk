@@ -4085,17 +4085,21 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
                 {
                     if (Group* group = player->GetGroup())
                     {
-                        for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
-                            if (Player* member = groupRef->GetSource())
-                            {
-                                if (member->IsInMap(player))
-                                    targets.push_back(member);
+                        // members on other map threads share the group: walk a copy of its member list. A member
+                        // on another map is skipped before its pet is looked up in that map's object store.
+                        for (ObjectGuid const& memberGuid : group->LockedMembers())
+                        {
+                            Player* member = ObjectAccessor::FindConnectedPlayer(memberGuid);
+                            if (!member || !member->IsInMap(player))
+                                continue;
 
-                                if (e.target.invokerParty.includePets)
-                                    if (Creature* pet = ObjectAccessor::GetCreatureOrPetOrVehicle(*member, member->GetPetGUID()))
-                                        if (pet->IsPet() && pet->IsInMap(player))
-                                            targets.push_back(pet);
-                            }
+                            targets.push_back(member);
+
+                            if (e.target.invokerParty.includePets)
+                                if (Creature* pet = ObjectAccessor::GetCreatureOrPetOrVehicle(*member, member->GetPetGUID()))
+                                    if (pet->IsPet() && pet->IsInMap(player))
+                                        targets.push_back(pet);
+                        }
                     }
                     // We still add the player to the list if there is no group. If we do
                     // this even if there is a group (thus the else-check), it will add the
