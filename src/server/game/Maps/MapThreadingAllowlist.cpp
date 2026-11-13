@@ -1626,11 +1626,24 @@ namespace
             "attack",
             "review:DoAction, Activate, Deactivate, JustDied and the SAC events write only me", "793515371" },
         NamedScriptAllowEntry{ "npc_enraged_spirit", NamedScriptKind::Creature, AllowScope::AnyDistance,
-            "refused: its death gives quest credit to the owner of a totem near it, who can be far",
-            "review:JustDied calls KilledMonsterCredit on the totem owner", Acore::MapThreading::UNCERTIFIED },
+            "casts and schedules on itself; its death summons a soul (no script) at its place, sends it to a totem "
+            "within 15 yd and casts on that totem, and credits the totem's owner, who can be far, on its owner",
+            "review:JustDied writes only the new summon; DoKilledMonsterCredit queues through Map::RunOnOwner",
+            "0b034845f" },
         NamedScriptAllowEntry{ "npc_rabid_thistle_bear", NamedScriptKind::Creature, AllowScope::AnyDistance,
-            "refused: a trap hit gives quest credit to the trap's owner, who can be far",
-            "review:SpellHit calls KilledMonsterCredit on the trap owner", Acore::MapThreading::UNCERTIFIED },
+            "changes only itself (entry, faction, follow, despawn); a trap within 5 yd credits the trap's owner, who "
+            "can be far, on its owner; the follow check reads that player's published position and its quest status "
+            "only within 100 yd",
+            "review:SpellHit and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner", "0b034845f" },
+        NamedScriptAllowEntry{ "npc_mature_netherwing_drake", NamedScriptKind::Creature, AllowScope::AnyDistance,
+            "changes only itself and the eaten carcass within 10 yd; looks for the carcass around its player only "
+            "within 50 yd (published position) and credits that player on its owner",
+            "review:SpellHit, MovementInform and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner",
+            "b04f03916" },
+        NamedScriptAllowEntry{ "go_flames", NamedScriptKind::GameObject, AllowScope::OwnedArea,
+            "every 3 s finds players within 0.3 yd and summons a world trigger (no script) at one of them, which "
+            "casts Flames on itself",
+            "review:go_flamesAI::UpdateAI writes only me and the new summon", "b04f03916" },
         NamedScriptAllowEntry{ "npc_aged_dying_ancient_kodo", NamedScriptKind::Creature, AllowScope::AnyDistance,
             "refused: makes its spell's caster cast, talks through Smeed's AI, credits group members at any distance",
             "review:SpellHit, MoveInLineOfSight and sGossipHello", Acore::MapThreading::UNCERTIFIED },
