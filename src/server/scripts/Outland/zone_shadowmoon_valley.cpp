@@ -1488,7 +1488,7 @@ public:
 
                     if (Unit* owner = totemOspirits->GetOwner())
                         if (Player* player = owner->ToPlayer())
-                            player->KilledMonsterCredit(credit);
+                            DoKilledMonsterCredit(player, credit);
                     DoCast(totemOspirits, SPELL_SOUL_CAPTURED);
                 }
             }

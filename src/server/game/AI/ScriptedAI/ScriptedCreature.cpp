@@ -279,6 +279,19 @@ void ScriptedAI::DoRewardPlayersInArea()
     });
 }
 
+void ScriptedAI::DoKilledMonsterCredit(Player* player, uint32 creditEntry)
+{
+    if (!player)
+        return;
+
+    // A script may not change a player another grid task owns; outside a colour pass this is a direct call
+    player->GetMap()->RunOnOwner(player, [creditEntry](WorldObject* target)
+    {
+        if (Player* creditPlayer = target->ToPlayer())
+            creditPlayer->KilledMonsterCredit(creditEntry);
+    });
+}
+
 void ScriptedAI::DoCastSpell(Unit* target, SpellInfo const* spellInfo, bool triggered)
 {
     if (!target || me->IsNonMeleeSpellCast(false))

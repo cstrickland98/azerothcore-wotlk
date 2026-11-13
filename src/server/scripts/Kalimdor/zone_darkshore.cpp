@@ -466,7 +466,7 @@ public:
                             me->GetMotionMaster()->MoveFollow(player, 1.0f, PET_FOLLOW_ANGLE - (PET_FOLLOW_ANGLE / 4));
                             _events.Reset();
                             _events.ScheduleEvent(EVENT_CHECK_FOLLOWING, 1s);
-                            player->KilledMonsterCredit(NPC_CAPTURED_RABID_THISTLE_BEAR);
+                            DoKilledMonsterCredit(player, NPC_CAPTURED_RABID_THISTLE_BEAR);
                             me->DespawnOrUnsummon(240s);
                         }
                     }
@@ -487,8 +487,13 @@ public:
                 switch (_events.ExecuteEvent())
                 {
                     case EVENT_CHECK_FOLLOWING:
+                        // The player's position is read through its published fields: a player that far may be
+                        // moving on another thread when the map updates on several threads
                         Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID);
-                        if (!player || me->GetDistance2d(player) > 100.0f || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE || player->GetQuestStatus(QUEST_PLAGUED_LANDS) == QUEST_STATUS_NONE)
+                        if (!player
+                            || me->GetDistance2d(player->GetPublishedPositionX(), player->GetPublishedPositionY()) > 100.0f
+                            || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE
+                            || player->GetQuestStatus(QUEST_PLAGUED_LANDS) == QUEST_STATUS_NONE)
                         {
                             me->DespawnOrUnsummon();
                         }

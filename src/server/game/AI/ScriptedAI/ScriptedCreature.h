@@ -320,6 +320,10 @@ struct ScriptedAI : public CreatureAI
     //Reward kill credit to all players from the oposing faction in the area (faction leaders)
     void DoRewardPlayersInArea();
 
+    // Gives player quest credit for creditEntry (Player::KilledMonsterCredit). The player may stand far from me, so
+    // when the map updates on several threads the credit is given on the thread that may change the player.
+    void DoKilledMonsterCredit(Player* player, uint32 creditEntry);
+
     //Cast spell by spell info
     void DoCastSpell(Unit* target, SpellInfo const* spellInfo, bool triggered = false);
 
