@@ -78,6 +78,10 @@ public:
             { "setphaseshift",  HandleDebugSendSetPhaseShiftCommand,   rbac::RBAC_PERM_COMMAND_DEBUG,          Console::No },
             { "spellfail",      HandleDebugSendSpellFailCommand,       rbac::RBAC_PERM_COMMAND_DEBUG_COSMETIC, Console::No }
         };
+        static ChatCommandTable debugThreadingCommandTable =
+        {
+            { "violations",     HandleDebugThreadingViolationsCommand, rbac::RBAC_PERM_COMMAND_DEBUG_INFO,     Console::Yes}
+        };
         static ChatCommandTable debugCommandTable =
         {
             { "setbit",         HandleDebugSet32BitCommand,            rbac::RBAC_PERM_COMMAND_DEBUG,          Console::No },
@@ -96,6 +100,7 @@ public:
             { "Mod32Value",     HandleDebugMod32ValueCommand,          rbac::RBAC_PERM_COMMAND_DEBUG,          Console::No },
             { "play",           debugPlayCommandTable },
             { "send",           debugSendCommandTable },
+            { "threading",      debugThreadingCommandTable },
             { "setaurastate",   HandleDebugSetAuraStateCommand,        rbac::RBAC_PERM_COMMAND_DEBUG,          Console::No },
             { "setitemvalue",   HandleDebugSetItemValueCommand,        rbac::RBAC_PERM_COMMAND_DEBUG,          Console::No },
             { "setvalue",       HandleDebugSetValueCommand,            rbac::RBAC_PERM_COMMAND_DEBUG,          Console::No },
@@ -1635,6 +1640,24 @@ public:
         uint32 zoneId = player->GetZoneId();
         AreaTableEntry const* zoneEntry = sAreaTableStore.LookupEntry(zoneId);
         handler->PSendSysMessage("Player count in zone {} ({}): {}.", zoneId, (zoneEntry ? zoneEntry->area_name[LOCALE_enUS] : "<unknown>"), player->GetMap()->GetPlayerCountInZone(zoneId));
+        return true;
+    }
+
+    // The map-threading rules broken since startup, with their hit counts; the log has a stack for the first hits
+    static bool HandleDebugThreadingViolationsCommand(ChatHandler* handler)
+    {
+        std::vector<std::string> const lines = sMapMgr->DescribeThreadingViolations();
+        if (lines.empty())
+        {
+            handler->SendSysMessage("No map-threading rule was broken since startup.");
+            return true;
+        }
+
+        handler->PSendSysMessage("Map-threading rules broken since startup ({} sites, stacks in the maps.threading log):",
+            lines.size());
+        for (std::string const& line : lines)
+            handler->SendSysMessage(line);
+
         return true;
     }
 

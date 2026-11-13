@@ -727,6 +727,11 @@ void MapMgr::RunPendingMapExits()
     }
 }
 
+std::vector<std::string> MapMgr::DescribeThreadingViolations() const
+{
+    return Acore::MapThreading::DescribeViolationTotals();
+}
+
 void MapMgr::LogRunningGridTasks() const
 {
     // Maps are added only under Lock by a running tick and never removed; the tick is stuck, so the container

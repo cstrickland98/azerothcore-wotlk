@@ -286,6 +286,9 @@ namespace Acore::MapThreading
     // the summary. Never degrades or stops: the change is performed, as with MapUpdate.Threads > 1 upstream.
     void ReportSerialCrossMapWrite(char const* site, WorldObject const* obj);
     std::string TakeViolationSummary(Map const* map);                 // "site=count, ..." for this map since the last call, busiest first
+    // Every rule and site reported since startup with its hits on all maps, one "<rule> <site>: count" line each,
+    // busiest first. Reads the counters only; the stacks are in the log (maps.threading).
+    std::vector<std::string> DescribeViolationTotals();
 
     // Test seam: while a sink is set, ReportViolation counts each hit for the summary and hands it to the sink
     // instead of logging, degrading the map or stopping the server, whatever the mode. An empty function restores

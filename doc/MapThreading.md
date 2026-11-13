@@ -226,6 +226,8 @@ Options in `worldserver.conf`:
 
 At startup, the `maps.threading` log category prints one line per continent with its thread count and the reason
 for any fallback to one thread. Violations, slow passes and the per-map stats line use the same category.
+`.debug threading violations` lists every rule and site broken since startup with its hit count, busiest first; the
+stacks of the first hits are in that log.
 
 To turn the feature off, set `MapUpdate.ThreadsPerMap = 1` and restart.
 

@@ -67,6 +67,7 @@ namespace
         bool serialLogged = false;      // a serial-step cross-map change at this site was logged (logged once)
         std::unordered_set<uint32> loggedCallers;   // CallerSignature of each logged line
         std::unordered_map<uint32 /*mapId*/, uint64> sinceLastSummary;
+        uint64 total = 0;               // every hit since startup, all maps
     };
 
     // Return addresses of the calling stack as offsets into the worldserver image, symbolized offline: on Windows
@@ -582,6 +583,7 @@ void Acore::MapThreading::ReportViolation(char const* rule, char const* site, Wo
         std::lock_guard<std::mutex> guard(ViolationLock);
         ViolationSite& entry = FindViolationSite(rule, site);
         ++entry.sinceLastSummary[mapId];
+        ++entry.total;
         if (CurrentViolationSink)
             sink = CurrentViolationSink;
         else if (entry.logged < VIOLATIONS_LOGGED_PER_SITE)
@@ -693,6 +695,7 @@ void Acore::MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObjec
         std::lock_guard<std::mutex> guard(ViolationLock);
         ViolationSite& entry = FindViolationSite(rule, site);
         ++entry.sinceLastSummary[mapId];
+        ++entry.total;
         if (CurrentViolationSink)
             sink = CurrentViolationSink;
         else if (!entry.serialLogged)
@@ -716,6 +719,26 @@ void Acore::MapThreading::ReportSerialCrossMapWrite(char const* site, WorldObjec
         "change was made; this site is logged once.\n  Change another map's objects through MapMgr::AtTickEnd. See "
         "{}.\n  Stack{}", rule, mapId, GitRevision::GetHash(), site, obj->GetName(), obj->GetGUID().ToString(),
         objectMap->GetId(), objectMap->GetInstanceId(), DocLink(rule), CaptureStackOffsets());
+}
+
+std::vector<std::string> Acore::MapThreading::DescribeViolationTotals()
+{
+    std::vector<std::pair<std::string, uint64>> sites;
+    {
+        std::lock_guard<std::mutex> guard(ViolationLock);
+        for (auto const& [site, entry] : ViolationSites)
+            if (entry.total)
+                sites.emplace_back(site, entry.total);
+    }
+
+    std::sort(sites.begin(), sites.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+
+    std::vector<std::string> lines;
+    lines.reserve(sites.size());
+    for (auto const& [site, total] : sites)
+        lines.push_back(Acore::StringFormat("{}: {}", site, total));
+
+    return lines;
 }
 
 void Acore::MapThreading::SetViolationSink(ViolationSink sink)

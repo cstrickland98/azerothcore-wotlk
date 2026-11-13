@@ -187,6 +187,10 @@ public:
     // runs any more: after KickAll and after UnloadAll.
     void DrainDeferredFrees();
 
+    // The map-threading rules broken since startup, one "<rule> <site>: count" line each, busiest first
+    // (Acore::MapThreading::DescribeViolationTotals); any thread, changes nothing
+    [[nodiscard]] std::vector<std::string> DescribeThreadingViolations() const;
+
     // Logs the grid tasks still running on each continent. For the freeze detector, from its own thread while the
     // world thread is stuck: takes no lock, reads only atomics of maps that live for the whole run.
     void LogRunningGridTasks() const;
