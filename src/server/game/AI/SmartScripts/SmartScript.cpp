@@ -1944,7 +1944,16 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if (!e.action.summonGO.targetsummon)
                         GetBaseObject()->SummonGameObject(e.action.summonGO.entry, x, y, z, o, 0, 0, 0, 0, e.action.summonGO.despawnTime);
                     else
-                        target->SummonGameObject(e.action.summonGO.entry, GetBaseObject()->GetPositionX(), GetBaseObject()->GetPositionY(), GetBaseObject()->GetPositionZ(), GetBaseObject()->GetOrientation(), 0, 0, 0, 0, e.action.summonGO.despawnTime);
+                    {
+                        // the target owns the gameobject it summons (Unit::AddGameObject): summon on the target's task
+                        Position const basePos = GetBaseObject()->GetPosition();
+                        RunOnTarget(target, nullptr, [entry = e.action.summonGO.entry, basePos,
+                            despawnTime = e.action.summonGO.despawnTime](WorldObject* obj, WorldObject* /*source*/)
+                        {
+                            obj->SummonGameObject(entry, basePos.GetPositionX(), basePos.GetPositionY(),
+                                basePos.GetPositionZ(), basePos.GetOrientation(), 0, 0, 0, 0, despawnTime);
+                        });
+                    }
                 }
             }
 
