@@ -410,6 +410,7 @@ enum AirFoceBots
 
 float const RANGE_TRIPWIRE          = 15.0f;
 float const RANGE_GUARDS_MARK       = 50.0f;
+float const RANGE_GUARD_ORDERS      = 100.0f;
 
 SpawnAssociation const spawnAssociations[] =
 {
@@ -489,6 +490,7 @@ public:
         SpawnAssociation const* SpawnAssoc;
         ObjectGuid SpawnedGUID;
         FactionTemplateEntry const* SpawnedFactionTemplate;
+        GuidVector Intruders;
 
         void Reset() override {}
 
@@ -507,95 +509,113 @@ public:
             return summoned;
         }
 
-        Creature* GetSummonedGuard()
+        float GetAlarmRange() const
         {
-            Creature* creature = ObjectAccessor::GetCreature(*me, SpawnedGUID);
-
-            if (creature && creature->IsAlive())
-                return creature;
-
-            return nullptr;
+            return SpawnAssoc->spawnType == SPAWNTYPE_ALARMBOT ? RANGE_GUARDS_MARK : RANGE_TRIPWIRE;
         }
 
-        void MoveInLineOfSight(Unit* who) override
-
+        // Whether who is a player within the alarm range that the summoned guard is hostile to
+        bool IsIntruder(Unit* who) const
         {
-            if (!SpawnAssoc)
+            if (!me->IsValidAttackTarget(who))
+                return false;
+
+            Player* playerTarget = who->ToPlayer();
+
+            // airforce guards only spawn for players
+            if (!playerTarget)
+                return false;
+
+            // only mark and attack players the summoned guard is hostile to, e.g. players
+            // merely Unfriendly with Sporeggar are attackable but must not be aggroed
+            if (SpawnedFactionTemplate && !playerTarget->IsHostileTo(me)
+                    && me->GetFactionReactionTo(SpawnedFactionTemplate, playerTarget) > REP_HOSTILE)
+                return false;
+
+            return who->IsWithinDistInMap(me, GetAlarmRange());
+        }
+
+        // Only notes the intruder: the bot summons and orders its guard from its own update (UpdateAI), never from
+        // the update of the unit that moved into sight
+        void MoveInLineOfSight(Unit* who) override
+        {
+            if (!SpawnAssoc || !IsIntruder(who))
                 return;
 
-            if (me->IsValidAttackTarget(who))
+            if (std::find(Intruders.begin(), Intruders.end(), who->GetGUID()) == Intruders.end())
+                Intruders.push_back(who->GetGUID());
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (SpawnAssoc && !Intruders.empty())
+                DealWithIntruders();
+
+            ScriptedAI::UpdateAI(diff);
+        }
+
+        void DealWithIntruders()
+        {
+            Creature* guard = SpawnedGUID ? ObjectAccessor::GetCreature(*me, SpawnedGUID) : nullptr;
+
+            // A guard this far from its post is away fighting; the intruders wait until it is back or gone. The bot
+            // reads and orders only a guard near it, which updates together with it when the map updates on several
+            // threads; a guard farther away may be updating on another thread, so only its published position is read.
+            if (guard && me->GetExactDist2d(guard->GetPublishedPositionX(), guard->GetPublishedPositionY())
+                    > RANGE_GUARD_ORDERS)
+                return;
+
+            if (!guard || !guard->IsAlive())
             {
-                Player* playerTarget = who->ToPlayer();
+                // A new guard gets its first orders on the next update, so the bot orders only a guard that is
+                // already in the world when its update starts; the intruders wait until then
+                SpawnedGUID.Clear();
+                if (!SummonGuard())
+                    Intruders.clear();
 
-                // airforce guards only spawn for players
-                if (!playerTarget)
-                    return;
+                return;
+            }
 
-                // only mark and attack players the summoned guard is hostile to, e.g. players
-                // merely Unfriendly with Sporeggar are attackable but must not be aggroed
-                if (SpawnedFactionTemplate && !playerTarget->IsHostileTo(me)
-                        && me->GetFactionReactionTo(SpawnedFactionTemplate, playerTarget) > REP_HOSTILE)
-                    return;
+            float const range = GetAlarmRange();
+            std::list<Player*> players;
+            Acore::AnyPlayerInObjectRangeCheck check(me, range);
+            Acore::PlayerListSearcher<Acore::AnyPlayerInObjectRangeCheck> searcher(me, players, check);
+            Cell::VisitObjects(me, searcher, range);
 
-                Creature* lastSpawnedGuard = !SpawnedGUID ? nullptr : GetSummonedGuard();
+            for (Player* player : players)
+                if (std::find(Intruders.begin(), Intruders.end(), player->GetGUID()) != Intruders.end()
+                        && IsIntruder(player))
+                    OrderGuard(guard, player);
 
-                // prevent calling ObjectAccessor::GetUnit at next MoveInLineOfSight call - speedup
-                if (!lastSpawnedGuard)
-                    SpawnedGUID.Clear();
+            Intruders.clear();
+        }
 
-                switch (SpawnAssoc->spawnType)
-                {
-                    case SPAWNTYPE_ALARMBOT:
+        void OrderGuard(Creature* guard, Player* intruder)
+        {
+            switch (SpawnAssoc->spawnType)
+            {
+                case SPAWNTYPE_ALARMBOT:
+                    {
+                        if (Aura* markAura = intruder->GetAura(SPELL_GUARDS_MARK))
                         {
-                            if (!who->IsWithinDistInMap(me, RANGE_GUARDS_MARK))
-                                return;
-
-                            Aura* markAura = who->GetAura(SPELL_GUARDS_MARK);
-                            if (markAura)
-                            {
-                                // the target wasn't able to move out of our range within 25 seconds
-                                if (!lastSpawnedGuard)
-                                {
-                                    lastSpawnedGuard = SummonGuard();
-
-                                    if (!lastSpawnedGuard)
-                                        return;
-                                }
-
-                                if (markAura->GetDuration() < AURA_DURATION_TIME_LEFT)
-                                    if (!lastSpawnedGuard->GetVictim())
-                                        lastSpawnedGuard->AI()->AttackStart(who);
-                            }
-                            else
-                            {
-                                if (!lastSpawnedGuard)
-                                    lastSpawnedGuard = SummonGuard();
-
-                                if (!lastSpawnedGuard)
-                                    return;
-
-                                lastSpawnedGuard->CastSpell(who, SPELL_GUARDS_MARK, true);
-                            }
-                            break;
+                            // the target wasn't able to move out of our range within 25 seconds
+                            if (markAura->GetDuration() < AURA_DURATION_TIME_LEFT)
+                                if (!guard->GetVictim())
+                                    guard->AI()->AttackStart(intruder);
                         }
-                    case SPAWNTYPE_TRIPWIRE_ROOFTOP:
-                        {
-                            if (!who->IsWithinDistInMap(me, RANGE_TRIPWIRE))
-                                return;
+                        else
+                            guard->CastSpell(intruder, SPELL_GUARDS_MARK, true);
 
-                            if (!lastSpawnedGuard)
-                                lastSpawnedGuard = SummonGuard();
+                        break;
+                    }
+                case SPAWNTYPE_TRIPWIRE_ROOFTOP:
+                    {
+                        // ROOFTOP only triggers if the player is on the ground
+                        if (!intruder->IsFlying() && !guard->GetVictim())
+                            guard->AI()->AttackStart(intruder);
 
-                            if (!lastSpawnedGuard)
-                                return;
-
-                            // ROOFTOP only triggers if the player is on the ground
-                            if (!playerTarget->IsFlying() && !lastSpawnedGuard->GetVictim())
-                                lastSpawnedGuard->AI()->AttackStart(who);
-
-                            break;
-                        }
-                }
+                        break;
+                    }
             }
         }
     };
