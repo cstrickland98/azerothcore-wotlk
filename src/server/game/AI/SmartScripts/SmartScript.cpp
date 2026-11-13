@@ -769,16 +769,21 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     {
                         if (me && e.action.questOffer.directAdd == 0)
                         {
-                            if (player->CanTakeQuest(q, true))
+                            // CanTakeQuest reads the player's quest log: on the player's task
+                            RunOnPlayer(player, [q, giverGuid = me->GetGUID()](Player* questPlayer)
                             {
-                                if (WorldSession* session = player->GetSession())
+                                if (!questPlayer->CanTakeQuest(q, true))
+                                    return;
+
+                                if (WorldSession* session = questPlayer->GetSession())
                                 {
                                     PlayerMenu menu(session);
-                                    menu.SendQuestGiverQuestDetails(q, me->GetGUID(), true);
-                                    LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_OFFER_QUEST: Player guidLow {} - offering quest {}",
-                                              player->GetGUID().ToString(), e.action.questOffer.questID);
+                                    menu.SendQuestGiverQuestDetails(q, giverGuid, true);
+                                    LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_OFFER_QUEST: "
+                                        "Player guidLow {} - offering quest {}", questPlayer->GetGUID().ToString(),
+                                        q->GetQuestId());
                                 }
-                            }
+                            });
                         }
                         else
                         {
