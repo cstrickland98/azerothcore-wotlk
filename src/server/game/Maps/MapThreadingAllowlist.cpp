@@ -1603,10 +1603,13 @@ namespace
         NamedScriptAllowEntry{ "npc_chicken_cluck", NamedScriptKind::Creature, AllowScope::OwnedArea,
             "changes only itself (faction, quest-giver flag, evade); reads the emoting or questing player's quest status",
             "review:npc_chicken_cluckAI and its quest hooks write only me", "912541dea" },
-        NamedScriptAllowEntry{ "npc_air_force_bots", NamedScriptKind::Creature, AllowScope::AnyDistance,
-            "refused: starts the attack of, and casts through, its summoned guard, which can be far from the bot",
-            "review:MoveInLineOfSight calls lastSpawnedGuard->AI()->AttackStart and CastSpell",
-            Acore::MapThreading::UNCERTIFIED },
+        NamedScriptAllowEntry{ "npc_air_force_bots", NamedScriptKind::Creature, AllowScope::OwnedArea,
+            "MoveInLineOfSight only notes the intruder on the bot; UpdateAI summons a guard (no script) at its own "
+            "place, finds the noted players within 50 yd and orders its guard only from the next update on and while "
+            "it stands within 100 yd: a summon that close runs in the bot's grid task, a farther one is read only "
+            "through its published position",
+            "review:MoveInLineOfSight writes only Intruders; UpdateAI casts and starts attacks through a guard within "
+            "reach", "675b71c68" },
         NamedScriptAllowEntry{ "npc_infernal_attacker", NamedScriptKind::Creature, AllowScope::Self,
             "changes only itself (display id, flags, random move); its caster learns of its death as its summoner",
             "review:Reset, SpellHit and UpdateAI write only me; no JustDied since 793515371", "793515371" },
