@@ -511,8 +511,10 @@ namespace
             "raised by the owner's follow when it reaches its end creature; the invoker is the followed player",
             "review:SmartAI::StopFollow", "326afe4c4" },
         { SMART_EVENT_GO_STATE_CHANGED, AllowScope::OwnedArea,
-            "raised on the owner gameobject by its loot state change (use, loot, spell, its own update), made where "
-            "the gameobject may be changed; the invoker is the unit that used, looted or cast on it",
+            "raised on the owner gameobject by its loot state change (use, loot, spell, its own update, a SmartAI row "
+            "on the gameobject's task, the end of a group loot roll on the world thread outside map updates or in the "
+            "serial step after a pass), made where the gameobject may be changed; the invoker is the unit that used, "
+            "looted or cast on it",
             "review:SmartGameObjectAI::OnStateChanged from GameObject::SetLootState", "b61906b77" },
 
         // Never certified: raised by the game event manager, outside the map
@@ -1657,9 +1659,12 @@ namespace
             "changes only itself (display id, flags, random move); its caster learns of its death as its summoner",
             "review:Reset, SpellHit and UpdateAI write only me; no JustDied since 793515371", "793515371" },
         NamedScriptAllowEntry{ "npc_invis_infernal_caster", NamedScriptKind::Creature, AllowScope::OwnedArea,
-            "summons at its own place; UpdateAI reads and casts on its attacker, a summon that runs in its grid task "
-            "or, when too far for that, makes the caster serial with it",
-            "review:UpdateAI reads only its latest attacker; Reset and SummonedCreatureDies summon here",
+            "summons at its own place; UpdateAI reads its attacker's display id and casts on it: an attacker close "
+            "enough runs in the caster's grid task, a farther one runs serially on its own (the caster stays in its "
+            "task), so the read sees no change during the pass and the cast's hit on it leaves the pass; the "
+            "attacker's death reaches the caster on the caster's owner (SummonedCreatureDies)",
+            "review:UpdateAI reads only its latest attacker's display id; Reset and SummonedCreatureDies summon here; "
+            "a far summon gets LANE_CONTROLLER_GROUP itself (ControlledUnitFoldedLane), its root does not",
             "793515371" },
         NamedScriptAllowEntry{ "npc_mindless_ghoul", NamedScriptKind::Creature, AllowScope::OwnedArea,
             "changes only itself (corpse delay); reads the entry of the unit it may attack",
