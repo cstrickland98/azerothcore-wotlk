@@ -4286,7 +4286,10 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
                 targets.push_back(scriptTrigger);
             break;
         case SMART_TARGET_ACTION_INVOKER_VEHICLE:
-            if (scriptTrigger && IsUnit(scriptTrigger))
+            // The invoker's vehicle link is read only where nothing else changes it: in a colour pass, an invoker
+            // beyond the running task's owned area has no target
+            if (scriptTrigger && IsUnit(scriptTrigger) && (!Acore::MapThreading::InCheckedPass() ||
+                    Acore::MapThreading::CanReadContainers(scriptTrigger)))
                 if (scriptTrigger->ToUnit()->GetVehicle() && scriptTrigger->ToUnit()->GetVehicle()->GetBase())
                     targets.push_back(scriptTrigger->ToUnit()->GetVehicle()->GetBase());
             break;
