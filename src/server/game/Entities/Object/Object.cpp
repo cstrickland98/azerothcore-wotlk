@@ -1356,9 +1356,29 @@ InstanceScript* WorldObject::GetInstanceScript() const
     return map->IsDungeon() ? map->ToInstanceMap()->GetInstanceScript() : nullptr;
 }
 
+// The distance helpers below between two world objects read both positions as published: either object may be one
+// another map task moves meanwhile (a far object in a player's visibility list, a far victim). On one thread the
+// values are the same as the plain reads.
+namespace
+{
+    float PublishedDistSq(WorldObject const* a, WorldObject const* b, bool is3D)
+    {
+        float const dx = a->GetPublishedPositionX() - b->GetPublishedPositionX();
+        float const dy = a->GetPublishedPositionY() - b->GetPublishedPositionY();
+        float distsq = dx * dx + dy * dy;
+        if (is3D)
+        {
+            float const dz = a->GetPublishedPositionZ() - b->GetPublishedPositionZ();
+            distsq += dz * dz;
+        }
+
+        return distsq;
+    }
+}
+
 float WorldObject::GetDistanceZ(WorldObject const* obj) const
 {
-    float dz = std::fabs(GetPositionZ() - obj->GetPositionZ());
+    float dz = std::fabs(GetPublishedPositionZ() - obj->GetPublishedPositionZ());
     float sizefactor = GetObjectSize() + obj->GetObjectSize();
     float dist = dz - sizefactor;
     return (dist > 0 ? dist : 0);
@@ -1386,16 +1406,7 @@ bool WorldObject::_IsWithinDist(WorldObject const* obj, float dist2compare, bool
         return disttsq < (maxdist * maxdist);
     }
 
-    float dx = GetPositionX() - obj->GetPositionX();
-    float dy = GetPositionY() - obj->GetPositionY();
-    float distsq = dx * dx + dy * dy;
-    if (is3D)
-    {
-        float dz = GetPositionZ() - obj->GetPositionZ();
-        distsq += dz * dz;
-    }
-
-    return distsq < maxdist * maxdist;
+    return PublishedDistSq(this, obj, is3D) < maxdist * maxdist;
 }
 
 Position WorldObject::GetHitSpherePointFor(Position const& dest, Optional<float> collisionHeight, Optional<float> combatReach) const
@@ -1409,7 +1420,7 @@ Position WorldObject::GetHitSpherePointFor(Position const& dest, Optional<float>
 
 float WorldObject::GetDistance(WorldObject const* obj) const
 {
-    float d = GetExactDist(obj) - GetObjectSize() - obj->GetObjectSize();
+    float d = std::sqrt(PublishedDistSq(obj, this, true)) - GetObjectSize() - obj->GetObjectSize();
     return d > 0.0f ? d : 0.0f;
 }
 
@@ -1427,7 +1438,7 @@ float WorldObject::GetDistance(WorldObject const* obj) const
 
 float WorldObject::GetDistance2d(WorldObject const* obj) const
 {
-    float d = GetExactDist2d(obj) - GetObjectSize() - obj->GetObjectSize();
+    float d = std::sqrt(PublishedDistSq(obj, this, false)) - GetObjectSize() - obj->GetObjectSize();
     return d > 0.0f ? d : 0.0f;
 }
 
@@ -1478,9 +1489,14 @@ bool WorldObject::IsWithinDist2d(Position const* pos, float dist) const
 }
 
 // Visibility always uses 2d checks, factors in self-object size already. Gameobjects will override this for custom calc
+// Called on the seen object by every viewer, also from another map task while this object's task moves it: reads this
+// object's published position
 bool WorldObject::IsWithinSightRange(Position const& pos, float dist) const
 {
-    return IsInDist2d(&pos, dist + GetObjectSize());
+    float const maxdist = dist + GetObjectSize();
+    float const dx = pos.GetPositionX() - GetPublishedPositionX();
+    float const dy = pos.GetPositionY() - GetPublishedPositionY();
+    return dx * dx + dy * dy < maxdist * maxdist;
 }
 
 // use only if you will sure about placing both object at same map
@@ -1551,37 +1567,12 @@ void WorldObject::GetHitSpherePointFor(Position const& dest, float& x, float& y,
 
 bool WorldObject::GetDistanceOrder(WorldObject const* obj1, WorldObject const* obj2, bool is3D /* = true */) const
 {
-    float dx1 = GetPositionX() - obj1->GetPositionX();
-    float dy1 = GetPositionY() - obj1->GetPositionY();
-    float distsq1 = dx1 * dx1 + dy1 * dy1;
-    if (is3D)
-    {
-        float dz1 = GetPositionZ() - obj1->GetPositionZ();
-        distsq1 += dz1 * dz1;
-    }
-
-    float dx2 = GetPositionX() - obj2->GetPositionX();
-    float dy2 = GetPositionY() - obj2->GetPositionY();
-    float distsq2 = dx2 * dx2 + dy2 * dy2;
-    if (is3D)
-    {
-        float dz2 = GetPositionZ() - obj2->GetPositionZ();
-        distsq2 += dz2 * dz2;
-    }
-
-    return distsq1 < distsq2;
+    return PublishedDistSq(this, obj1, is3D) < PublishedDistSq(this, obj2, is3D);
 }
 
 bool WorldObject::IsInRange(WorldObject const* obj, float minRange, float maxRange, bool is3D /* = true */) const
 {
-    float dx = GetPositionX() - obj->GetPositionX();
-    float dy = GetPositionY() - obj->GetPositionY();
-    float distsq = dx * dx + dy * dy;
-    if (is3D)
-    {
-        float dz = GetPositionZ() - obj->GetPositionZ();
-        distsq += dz * dz;
-    }
+    float const distsq = PublishedDistSq(this, obj, is3D);
 
     float sizefactor = GetObjectSize() + obj->GetObjectSize();
 
