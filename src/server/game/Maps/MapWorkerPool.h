@@ -45,8 +45,6 @@ public:
     void Run(std::function<void(uint32)> const& job, std::function<void()> const& onStall = nullptr,
         std::chrono::milliseconds stallAfter = std::chrono::seconds(30));
 
-    [[nodiscard]] uint32 GetWorkerCount() const { return uint32(_threads.size()) + 1; }
-
 private:
     void WorkerMain(uint32 workerIndex);
 

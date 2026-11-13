@@ -378,7 +378,6 @@ public:
     // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
     // work that changes two objects with different owners as one operation.
     void AtPassEnd(std::function<void()> fn, std::source_location site = std::source_location::current());
-    [[nodiscard]] uint32 GetThreadsPerMap() const { return _threadsPerMap; }
     // Whether the grids update in four colour passes: several threads, or one thread emulating them
     [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
     // emulate runs the colour passes, their queues and every check on one thread (MapUpdate.ThreadsPerMap.Emulate)
