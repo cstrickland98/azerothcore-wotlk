@@ -2,9 +2,10 @@
 
 Continents can update on several threads (`MapUpdate.ThreadsPerMap` > 1, a fork feature): grids run in four
 colour passes of a 2x2 checkerboard, and each grid task may change only objects in its owned area (its grid plus
-half a grid around it). Full reference: `doc/MapThreading.md` (invariants, state-access matrix, error IDs).
-Code: `src/server/game/Maps/MapThreading.*`, `Map.h` (threading block), `MapMgr::AtTickEnd`,
-`MapThreadingAllowlist.*`. The v1 names are retired; the doc's appendix maps them.
+half a grid around it). Full reference: `doc/MapThreading.md` (invariants, state-access matrix, allowlist, error IDs).
+Code: `src/server/game/Maps/MapThreading.*` (checks, reports, `DeferDelete`), `MapThreadingPass.*` (grid tasks,
+passes, `FinishPass`, worker scratch), `MapThreadingAllowlist.*`, `Map.h` (threading block), `MapMgr::AtTickEnd`.
+The v1 names are retired; the doc's appendix maps them.
 
 ## Rules
 
@@ -12,20 +13,27 @@ Code: `src/server/game/Maps/MapThreading.*`, `Map.h` (threading block), `MapMgr:
   on a per-map constant or `InColourPass()`; never on a global flag.
 - Answer the three questions for every core change: in a colour pass? object in reach (`CanChange`)? deleting,
   adding a container, or adding a static?
-- Change an object you may not own through `map->RunOnOwner(obj, fn)`; two objects with different owners through
-  `map->AtPassEnd(fn)`; another map or a world-thread-only manager through `sMapMgr->AtTickEnd(fn)`.
+- Change an object you may not own through `map->RunOnOwner(obj, fn)` (another map's object goes to the tick end by
+  itself); an interaction that must leave the pass even when owned through `RunOnOwnerAtPassEnd`; two objects with
+  different owners through `map->AtPassEnd(fn)`; a world-thread-only manager through `sMapMgr->AtTickEnd(fn)`.
 - Queued lambdas capture values and `ObjectGuid`s, never object pointers or `&` (MT030). Resolve GUIDs inside them
-  with `map->FindObjectForDeferredOp(guid)` and check `IsInWorld()`, not `ObjectAccessor` (MT031).
+  with `map->FindObjectForDeferredOp(guid)` and check `IsInWorld()`, not `ObjectAccessor` (MT031). The object a
+  queued `RunOnOwner` body gets may have left the world this tick too.
+- Queued bodies must not throw: a throw in a grid task, a pass-end body or a tick-end body aborts the server.
 - Free game objects, auras, spells, groups, items and sessions with `DeferDelete`, never `delete` (MT001). Work on
   other objects at free time goes in the type's `Unlink()`, never the destructor (MT002).
-- Other objects beyond the owned area: published fields only; containers only when `CanReadContainers(obj)`.
+- Other objects beyond the owned area: published fields only (`GetPublished*`, `HasUnitState`, the distance helpers,
+  `IsPublishedSpawned`); containers and sub-objects only when `CanReadContainers(obj)`.
 - New containers on shared objects: owner-only with `ACORE_ASSERT_OWNED(this)` in each mutator, or
   `Acore::Synchronized<T>` (MT010). New statics: `Synchronized`, world-thread-only, or moved into an object (MT020).
 - Group members: `Group::LockedMembers()`; no game code under `GetLock()` or any leaf/link lock (MT090).
-- No threading API under `src/server/scripts/` (MT080). Scripts run serially, unless the allowlist certifies
-  them; a certified script writes only its own creature.
-- Spell and aura scripts have no allowlist: they run in the task of the spell's caster or the aura's owner, so a hit,
-  proc or tick on another task's object leaves the pass before its hooks run (checks builds report MT-R09).
+- No threading API under `src/server/scripts/` (MT080). Scripts run serially unless the allowlist certifies them
+  (`MapThreadingAllowlist.cpp`: SmartAI action/event/target tables, named creature/gameobject/aura scripts, ScriptMgr
+  scripts per hook). A certified script changes other objects only through core calls that already reach their owner.
+  A new row needs scope, reason, evidence and the commit it was read at (MT060).
+- Spell scripts have no allowlist: they run in the task of the spell's caster, so a hit or tick on another task's
+  object leaves the pass before its hooks run (checks builds report MT-R09). An aura script with interaction hooks
+  makes its owner's interactions leave the pass unless it has an `Aura` named-script row.
 - A new error ID is a `RULE_*` constant in `MapThreading.h` plus a `### MT-Rnn` section in `doc/MapThreading.md`.
 
 ## Verify
@@ -34,3 +42,4 @@ Code: `src/server/game/Maps/MapThreading.*`, `Map.h` (threading block), `MapMgr:
 - `python apps/codestyle/mt-check.py --quick --base intramap-v2-start`; for the module add
   `--root <module checkout>`.
 - Suppress a checker hit only with `// mt-check: allow MT0xx <reason>`.
+- Runtime hits: `.debug threading violations`, and the `maps.threading` log (stacks: see the doc's Server owners).
