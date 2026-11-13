@@ -6,10 +6,12 @@ that runs, and what the checks mean. This is a fork feature; upstream AzerothCor
 Names: the code uses the names in this document. The v1 names are gone from the code; the
 [appendix](#appendix-v1-and-v2-names) maps them.
 
-Status: this document describes the full design. Some parts are still landing on the branch: published fields and
-`CanReadContainers`, `AtPassEnd`, `Acore::Synchronized<T>`, lanes and the serial prologue, the `.debug threading`
-commands, and the module's `PostToBot` and `RunInSerialLane`. Where code and this document disagree, the code wins
-and this document gets fixed.
+Where code and this document disagree, the code wins and this document gets fixed.
+
+Code: `src/server/game/Maps/MapThreading.*` (ownership tests, checks, violation reports, `DeferDelete`),
+`MapThreadingPass.*` (the map's colour-pass update: `BuildGridTasks`, `UpdateParallel`, `FinishPass`, the per-worker
+scratch, the per-minute reports), `MapThreadingAllowlist.*` (certified SmartAI types and scripts, the hook tables),
+the threading block of `Map.h` (`RunOnOwner` and friends), `MapMgr::AtTickEnd`.
 
 ## Contents
 
@@ -20,6 +22,7 @@ and this document gets fixed.
 - [How a tick runs](#how-a-tick-runs)
 - [Who needs to know what](#who-needs-to-know-what)
 - [I want to ... use ...](#i-want-to--use-)
+- [The allowlist](#the-allowlist)
 - [Server owners](#server-owners)
 - [Checked surface](#checked-surface)
 - [Error IDs](#error-ids)
@@ -56,8 +59,9 @@ colour pass  <  end of pass  <  serial step  <  world thread
                                  map)
 ```
 
-- A colour pass may queue work for the end of its pass (`RunOnOwner`, `AtPassEnd`), for the serial epilogue
-  (replays), or for the world thread (`AtTickEnd`).
+- A colour pass may queue work for the end of its pass (`RunOnOwner`, `RunOnOwnerAtPassEnd`, `AtPassEnd`), for the
+  serial epilogue (replays), or for the world thread (`AtTickEnd`; `RunOnOwner` on an object of another map goes
+  there by itself).
 - An end-of-pass or serial-step body may queue for the world thread.
 - Nothing queues back into a colour pass.
 
@@ -128,6 +132,16 @@ One tick of a continent with N > 1:
 Instances, battlegrounds and arenas keep one thread per map. One grid is always one task; a crowded grid is not
 split over threads.
 
+The end of a pass (`Map::FinishPass`) first puts the objects a task added outside its owned area (parked adds) into
+their grids, then runs the queued work task by task in grid order, whichever worker ran the task. A queued body gets
+its object found again by GUID (`FindObjectForDeferredOp`), which may be an object removed from the world this tick:
+check `IsInWorld()` before a change that needs it. Then it frees the corpses deleted in the pass and loads the grids
+the tasks asked for.
+
+An exception that leaves a grid task, a queued end-of-pass body or a tick-end body stops the server (`ABORT`, with a
+crash dump): the work after it would be lost and its objects left half changed. The message names the map, colour
+and grid, or the queued body's position in the queue, the function that queued it and its target.
+
 Terms:
 - **N**: threads per map (`MapUpdate.ThreadsPerMap`).
 - **Reach**: half a grid, 266.7 yd.
@@ -170,14 +184,13 @@ one thread per map each runs in place, as upstream.
 | `CallOfHelpCreatureInRangeDo` | engaging, when the task may not change the helper or the enemy | end of pass | |
 | `Creature::SendZoneUnderAttackMessage` | the message to every player of the other team | end of tick (`AtTickEnd`) | |
 | SmartAI actions that write their targets | each target's write, through `RunOnTarget` in `SmartScript.cpp` (`RunOnOwner` when the task may not change it) | now, or end of pass | |
-
 ## Who needs to know what
 
 | Contributor | Needs to know |
 |---|---|
 | Boss or quest script writer | Your script runs in a serial step (unless it is on the allowlist). Store `ObjectGuid` across updates, not pointers. Capturing `this` in your own events and scheduler is fine. No threading API in scripts (MT080). |
-| SmartAI or DB editor | Nothing. `.debug threading <creature>` shows whether a creature runs in colour passes, and why not. |
-| Spell fixer | Same as script writers. A spell script makes its interactions run serially unless it is on the allowlist. |
+| SmartAI or DB editor | Nothing. A row whose event, action or target type is not certified, or that casts a spell searching farther than a task owns, keeps its creature in the serial lane (`LANE_SMART_ROWS`); `MapUpdate.ThreadsPerMap.Classifier` logs the serial-lane entries. A row that reaches farther than a task owns (`CALL_FOR_HELP` range, `SET_SIGHT_DIST`) keeps the whole continent on one thread, named in the startup log. |
+| Spell fixer | Same as script writers. A spell script runs in the task of its spell's caster and has no allowlist ([MT-R09](#mt-r09)). An aura script with interaction hooks (proc, absorb, mana shield, split, amount, periodic) makes its owner's hits, procs and ticks leave the pass, unless it has an `Aura` entry in the named-script allowlist. |
 | Core developer | The three questions and the matrix above. Predicates `CanChange`, `CanReadContainers`. Verbs `RunOnOwner`, `AtPassEnd`, `AtTickEnd`, `DeferDelete`. `ACORE_ASSERT_OWNED`, `Acore::Synchronized<T>`, the allowlist. |
 | Bot developer (mod-playerbots) | Read other bots through their bot view and other units through published fields; read another unit's containers only when `CanReadContainers(unit)`. Store `ObjectGuid`, not `Unit*`. Write another bot only through `PostToBot`. World-state changes (logout, LFG, BG, group, guild, trade, loot rolls) go through `PlayerbotWorldThreadProcessor`. A packet handler whose result is used at once goes through `RunInSerialLane`. No synchronous DB queries on map threads. |
 | Server owner | [Server owners](#server-owners). |
@@ -186,9 +199,10 @@ one thread per map each runs in place, as upstream.
 
 | I want to ... | Use |
 |---|---|
-| change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID |
+| change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID (an object of another map: at the end of the tick, on the world thread). Also by GUID, `RunOnOwner(guid, fn)`, and static, `Map::RunOnOwner(map, obj, fn)`, which runs `fn` now when `map` is null |
 | change an object that may be outside my owned area, with a second object as input | `map->RunOnOwner(obj, other, fn(obj, other))`: runs now with both as given; queued, both are looked up again by GUID, `fn` is skipped if `obj` left the world and gets a null `other` if `other` did |
 | search cells further than the reach (a yell, a visibility distance override) | `IsSearchInOwnedArea(map, x, y, radius)`; when false, run the search in `RunOnOwnerAtPassEnd` or the serial step |
+| make an interaction leave the pass even when I own both sides (`IsSerialInteraction`: a side carries an aura script with uncertified interaction hooks) | `map->RunOnOwnerAtPassEnd(obj, fn)`: same arguments as `RunOnOwner`, but always queued in a colour pass |
 | know whether I may change an object now | `map->CanChange(obj)`; prefer `RunOnOwner`, which writes the body once |
 | know whether I may only write an object's memory (a target I must not drop) | `IsWritable(obj)`: true for a serial-lane object in my owned area, whose code may still not run in the pass; `CanChange` is false for it, so a site that skips on `!CanChange` skips real players and scripted creatures. Queue the part that runs its code (an area aura reruns its targeting at the end of the pass) |
 | change two objects with different owners as one operation | `map->AtPassEnd(fn)` |
@@ -197,7 +211,8 @@ one thread per map each runs in place, as upstream.
 | clean up links to other objects when my object dies | the type's `Unlink()`, which runs before any queued destructor; not the destructor (MT002) |
 | look up a GUID inside queued work | `map->FindObjectForDeferredOp(guid)`, then check `IsInWorld()`; not `ObjectAccessor` (MT031) |
 | keep a reference to an object in queued work | capture its `ObjectGuid` (MT030) |
-| read another unit's position, health, power, flags, target, level or faction | `GetPublished*()` |
+| read another unit's position, health, power, flags, target, level or faction | `GetPublished*()`. The distance helpers between two objects (`GetDistance*`, `IsWithinDist*`, `IsInRange`, the seen side of `IsWithinSightRange`) already read published positions, and `HasUnitState` / `GetUnitState` read a published word |
+| read whether another task's gameobject is spawned, or its state | `IsPublishedSpawned()`, `GetPublishedGoState()` |
 | read another unit's auras, threat list, current spell or other containers | only when `CanReadContainers(unit)`; otherwise a published scalar such as `GetCurrentSpellIdRelaxed()`, or do the work in `RunOnOwner` |
 | add a container or object pointer member to a game object, Map, Group, Guild or manager | owner-only with `ACORE_ASSERT_OWNED(this)` in every mutator, or `Acore::Synchronized<T>` (MT010) |
 | iterate a container that several tasks write | `auto locked = member.Lock();` and iterate `locked`; no game code while it is held |
@@ -205,11 +220,30 @@ one thread per map each runs in place, as upstream.
 | walk a group's members | `group->LockedMembers()`, then resolve each GUID; never call game code under `GetLock()` (MT090) |
 | call a `WorldSession::Handle*` handler from outside `Handlers/` | queue the packet for the session, or `RunInSerialLane` in the module (MT050) |
 | change another bot (module) | `PostToBot(guid, fn)` (MT070) |
-| let a SmartAI type, hook or handler run in colour passes | an allowlist entry with a reason, evidence and the commit it was certified at (MT060) |
+| let a SmartAI type, script or hook run in colour passes | an allowlist row ([The allowlist](#the-allowlist)) with a reason, evidence and the commit it was certified at (MT060) |
 | run code as if inside a grid task, in a unit test | `Acore::MapThreading::ScopedColourPass(map, colour, gridX, gridY)`, and `SetViolationSink` to collect hits |
 | reproduce a violation in a debugger | `MapUpdate.ThreadsPerMap.Emulate = 1` with `MapUpdate.ThreadsPerMap.OnViolation = "Stop"` |
 | find code that depends on update order | `MapUpdate.ThreadsPerMap.ShuffleSeed` |
 | keep a server up after a violation | `MapUpdate.ThreadsPerMap.OnViolation = "Degrade"`, or `MapUpdate.ThreadsPerMap = 1` |
+
+## The allowlist
+
+`src/server/game/Maps/MapThreadingAllowlist.cpp` lists what may run inside a colour pass. Anything not listed, or
+listed as `UNCERTIFIED`, runs in a serial step; a missing row costs speed only. Every row has a scope (`Self`,
+`OwnedArea`, `AnyDistance`; `World` is never certified), a one-line reason, evidence (`Suite.Name` of a unit test,
+`review:<what was read>` or `stress:<commit>:<summary>`) and the short commit hash it was certified at. A
+`static_assert` rejects a duplicate row or a missing field, and mt-check flags one (MT060).
+
+| Table | What a row certifies | Notes |
+|---|---|---|
+| `SmartActionEntries`, `SmartEventEntries`, `SmartTargetEntries` | one SmartAI action, event or target type | A creature or gameobject runs in colour passes only when every row of its script is certified, with the timed action lists it starts (two lists deep; a random range of 64 ids or more is not). A row that casts a spell searching farther than about 187 yd is not. A `SUMMON_CREATURE` row needs the summoned creature's AI certified (`IsSummonedCreatureCertified`); a `SUMMON_GO` row needs the gameobject's AI, and its linked trap's, certified and refuses a static transport (`IsSummonedGameObjectCertified`). An action that changes its targets does it through `RunOnTarget` in `SmartScript.cpp`. |
+| `NamedScriptEntries` | a creature or gameobject `ScriptName` (`Creature`, `GameObject`), or an aura script with interaction hooks (`Aura`) | A certified script uses no threading API: it changes only its own object, or others through core calls that already go to their owner (quest credit through `RunOnOwner`). |
+| `ScriptEntries` | a ScriptMgr script, by `GetName()`, for one hook or `ANY_HOOK` | Needed for a script that enables a hook the hook tables mark `ColourPass`. A module adds its own table with `ScriptMgr::AddMapThreadingScriptAllowTable`. Names are checked at startup. |
+| hook tables (`AllCreatureHookEntries`, ...) | where each hook of a script type can fire: `ColourPass`, `Serial` or `WorldThread` | One row per hook, in enum order; a new hook needs a row. |
+
+To add a row: read the code the type or script runs at the current commit, write what it changes and reads in the
+reason, fix any change to another object first (it must go through `RunOnTarget` or `RunOnOwner`), and put that commit
+in the row.
 
 ## Server owners
 
@@ -219,15 +253,28 @@ Options in `worldserver.conf`:
 |---|---|
 | `MapUpdate.ThreadsPerMap` | Threads per continent. 1 (the default) is upstream behaviour. Read at startup. |
 | `MapUpdate.ThreadsPerMap.Maps` | Continent ids that use more than one thread, for example `"0,1,530,571"`. Empty means every continent. Read at startup. |
-| `MapUpdate.ThreadsPerMap.OnViolation` | What a broken rule does: `Report` logs the first hits per rule and site and counts the rest; `Degrade` logs at ERROR and runs that map on one thread from its next update (the bad change has already happened and may have corrupted memory); `Stop` stops the server with a crash dump. Reloadable. |
-| `MapUpdate.ThreadsPerMap.Emulate` | Runs the four colour passes and every check on one thread. For developers; slower. Read at startup. |
+| `MapUpdate.ThreadsPerMap.OnViolation` | What a broken rule does: `Report` logs the first 20 hits per rule and site, then a hit from a caller stack not logged yet (up to 100 per site), and counts the rest; `Degrade` logs at ERROR and runs that map on one thread from its next update (the bad change has already happened and may have corrupted memory); `Stop` stops the server with a crash dump. Reloadable. |
+| `MapUpdate.ThreadsPerMap.Emulate` | Runs the four colour passes and every check on one thread, whatever `MapUpdate.ThreadsPerMap` says. Uncertified script hooks do not keep a continent on one thread here, so their MT-R08 hits show. For developers; slower. Read at startup. |
 | `MapUpdate.ThreadsPerMap.ShuffleSeed` | Shuffles grid and queue order to surface order dependence; 0 keeps the fixed order. For developers. Read at startup. |
 | `MapUpdate.ThreadsPerMap.Classifier` | Counts what a continent updated in colour passes runs outside them and why, and logs it once a minute: serial-lane objects by reason and entry, the prologue and epilogue, queued work by kind (owner ops, interaction replays, pass-end ops, other-map ops, owner ops whose owner had not run yet), frees by type, and the swings, procs, periodic ticks and spell hits that left a pass by cause (a side in the serial lane, a side outside the owned area, or an aura script without an allowlist entry, with the top spell ids). Off by default. On continents with one thread it only logs each continent's update time once a minute, for comparison. Read at startup. |
 
 At startup, the `maps.threading` log category prints one line per continent with its thread count and the reason
-for any fallback to one thread. Violations, slow passes and the per-map stats line use the same category.
-`.debug threading violations` lists every rule and site broken since startup with its hit count, busiest first; the
-stacks of the first hits are in that log.
+for any fallback to one thread: not listed in `MapUpdate.ThreadsPerMap.Maps`; a config value
+(`CreatureFamilyAssistanceRadius`, `MonsterSight`, `MaxGroupXPDistance`) or spawn content (a SmartAI
+`CALL_FOR_HELP` range or `SET_SIGHT_DIST`, an `ArcherAI` or `TurretAI` sight) that changes objects farther than a
+task owns; or a script that enables a colour-pass hook without a certified allowlist row. Violations, slow and stuck
+passes and the per-minute stats lines use the same category.
+
+`.debug threading violations` (console too) lists every rule and site broken since startup with its hit count,
+busiest first; the stacks are in that log.
+
+A violation line ends in `Stack +off +off ...`: return addresses as offsets into worldserver. On Windows they are
+relative to the image base: load `worldserver.exe` with its `.pdb` (dbghelp `SymLoadModuleEx` at any base) and look up
+base + offset. On Linux (checks builds only, see below) they are addresses in the ELF file:
+`addr2line -f -C -i -e worldserver 0x<offset - 1>` against the same unstripped binary. Keep a copy of the binary that
+wrote the log. A frame outside worldserver prints `?`. The mod-playerbots bot-perf plans folder (local, not in the
+repository) has `bot-perf.symbolize_offsets.py LOG [FILTER] [EXE]`, which does both (an `EXE` not ending in `.exe` is
+read as a Linux ELF) and prints each distinct stack once with its count.
 
 To turn the feature off, set `MapUpdate.ThreadsPerMap = 1` and restart.
 
@@ -245,6 +292,8 @@ load per checked call, so a server with `MapUpdate.ThreadsPerMap = 1` pays nothi
 - `MotionMaster` (mutate, expire, clean, delete) ([MT-R01](#mt-r01)).
 - `CombatManager` and `ThreatManager` references ([MT-R01](#mt-r01)).
 - `Spell::prepare` on a caster the task does not own ([MT-R01](#mt-r01)).
+- Sub-object getters of a unit the task may not read (`CanReadContainers` false): `GetCharmInfo`, `GetCurrentSpell`,
+  `GetMotionMaster`, `GetVehicleKit` (`ACORE_ASSERT_READABLE`, reported as [MT-R01](#mt-r01)).
 - AI accessors (`Unit::GetAI`, `Creature::AI`, `GameObject::AI`, `AIM_Initialize`) on an object the task may not
   change or that is in the serial lane ([MT-R04](#mt-r04)). Queries that change nothing (visibility's
   `CanBeSeen`, `CanSeeAlways` and `CanAlwaysBeDetectable`, and `Creature::IsEngaged`) use the unchecked `AIForQuery`.
@@ -277,6 +326,9 @@ Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configurat
   checks it was released through `DeferDelete` or never entered the world;
 - the serial-step log of changes to another map's objects ([MT-R03](#mt-r03));
 - the lock-tier order checks, and the world-thread checks of session teardown;
+- stack capture for violation lines on Linux (Windows builds always capture them);
+- a log line for a unit with a controller, vehicle or formation but without the matching link the grid task builder
+  reads;
 - the visibility diagnostics, which `MAP_THREAD_CHECKS_SV` also compiles into other builds;
 - the spell and aura script hook checks ([MT-R09](#mt-r09)): a spell script hook dispatched in a colour pass for a
   spell whose caster the task does not own, or, in the effect target hooks, whose unit or gameobject target it does not
@@ -348,8 +400,9 @@ the same moment.
 
 The message gives the map, the colour pass, the task's grid, the object's grid, the distance from the task's grid
 against the 266.7 yd reach, the function that made the change, the git revision, and a stack (worldserver offsets:
-image-base relative on Windows, ELF addresses for `addr2line -e worldserver` on Linux builds with
-`MAP_THREAD_CHECKS`; empty where stack capture is not implemented).
+image-base relative on Windows, ELF addresses on Linux builds with `MAP_THREAD_CHECKS`; empty elsewhere). To read the
+stack, see [Server owners](#server-owners). The same rule ID is used for a read of a sub-object (current spell,
+motion master, vehicle kit, charm info) of a unit the task may not read.
 
 This is a missing threading rule, not a script bug. What to do:
 - **Server owner:** set `MapUpdate.ThreadsPerMap.OnViolation = "Degrade"` to keep the server up (the map drops to
@@ -442,7 +495,9 @@ Searches that already leave the pass this way:
   delayed relocation event of such a unit, of one that shares its vision, or of one that left the task's grid;
 - a creature text heard further than the reach (a yell): sent at the end of the pass;
 - a bot's far-visible pass (`VisitFarVisibleObjects`) is capped by `CapSearchRadius`: in a colour pass a bot tracks
-  far-visible objects up to about 187 yd instead of 400 yd. Real players update in the serial prologue and keep 400;
+  far-visible objects up to about 187 yd (`WidestSearchInOwnedArea`) instead of 400 yd, and less when it stands
+  outside its task's grid (down to 0 at the edge of the owned area). Real players update in the serial prologue and
+  keep 400;
 - a spell whose nearest-target search (over its range) or area search (over its radius) is wider than about 187 yd,
   itself or in a spell it triggers: a creature with such a template spell, or SmartAI rows that cast one, runs in the
   serial lane (`LANE_SCRIPTED`, `LANE_SMART_ROWS`), worked out once when its AI is set up. A missile whose
