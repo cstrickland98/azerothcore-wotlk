@@ -1842,12 +1842,17 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
     // Players with a client update first, alone, in the order one thread updates them: every session, then every
     // player, around the same steps as Map::Update. Their packets reach the handlers as they always did, and their
     // grid tasks and the serial epilogue skip them (ClaimUpdate).
+    // Without a client anywhere no player has the real-player lane: the walk over every player, a cache miss each, is
+    // skipped
     _prologuePlayers.clear();
-    for (MapReference const& ref : m_mapRefMgr)
-        if (Player* player = ref.GetSource(); player && player->IsInWorld()
-            && (player->GetLaneReasons() & Acore::MapThreading::LANE_REAL_PLAYER)
-            && Acore::MapThreading::ClaimUpdate(player, _updateTick) == Acore::MapThreading::TaskUpdate::Run)
-            _prologuePlayers.push_back(player);
+    if (Player::AnyHasClient())
+    {
+        for (MapReference const& ref : m_mapRefMgr)
+            if (Player* player = ref.GetSource(); player && player->IsInWorld()
+                && (player->GetLaneReasons() & Acore::MapThreading::LANE_REAL_PLAYER)
+                && Acore::MapThreading::ClaimUpdate(player, _updateTick) == Acore::MapThreading::TaskUpdate::Run)
+                _prologuePlayers.push_back(player);
+    }
 
     // Timed only for the classifier
     Clock::time_point prologueStart = _classifier ? Clock::now() : Clock::time_point();

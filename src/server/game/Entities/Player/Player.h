@@ -2062,6 +2062,9 @@ public:
     // Also sets the player's real-player lane (Acore::MapThreading::LANE_REAL_PLAYER): a client taking over a headless
     // session's player moves it to the serial prologue, and the reverse moves it back
     void SetSession(WorldSession* sess);
+    // Whether any player has a client (a session with a socket). While none has, no player has the real-player lane,
+    // and a map updated in colour passes skips its search for the players of its serial prologue.
+    [[nodiscard]] static bool AnyHasClient() { return PlayersWithClient.load(std::memory_order_relaxed) != 0; }
 
     void BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target) override;
     void DestroyForPlayer(Player* target, bool onDeath = false) const override;
@@ -3085,6 +3088,10 @@ private:
     WorldLocation _pendingMapExitDest;
     uint32 _pendingMapExitOptions = 0;
     std::atomic<bool> _hasPendingMapExit{ false };
+    // Players whose session has a client (see AnyHasClient), counted by SetSession and the destructor. Written on the
+    // world thread, outside map updates; map threads read it once per update.
+    static std::atomic<uint32> PlayersWithClient;
+    bool _countedWithClient{false};
     // Whether a far teleport must be recorded instead of carried out now: the player is on a map updated in colour
     // passes, and the call is not from the world thread between map updates
     [[nodiscard]] bool MustLeaveMapOnWorldThread() const;

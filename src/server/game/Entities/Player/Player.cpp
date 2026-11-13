@@ -479,6 +479,9 @@ Player::~Player()
 
     sWorldSessionMgr->DecreasePlayerCount();
 
+    if (_countedWithClient)
+        PlayersWithClient.fetch_sub(1, std::memory_order_relaxed);
+
     // A player freed through Acore::MapThreading::DeferDelete was unlinked before the free step, and this does nothing;
     // a player deleted directly unlinks here, as its destructor always did
     Player::Unlink();
@@ -499,13 +502,24 @@ void Player::Unlink()
     Unit::Unlink();
 }
 
+std::atomic<uint32> Player::PlayersWithClient{0};
+
 void Player::SetSession(WorldSession* sess)
 {
     m_session = sess;
 
     // A client's packets are handled in the serial prologue when the map updates in colour passes
-    SetLaneReasons(Acore::MapThreading::LANE_REAL_PLAYER,
-        sess && !sess->IsHeadless() ? Acore::MapThreading::LANE_REAL_PLAYER : 0);
+    bool const hasClient = sess && !sess->IsHeadless();
+    SetLaneReasons(Acore::MapThreading::LANE_REAL_PLAYER, hasClient ? Acore::MapThreading::LANE_REAL_PLAYER : 0);
+
+    if (hasClient != _countedWithClient)
+    {
+        _countedWithClient = hasClient;
+        if (hasClient)
+            PlayersWithClient.fetch_add(1, std::memory_order_relaxed);
+        else
+            PlayersWithClient.fetch_sub(1, std::memory_order_relaxed);
+    }
 }
 
 void Player::CleanupsBeforeDelete(bool finalCleanup)
