@@ -29,6 +29,37 @@
 #include "SpellMgr.h"
 #include "Vehicle.h"
 
+namespace
+{
+    // Ends an escort quest for one escorting player: credits it when the escort succeeded and the player is near
+    // the escort, fails it when the escort failed. The player can stand in another grid task's area, so it runs on
+    // the player's owner (RunOnOwner), with the escort found again by GUID; groupEvent credits the player's group
+    // through Player::GroupEventHappens.
+    void EndEscortQuest(Player* player, Creature* escort, uint32 questId, bool fail, bool groupEvent)
+    {
+        player->GetMap()->RunOnOwner(player, escort, [questId, fail, groupEvent](WorldObject* target,
+            WorldObject* source)
+        {
+            Player* escortPlayer = target->ToPlayer();
+            if (!escortPlayer)
+                return;
+
+            if (!fail)
+            {
+                if (!escortPlayer->IsAtGroupRewardDistance(source) || escortPlayer->HasCorpse())
+                    return;
+
+                if (groupEvent)
+                    escortPlayer->GroupEventHappens(questId, source);
+                else
+                    escortPlayer->AreaExploredOrEventHappens(questId);
+            }
+            else if (escortPlayer->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+                escortPlayer->FailQuest(questId);
+        });
+    }
+}
+
 SmartAI::SmartAI(Creature* c) : CreatureAI(c)
 {
     mIsCharmed = false;
@@ -374,39 +405,24 @@ void SmartAI::EndPath(bool fail)
             Player* player = targets->front()->ToPlayer();
             if (Group* group = player->GetGroup())
             {
-                for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+                // quest progress runs quest code: the member list is copied, the group lock is not held
+                for (ObjectGuid const& memberGuid : group->LockedMembers())
                 {
-                    Player* groupGuy = groupRef->GetSource();
+                    Player* groupGuy = ObjectAccessor::FindConnectedPlayer(memberGuid);
                     if (!groupGuy || !player->IsInMap(groupGuy))
                         continue;
 
-                    if (!fail && groupGuy->IsAtGroupRewardDistance(me) && !groupGuy->HasCorpse())
-                        groupGuy->AreaExploredOrEventHappens(mEscortQuestID);
-                    else if (fail && groupGuy->GetQuestStatus(mEscortQuestID) == QUEST_STATUS_INCOMPLETE)
-                        groupGuy->FailQuest(mEscortQuestID);
+                    EndEscortQuest(groupGuy, me, mEscortQuestID, fail, false);
                 }
             }
             else
-            {
-                if (!fail && player->IsAtGroupRewardDistance(me) && !player->HasCorpse())
-                    player->GroupEventHappens(mEscortQuestID, me);
-                else if (fail && player->GetQuestStatus(mEscortQuestID) == QUEST_STATUS_INCOMPLETE)
-                    player->FailQuest(mEscortQuestID);
-            }
+                EndEscortQuest(player, me, mEscortQuestID, fail, true);
         }
         else
         {
             for (WorldObject* target : *targets)
-            {
                 if (GetScript()->IsPlayer(target))
-                {
-                    Player* player = target->ToPlayer();
-                    if (!fail && player->IsAtGroupRewardDistance(me) && !player->HasCorpse())
-                        player->AreaExploredOrEventHappens(mEscortQuestID);
-                    else if (fail && player->GetQuestStatus(mEscortQuestID) == QUEST_STATUS_INCOMPLETE)
-                        player->FailQuest(mEscortQuestID);
-                }
-            }
+                    EndEscortQuest(target->ToPlayer(), me, mEscortQuestID, fail, false);
         }
     }
 
@@ -632,10 +648,10 @@ bool SmartAI::IsEscortInvokerInRange()
 
             if (Group* group = player->GetGroup())
             {
-                for (GroupReference* groupRef = group->GetFirstMember(); groupRef != nullptr; groupRef = groupRef->next())
+                // members on other map threads can change the group: walk a copy of the member list
+                for (ObjectGuid const& memberGuid : group->LockedMembers())
                 {
-                    Player* groupGuy = groupRef->GetSource();
-
+                    Player* groupGuy = ObjectAccessor::FindConnectedPlayer(memberGuid);
                     if (groupGuy && me->IsInMap(groupGuy) && me->GetDistance(groupGuy) <= checkDist)
                         return true;
                 }
