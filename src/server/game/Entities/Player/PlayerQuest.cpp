@@ -1899,8 +1899,15 @@ void Player::GroupEventHappens(uint32 questId, WorldObject const* pEventObject)
             Player* player = ObjectAccessor::FindConnectedPlayer(memberGuid);
 
             // for any leave or dead (with not released body) group member at appropriate distance
-            if (player && player->IsAtGroupRewardDistance(pEventObject) && !player->GetCorpse())
-                player->AreaExploredOrEventHappens(questId);
+            if (!player || !player->IsAtGroupRewardDistance(pEventObject) || player->GetCorpse())
+                continue;
+
+            // in a colour pass a member may be outside this task's area: credit it on its owner
+            player->GetMap()->RunOnOwner(player, [questId](WorldObject* target)
+            {
+                if (Player* member = target->ToPlayer())
+                    member->AreaExploredOrEventHappens(questId);
+            });
         }
     }
     else
