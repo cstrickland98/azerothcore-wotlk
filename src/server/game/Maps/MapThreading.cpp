@@ -779,39 +779,55 @@ Acore::MapThreading::ScopedColourPass::~ScopedColourPass()
     CurrentContext = _previous;
 }
 
+namespace
+{
+    using SiteCounts = std::vector<std::pair<std::string, uint64>>;
+
+    // The violation counts of map since the last take, by site and busiest first; resets them
+    SiteCounts TakeSiteCounts(Map const* map)
+    {
+        uint32 const mapId = map ? map->GetId() : 0;
+        SiteCounts sites;
+
+        {
+            std::lock_guard<std::mutex> guard(ViolationLock);
+            for (auto& [site, entry] : ViolationSites)
+            {
+                auto itr = entry.sinceLastSummary.find(mapId);
+                if (itr == entry.sinceLastSummary.end() || !itr->second)
+                    continue;
+
+                sites.emplace_back(site, itr->second);
+                itr->second = 0;
+            }
+        }
+
+        std::sort(sites.begin(), sites.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
+        return sites;
+    }
+
+    // "site=count, ..." in the order of sites, "none" when there are none
+    std::string FormatSiteCounts(SiteCounts const& sites)
+    {
+        if (sites.empty())
+            return "none";
+
+        std::string summary;
+        for (auto const& [site, count] : sites)
+        {
+            if (!summary.empty())
+                summary += ", ";
+
+            summary += site + "=" + std::to_string(count);
+        }
+
+        return summary;
+    }
+}
+
 std::string Acore::MapThreading::TakeViolationSummary(Map const* map)
 {
-    uint32 const mapId = map ? map->GetId() : 0;
-    std::vector<std::pair<std::string, uint64>> counts;
-
-    {
-        std::lock_guard<std::mutex> guard(ViolationLock);
-        for (auto& [site, entry] : ViolationSites)
-        {
-            auto itr = entry.sinceLastSummary.find(mapId);
-            if (itr == entry.sinceLastSummary.end() || !itr->second)
-                continue;
-
-            counts.emplace_back(site, itr->second);
-            itr->second = 0;
-        }
-    }
-
-    if (counts.empty())
-        return "none";
-
-    std::sort(counts.begin(), counts.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
-
-    std::string summary;
-    for (auto const& [site, count] : counts)
-    {
-        if (!summary.empty())
-            summary += ", ";
-
-        summary += site + "=" + std::to_string(count);
-    }
-
-    return summary;
+    return FormatSiteCounts(TakeSiteCounts(map));
 }
 
 void Acore::MapThreading::ParkedAdds::Park(WorldObject* obj, bool checkTransport)
@@ -1064,45 +1080,20 @@ void Acore::MapThreading::ClassifierCounts::Add(ClassifierCounts const& other)
 
 Acore::MapThreading::ViolationCounts Acore::MapThreading::TakeViolationCounts(Map const* map)
 {
-    uint32 const mapId = map ? map->GetId() : 0;
-    std::vector<std::pair<std::string, uint64>> sites;
-
-    {
-        std::lock_guard<std::mutex> guard(ViolationLock);
-        for (auto& [site, entry] : ViolationSites)
-        {
-            auto itr = entry.sinceLastSummary.find(mapId);
-            if (itr == entry.sinceLastSummary.end() || !itr->second)
-                continue;
-
-            sites.emplace_back(site, itr->second);
-            itr->second = 0;
-        }
-    }
-
+    SiteCounts const sites = TakeSiteCounts(map);
     ViolationCounts counts;
+    counts.summary = FormatSiteCounts(sites);
     if (sites.empty())
-    {
-        counts.summary = "none";
         return counts;
-    }
-
-    auto const busiestFirst = [](auto const& a, auto const& b) { return a.second > b.second; };
-    std::sort(sites.begin(), sites.end(), busiestFirst);
 
     // Sites are keyed "<rule> <site>"
     std::unordered_map<std::string, uint64> byRule;
     for (auto const& [site, count] : sites)
-    {
-        if (!counts.summary.empty())
-            counts.summary += ", ";
-
-        counts.summary += site + "=" + std::to_string(count);
         byRule[site.substr(0, site.find(' '))] += count;
-    }
 
     counts.byRule.assign(byRule.begin(), byRule.end());
-    std::sort(counts.byRule.begin(), counts.byRule.end(), busiestFirst);
+    std::sort(counts.byRule.begin(), counts.byRule.end(),
+        [](auto const& a, auto const& b) { return a.second > b.second; });
     return counts;
 }
 
