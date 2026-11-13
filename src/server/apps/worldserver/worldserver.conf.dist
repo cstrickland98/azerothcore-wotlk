@@ -1344,6 +1344,10 @@ MapUpdate.Threads = 1
 #                     Northrend and the other non-instanced maps). With more than 1, a continent's grids
 #                     update in four colour passes of a checkerboard; instances, battlegrounds and arenas
 #                     keep a single thread. Experimental. Takes effect on startup.
+#                     A continent stays on one thread, with the reason in the maps.threading log,
+#                     when it is not in MapUpdate.ThreadsPerMap.Maps, when a config value or its
+#                     spawns change objects farther away than one thread owns, or when a script
+#                     enables a hook that is not certified for several threads.
 #        Default:     1 - (One thread per map, as MapUpdate.Threads distributes them)
 
 MapUpdate.ThreadsPerMap = 1
@@ -1359,10 +1363,12 @@ MapUpdate.ThreadsPerMap.Maps = ""
 
 #
 #    MapUpdate.ThreadsPerMap.OnViolation
-#        Description: What a continent updated by several threads does when a thread changes an object
-#                     that another thread owns (a missing threading rule, logged in the maps.threading
-#                     category with a stack).
-#                     Report  - Logs the first hits of each site and counts the rest. For test servers.
+#        Description: What a continent updated by several threads does when a thread breaks a threading
+#                     rule, for example changes an object that another thread owns (a missing threading
+#                     rule, logged in the maps.threading category with an MT-Rnn id and a stack).
+#                     ".debug threading violations" lists the hit counts. Can be reloaded.
+#                     Report  - Logs the first hits of each rule and site, then each new caller once,
+#                               and counts the rest. For test servers.
 #                     Degrade - Logs the hit and runs that continent with one thread from the next update.
 #                               The offending change has already happened and may have corrupted memory.
 #                     Stop    - Stops the server with a crash dump. For debugging.
@@ -1373,7 +1379,7 @@ MapUpdate.ThreadsPerMap.OnViolation = "Report"
 #
 #    MapUpdate.ThreadsPerMap.Emulate
 #        Description: Runs a continent's four update passes and every threading check on one thread,
-#                     with MapUpdate.ThreadsPerMap = 1. Threading problems then stop or report at the same
+#                     whatever MapUpdate.ThreadsPerMap says. Threading problems then stop or report at the same
 #                     place every time, which makes them reproducible in a debugger. For developers; slower.
 #                     Takes effect on startup.
 #        Default:     0 - (Disabled)
@@ -1385,7 +1391,8 @@ MapUpdate.ThreadsPerMap.Emulate = 0
 #    MapUpdate.ThreadsPerMap.ShuffleSeed
 #        Description: Shuffles the order in which grids are updated within each pass, and the order in which
 #                     their queued work is merged, to find code that depends on that order. The seed is
-#                     logged at startup. For developers. Takes effect on startup.
+#                     logged when each continent starts its colour passes. For developers. Takes effect
+#                     on startup.
 #        Default:     0 - (Disabled, fixed order)
 
 MapUpdate.ThreadsPerMap.ShuffleSeed = 0
