@@ -121,6 +121,27 @@ namespace
         }
     }
 
+    // Calls fn for each player seated on unit's vehicle kit, when unit is a vehicle
+    void ForEachSeatedPlayer(Unit* unit, std::function<void(Player*)> const& fn)
+    {
+        if (Vehicle* vehicle = unit->GetVehicleKit())
+            for (auto& seat : vehicle->Seats)
+                if (Player* player = ObjectAccessor::GetPlayer(*unit, seat.second.Passenger.Guid))
+                    fn(player);
+    }
+
+    // Player::GroupEventHappens for player, on the player's task: in a colour pass the player can stand in another
+    // grid task's area, and with no group the player is credited itself. The event object is found again by GUID
+    // then (still found there when it left the world during the pass).
+    void RunGroupEventHappens(Player* player, uint32 questId, WorldObject* eventObject)
+    {
+        player->GetMap()->RunOnOwner(player, eventObject, [questId](WorldObject* target, WorldObject* source)
+        {
+            if (Player* questPlayer = target->ToPlayer())
+                questPlayer->GroupEventHappens(questId, source);
+        });
+    }
+
     // SetTargetScript9 run where target is owned (RunOnTarget), with a copy of e
     void RunScript9OnTarget(WorldObject* target, SmartScriptHolder const& e, uint32 id, WorldObject* invoker)
     {
@@ -806,12 +827,22 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                // Special handling for vehicles
+                // Special handling for vehicles: the seats are read on the vehicle's task
                 if (IsUnit(target))
-                    if (Vehicle* vehicle = target->ToUnit()->GetVehicleKit())
-                        for (auto & Seat : vehicle->Seats)
-                            if (Player* player = ObjectAccessor::GetPlayer(*target, Seat.second.Passenger.Guid))
-                                RunOnPlayer(player, [questId = e.action.quest.quest](Player* questPlayer) { questPlayer->AreaExploredOrEventHappens(questId); });
+                {
+                    RunOnTarget(target, nullptr, [questId = e.action.quest.quest](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        if (Unit* vehicleBase = obj->ToUnit())
+                            ForEachSeatedPlayer(vehicleBase, [questId](Player* player)
+                            {
+                                RunOnPlayer(player, [questId](Player* questPlayer)
+                                {
+                                    questPlayer->AreaExploredOrEventHappens(questId);
+                                });
+                            });
+                    });
+                }
 
                 if (IsPlayer(target))
                 {
@@ -1301,51 +1332,35 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_GROUPEVENTHAPPENS:
         {
-            // The player can be far, in another grid task's area: credit it in the end of the pass then,
-            // with the event object resolved again (still found there when it left the world during the pass)
-            WorldObject* baseObject = GetBaseObject();
-            auto runGroupEventHappens = [baseObject](Player* player, uint32 questId)
-            {
-                Map* map = player->GetMap();
-                if (Acore::MapThreading::CanChange(player))
-                {
-                    player->GroupEventHappens(questId, baseObject);
-                    return;
-                }
-
-                map->RunOnOwner(player, [questId, baseGuid = baseObject ? baseObject->GetGUID() : ObjectGuid::Empty](WorldObject* target)
-                {
-                    if (Player* questPlayer = target->ToPlayer())
-                        questPlayer->GroupEventHappens(questId, baseGuid ? questPlayer->GetMap()->FindObjectForDeferredOp(baseGuid) : nullptr);
-                });
-            };
-
+            // The target's controlling player and its vehicle seats are read on the target's task. Each player can
+            // stand in yet another task's area: RunGroupEventHappens credits it on its own.
             for (WorldObject* target : targets)
             {
                 if (!IsUnit(target))
                     continue;
 
-                Unit* unitTarget = target->ToUnit();
-                // If invoker was pet or charm
-                Player* player = unitTarget->GetCharmerOrOwnerPlayerOrPlayerItself();
-                if (player && GetBaseObject())
+                RunOnTarget(target, GetBaseObject(), [questId = e.action.quest.quest](WorldObject* obj,
+                    WorldObject* baseObject)
                 {
-                    runGroupEventHappens(player, e.action.quest.quest);
-                    LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_GROUPEVENTHAPPENS: Player {}, group credit for quest {}",
-                        player->GetGUID().ToString(), e.action.quest.quest);
-                }
+                    Unit* unitTarget = obj->ToUnit();
+                    if (!unitTarget)
+                        return;
 
-                // Special handling for vehicles
-                if (Vehicle* vehicle = unitTarget->GetVehicleKit())
-                {
-                    for (auto& Seat : vehicle->Seats)
+                    // If invoker was pet or charm
+                    Player* player = unitTarget->GetCharmerOrOwnerPlayerOrPlayerItself();
+                    if (player && baseObject)
                     {
-                        if (Player* player = ObjectAccessor::GetPlayer(*unitTarget, Seat.second.Passenger.Guid))
-                        {
-                            runGroupEventHappens(player, e.action.quest.quest);
-                        }
+                        RunGroupEventHappens(player, questId, baseObject);
+                        LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_GROUPEVENTHAPPENS: "
+                            "Player {}, group credit for quest {}", player->GetGUID().ToString(), questId);
                     }
-                }
+
+                    // Special handling for vehicles
+                    ForEachSeatedPlayer(unitTarget, [questId, baseObject](Player* seatedPlayer)
+                    {
+                        RunGroupEventHappens(seatedPlayer, questId, baseObject);
+                    });
+                });
             }
             break;
         }
@@ -2022,7 +2037,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsPlayer(target))
                     continue;
 
-                target->ToPlayer()->AddItem(e.action.item.entry, e.action.item.count);
+                RunOnPlayer(target->ToPlayer(), [entry = e.action.item.entry, count = e.action.item.count](
+                    Player* player)
+                {
+                    player->AddItem(entry, count);
+                });
             }
             break;
         }
@@ -2033,7 +2052,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsPlayer(target))
                     continue;
 
-                target->ToPlayer()->DestroyItemCount(e.action.item.entry, e.action.item.count, true);
+                RunOnPlayer(target->ToPlayer(), [entry = e.action.item.entry, count = e.action.item.count](
+                    Player* player)
+                {
+                    player->DestroyItemCount(entry, count, true);
+                });
             }
             break;
         }
@@ -2316,16 +2339,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsCreature(target))
-                    target->ToCreature()->Respawn();
-                else if (IsGameObject(target))
+                if (!IsCreature(target) && !IsGameObject(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [goRespawnTime = e.action.RespawnTarget.goRespawnTime](WorldObject* obj,
+                    WorldObject* /*source*/)
                 {
-                    // do not modify respawndelay of already spawned gameobjects
-                    if (target->ToGameObject()->isSpawnedByDefault())
-                        target->ToGameObject()->Respawn();
-                    else
-                        target->ToGameObject()->SetRespawnTime(e.action.RespawnTarget.goRespawnTime);
-                }
+                    if (Creature* creature = obj->ToCreature())
+                        creature->Respawn();
+                    else if (GameObject* gameObject = obj->ToGameObject())
+                    {
+                        // do not modify respawndelay of already spawned gameobjects
+                        if (gameObject->isSpawnedByDefault())
+                            gameObject->Respawn();
+                        else
+                            gameObject->SetRespawnTime(goRespawnTime);
+                    }
+                });
             }
             break;
         }
