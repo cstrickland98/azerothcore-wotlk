@@ -295,6 +295,27 @@ namespace
         { SMART_ACTION_ESCORT_RESUME, AllowScope::Self,
             "resumes the owner's escort path",
             "review:SmartAI::SetWPPauseTimer changes me", "7faff1a1a" },
+        { SMART_ACTION_RESPAWN_TARGET, AllowScope::AnyDistance,
+            "respawns each target creature or gameobject, or sets its respawn time, on its task",
+            "review:Respawn and SetRespawnTime run through RunOnTarget, as in the target's own update; the map's "
+            "respawn times are locked", "4614ad876" },
+        { SMART_ACTION_CALL_AREAEXPLOREDOREVENTHAPPENS, AllowScope::AnyDistance,
+            "credits each target player, and each player seated on a target vehicle, on the player's task",
+            "review:RunOnPlayer; the seats are read through RunOnTarget", "4614ad876" },
+        { SMART_ACTION_CALL_GROUPEVENTHAPPENS, AllowScope::AnyDistance,
+            "credits the controlling player of each target, or each player seated on it, and the player's group "
+            "members, each on its task",
+            "review:the target is read through RunOnTarget, RunGroupEventHappens uses RunOnOwner, "
+            "Player::GroupEventHappens uses RunOnOwner per member", "4614ad876" },
+        { SMART_ACTION_FAIL_QUEST, AllowScope::AnyDistance,
+            "fails the quest of each target player on its task",
+            "review:FailQuest runs through RunOnPlayer", "4614ad876" },
+        { SMART_ACTION_ADD_ITEM, AllowScope::AnyDistance,
+            "adds items to each target player's inventory on its task",
+            "review:Player::AddItem runs through RunOnPlayer; the item GUID generator is atomic", "4614ad876" },
+        { SMART_ACTION_REMOVE_ITEM, AllowScope::AnyDistance,
+            "destroys items in each target player's inventory on its task",
+            "review:Player::DestroyItemCount runs through RunOnPlayer", "4614ad876" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
