@@ -1724,6 +1724,13 @@ void Map::FinishPass(uint32 shuffleSeed)
         for (std::size_t mark = 0; mark < _scratch[workerIndex].taskMarks.size(); ++mark)
             tasks.push_back({ _scratch[workerIndex].taskMarks[mark].gridIndex, workerIndex, mark });
 
+    // Grown once while still empty, instead of moving every op merged so far each time a busier pass outgrows it
+    std::size_t deferredCount = 0;
+    for (MapWorkerScratch const& scratch : _scratch)
+        deferredCount += scratch.deferred.size();
+
+    deferred.reserve(deferredCount);
+
     if (shuffleSeed)
         std::shuffle(tasks.begin(), tasks.end(), std::mt19937(shuffleSeed));
     else
