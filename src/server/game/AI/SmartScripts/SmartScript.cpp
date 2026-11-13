@@ -142,6 +142,36 @@ namespace
         });
     }
 
+    // Takes unit off its vehicle. Leaving changes the vehicle as well (its seats, and the control aura it carries),
+    // so in a colour pass it waits for the end of the pass unless the running task may change both.
+    void ExitVehicleOf(Unit* unit)
+    {
+        Map* map = unit->FindMap();
+        if (!map || !map->InColourPass())
+        {
+            unit->ExitVehicle();
+            return;
+        }
+
+        if (Acore::MapThreading::CanChange(unit))
+        {
+            Unit* vehicleBase = unit->GetVehicleBase();
+            if (!vehicleBase || Acore::MapThreading::CanChange(vehicleBase))
+            {
+                unit->ExitVehicle();
+                return;
+            }
+        }
+
+        map->AtPassEnd([map, guid = unit->GetGUID()]()
+        {
+            if (WorldObject* obj = map->FindObjectForDeferredOp(guid))
+                if (Unit* passenger = obj->ToUnit())
+                    if (passenger->IsInWorld())
+                        passenger->ExitVehicle();
+        });
+    }
+
     // SetTargetScript9 run where target is owned (RunOnTarget), with a copy of e
     void RunScript9OnTarget(WorldObject* target, SmartScriptHolder const& e, uint32 id, WorldObject* invoker)
     {
@@ -3117,7 +3147,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
                 if (IsUnit(target))
-                    target->ToUnit()->ExitVehicle();
+                    ExitVehicleOf(target->ToUnit());
 
             break;
         }
