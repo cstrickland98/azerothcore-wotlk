@@ -450,7 +450,7 @@ Player::~Player()
 
     // Note: buy back item already deleted from DB when player was saved
     for (uint8 i = 0; i < PLAYER_SLOTS_COUNT; ++i)
-        delete m_items[i];
+        delete m_items[i]; // mt-check: allow MT001 the player's own item, freed with the player after it left its map
 
     for (PlayerSpellMap::const_iterator itr = m_spells.begin(); itr != m_spells.end(); ++itr)
         delete itr->second;
@@ -465,7 +465,8 @@ Player::~Player()
     }
 
     for (ItemMap::iterator iter = mMitems.begin(); iter != mMitems.end(); ++iter)
-        delete iter->second;                                //if item is duplicated... then server may crash ... but that item should be deallocated
+        // if item is duplicated... then server may crash ... but that item should be deallocated
+        delete iter->second; // mt-check: allow MT001 the player's own mail item, never in the world
 
     delete PlayerTalkClass;
 

@@ -44,7 +44,7 @@ Bag::~Bag()
                                GetEntry(), (uint32)GetSlot(), (uint32)GetBagSlot(), (uint32)i);
                 item->RemoveFromWorld();
             }
-            delete m_bagslot[i];
+            delete m_bagslot[i]; // mt-check: allow MT001 the bag's own item, out of the world here and reachable only through the bag
         }
 }
 
