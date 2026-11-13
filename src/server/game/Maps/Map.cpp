@@ -1643,7 +1643,9 @@ namespace
 
 void Map::FinishPass(uint32 shuffleSeed)
 {
-    std::vector<MapWorkerScratch::DeferredOp> deferred;
+    // A member, so the merge reuses its capacity instead of growing a new vector in every pass
+    std::vector<MapWorkerScratch::DeferredOp>& deferred = _passDeferred;
+    deferred.clear();
     std::vector<GridCoord> gridLoads;
     std::vector<Corpse*> corpsesToDelete;
     Acore::MapThreading::ParkedAdds parkedAdds;
@@ -1686,8 +1688,9 @@ void Map::FinishPass(uint32 shuffleSeed)
 
         auto const [deferredBegin, deferredEnd] = range(&MapWorkerScratch::TaskMark::deferredBegin,
             scratch.deferred.size());
-        std::move(scratch.deferred.begin() + std::ptrdiff_t(deferredBegin),
-            scratch.deferred.begin() + std::ptrdiff_t(deferredEnd), std::back_inserter(deferred));
+        auto const first = scratch.deferred.begin();
+        deferred.insert(deferred.end(), std::make_move_iterator(first + std::ptrdiff_t(deferredBegin)),
+            std::make_move_iterator(first + std::ptrdiff_t(deferredEnd)));
 
         auto const [parkedBegin, parkedEnd] = range(&MapWorkerScratch::TaskMark::parkedAddsBegin,
             scratch.parkedAdds.Size());
@@ -1795,6 +1798,9 @@ void Map::FinishPass(uint32 shuffleSeed)
 
     _mapCollisionData.LoadPendingTiles();
     Balance();
+
+    // Frees what the ops captured, where the local list did; the capacity stays for the next pass
+    deferred.clear();
 }
 
 void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)

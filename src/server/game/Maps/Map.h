@@ -1099,6 +1099,9 @@ private:
     std::atomic<bool> _inColourPass{false};
     std::unique_ptr<MapWorkerPool> _workerPool;
     std::vector<MapWorkerScratch> _scratch;
+    // FinishPass's merged queued work; kept between passes so its capacity is reused
+    // mt-check: allow MT010 read and written only by the map's update thread, in FinishPass
+    std::vector<MapWorkerScratch::DeferredOp> _passDeferred;
     std::vector<MapGridTask> _gridTasks;
     uint32 _gridTaskCount{0};
     std::vector<int32> _gridTaskIndex;
