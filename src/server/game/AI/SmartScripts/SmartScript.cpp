@@ -1174,16 +1174,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (IsGameObject(target))
                 {
-                    GameObject* go = target->ToGameObject();
-
-                    // Activate
-                    if (go->GetGoType() != GAMEOBJECT_TYPE_DOOR)
+                    RunOnTarget(target, unit, [alternative = e.action.activateObject.alternative != 0](
+                        WorldObject* obj, WorldObject* user)
                     {
-                        go->SetLootState(GO_READY);
-                    }
+                        GameObject* go = obj->ToGameObject();
+                        if (!go)
+                            return;
 
-                    go->UseDoorOrButton(0, e.action.activateObject.alternative, unit);
-                    LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_ACTIVATE_GOBJECT. Gameobject {} activated", go->GetGUID().ToString());
+                        // Activate
+                        if (go->GetGoType() != GAMEOBJECT_TYPE_DOOR)
+                        {
+                            go->SetLootState(GO_READY);
+                        }
+
+                        go->UseDoorOrButton(0, alternative, user ? user->ToUnit() : nullptr);
+                        LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_ACTIVATE_GOBJECT. Gameobject {} "
+                            "activated", go->GetGUID().ToString());
+                    });
                 }
             }
 
