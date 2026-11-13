@@ -341,6 +341,23 @@ namespace
             "each target unit leaves its vehicle, at once when the task may change both, else at the end of the pass",
             "review:ExitVehicleOf checks CanChange on the unit and its vehicle base, otherwise Map::AtPassEnd",
             "c29cb4454" },
+        { SMART_ACTION_OFFER_QUEST, AllowScope::AnyDistance,
+            "offers or adds a quest to each target player on its task",
+            "review:CanTakeQuest, the quest details packet and AddQuestAndCheckCompletion run through RunOnPlayer",
+            "35624eebd" },
+        { SMART_ACTION_ACTIVATE_GOBJECT, AllowScope::AnyDistance,
+            "activates each target gameobject on its task",
+            "review:SetLootState and UseDoorOrButton run through RunOnTarget, the user is looked up again by GUID",
+            "7855c315e" },
+        { SMART_ACTION_GO_SET_LOOT_STATE, AllowScope::AnyDistance,
+            "sets the loot state of each target gameobject on its task",
+            "review:SetLootState runs through RunOnTarget", "84d3159d9" },
+        { SMART_ACTION_WAYPOINT_START, AllowScope::AnyDistance,
+            "each target creature starts a waypoint path on its task",
+            "review:LoadPath and MoveWaypoint run through RunOnTarget; the path data is read only", "fbeb35552" },
+        { SMART_ACTION_WAYPOINT_DATA_RANDOM, AllowScope::AnyDistance,
+            "each target creature starts one of the row's waypoint paths, drawn when the row runs, on its task",
+            "review:LoadPath and MoveWaypoint run through RunOnTarget; the path data is read only", "fbeb35552" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
@@ -579,11 +596,12 @@ namespace
             "the invoker's group members on this map and their pets, found by GUID from a copy of the member list",
             "review:GetTargets walks Group::LockedMembers; pets are looked up only for members on this map",
             "0ce9f21d4" },
+        { SMART_TARGET_ACTION_INVOKER_VEHICLE, AllowScope::OwnedArea,
+            "the base of the invoker's vehicle; an invoker beyond the owned area gives no target",
+            "review:GetTargets reads GetVehicle() of the invoker only when CanReadContainers allows it",
+            "c27894cf6" },
 
         // Refused
-        { SMART_TARGET_ACTION_INVOKER_VEHICLE, AllowScope::AnyDistance,
-            "refused: reads the vehicle kit of an invoker that can be outside the owned area",
-            "review:GetTargets reads GetVehicle() of the invoker", Acore::MapThreading::UNCERTIFIED },
         { SMART_TARGET_INSTANCE_STORAGE, AllowScope::World, "instance data", "review:InstanceScript::GetCreature",
             Acore::MapThreading::UNCERTIFIED },
     };
@@ -693,7 +711,7 @@ namespace
     static_assert(SmartEventCertified[SMART_EVENT_UPDATE_IC] && !SmartEventCertified[SMART_EVENT_GAME_EVENT_START],
         "SmartAI event allowlist index is wrong");
     static_assert(SmartTargetCertified[SMART_TARGET_SELF] &&
-        !SmartTargetCertified[SMART_TARGET_ACTION_INVOKER_VEHICLE], "SmartAI target allowlist index is wrong");
+        !SmartTargetCertified[SMART_TARGET_INSTANCE_STORAGE], "SmartAI target allowlist index is wrong");
 
     template <std::size_t Size, std::size_t Count>
     AllowEntry const* FindListed(AllowEntry const (&entries)[Count], std::array<uint8, Size> const& index, uint32 value)
