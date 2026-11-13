@@ -2877,7 +2877,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
                 if (IsGameObject(target))
-                    target->ToGameObject()->SetLootState((LootState)e.action.setGoLootState.state);
+                    RunOnTarget(target, nullptr, [state = LootState(e.action.setGoLootState.state)](WorldObject* obj,
+                        WorldObject* /*source*/)
+                    {
+                        if (GameObject* go = obj->ToGameObject())
+                            go->SetLootState(state);
+                    });
             break;
         }
         case SMART_ACTION_GO_SET_GO_STATE:
