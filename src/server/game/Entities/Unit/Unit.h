@@ -802,11 +802,12 @@ public:
     TempSummon* ToTempSummon() { if (IsSummon()) return reinterpret_cast<TempSummon*>(this); else return nullptr; }
     [[nodiscard]] TempSummon const* ToTempSummon() const { if (IsSummon()) return reinterpret_cast<TempSummon const*>(this); else return nullptr; }
 
-    // Unit state
-    void AddUnitState(uint32 f) { m_state |= f; }
-    [[nodiscard]] bool HasUnitState(const uint32 f) const { return (m_state & f); }
-    void ClearUnitState(uint32 f) { m_state &= ~f; }
-    [[nodiscard]] uint32 GetUnitState() const { return m_state; }
+    // Unit state. Read from other map tasks (target checks on a far unit, bot AI), so it is a published field: the
+    // owner's writes are relaxed atomic stores and every read a relaxed load (a plain move on x86-64 and ARM64)
+    void AddUnitState(uint32 f) { Acore::RelaxedStore(m_state, m_state | f); }
+    [[nodiscard]] bool HasUnitState(const uint32 f) const { return (Acore::RelaxedLoad(m_state) & f); }
+    void ClearUnitState(uint32 f) { Acore::RelaxedStore(m_state, m_state & ~f); }
+    [[nodiscard]] uint32 GetUnitState() const { return Acore::RelaxedLoad(m_state); }
 
     // Unit mask
     [[nodiscard]] uint32 HasUnitTypeMask(uint32 mask) const { return mask & m_unitTypeMask; }
