@@ -407,7 +407,12 @@ public:
     void SearchFormation();
     [[nodiscard]] CreatureGroup const* GetFormation() const { return m_formation; }
     [[nodiscard]] CreatureGroup* GetFormation() { return m_formation; }
-    void SetFormation(CreatureGroup* formation) { m_formation = formation; }
+    void SetFormation(CreatureGroup* formation)
+    {
+        m_formation = formation;
+        if (formation)
+            NoteFormationLink();
+    }
 
     Unit* SelectVictim();
 

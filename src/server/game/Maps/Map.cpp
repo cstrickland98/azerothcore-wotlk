@@ -1163,7 +1163,22 @@ namespace
     Unit const* FindVehicleRoot(WorldObject const* obj)
     {
         Unit const* const unit = obj->ToUnit();
-        if (!unit || (!unit->GetVehicle() && !unit->GetVehicleKit()))
+        if (!unit)
+            return nullptr;
+
+        // A unit that never had a vehicle kit or rode a vehicle is neither a vehicle nor a passenger; its vehicle
+        // fields are not read
+        if (!unit->HasVehicleLink())
+        {
+#ifdef ACORE_MAP_THREAD_CHECKS
+            if (unit->GetVehicle() || unit->GetVehicleKit())
+                LOG_ERROR("maps", "Map threading: {} is a vehicle or a passenger but has no vehicle link",
+                    unit->GetGUID().ToString());
+#endif
+            return nullptr;
+        }
+
+        if (!unit->GetVehicle() && !unit->GetVehicleKit())
             return nullptr;
 
         Unit const* root = unit;
@@ -1179,11 +1194,32 @@ namespace
         return root;
     }
 
+    // obj's formation, nullptr when obj is no creature or in no formation. A creature that never was in one is in
+    // none; its formation field is not read.
+    CreatureGroup const* FindFormation(WorldObject const* obj)
+    {
+        Creature const* const creature = obj->ToCreature();
+        if (!creature)
+            return nullptr;
+
+        if (!creature->HasFormationLink())
+        {
+#ifdef ACORE_MAP_THREAD_CHECKS
+            if (creature->GetFormation())
+                LOG_ERROR("maps", "Map threading: {} is in a formation but has no formation link",
+                    creature->GetGUID().ToString());
+#endif
+            return nullptr;
+        }
+
+        return creature->GetFormation();
+    }
+
     // The leader of the formation obj follows in, nullptr for a leader or a creature in no formation
     Unit const* FindFormationLeader(WorldObject const* obj)
     {
         Creature const* const creature = obj->ToCreature();
-        CreatureGroup const* const formation = creature ? creature->GetFormation() : nullptr;
+        CreatureGroup const* const formation = FindFormation(obj);
         Creature const* const leader = formation ? formation->GetLeader() : nullptr;
         return leader && leader != creature && leader->IsInWorld() ? leader : nullptr;
     }
@@ -1209,9 +1245,8 @@ void Map::NoteSerialLaneGroups(WorldObject const* obj)
     Unit const* root = FindControllerRoot(obj);
     _serialLaneGroups.insert(root ? static_cast<void const*>(root) : static_cast<void const*>(obj));
 
-    if (Creature const* creature = obj->ToCreature())
-        if (CreatureGroup const* formation = creature->GetFormation())
-            _serialLaneGroups.insert(formation);
+    if (CreatureGroup const* formation = FindFormation(obj))
+        _serialLaneGroups.insert(formation);
 
     if (Unit const* vehicleRoot = FindVehicleRoot(obj))
         _serialVehicles.insert(vehicleRoot);
@@ -1240,8 +1275,7 @@ Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
     placement.obj = obj;
     placement.root = FindControllerRoot(obj);
     placement.formationLeader = FindFormationLeader(obj);
-    if (Creature const* creature = obj->ToCreature())
-        placement.formation = creature->GetFormation();
+    placement.formation = FindFormation(obj);
     placement.vehicleRoot = FindVehicleRoot(obj);
     placement.hasGrid = GetObjectGridCoord(obj, placement.gridX, placement.gridY);
     placement.laneReasons = obj->GetLaneReasons();

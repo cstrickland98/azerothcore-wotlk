@@ -576,6 +576,12 @@ public:
     // cleared. A GM debug command that writes the charmer or owner field by index bypasses it; such a unit is not
     // folded into its controller's task.
     [[nodiscard]] bool HasControllerLink() const { return _hasControllerLink; }
+    // Whether the creature was ever in a formation (Creature::SetFormation). false means it is in none now, so
+    // Map::BuildGridTasks skips reading its formation. Set with the formation, never cleared.
+    [[nodiscard]] bool HasFormationLink() const { return _hasFormationLink; }
+    // Whether the unit ever had a vehicle kit or rode a vehicle. false means it is neither a vehicle nor a passenger
+    // now, so Map::BuildGridTasks skips reading its vehicle fields. Set with those fields, never cleared.
+    [[nodiscard]] bool HasVehicleLink() const { return _hasVehicleLink; }
 
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
@@ -929,6 +935,10 @@ protected:
     virtual void ProcessPositionDataChanged(PositionFullTerrainStatus const& data);
     // Called by every write of a charmer, owner or summoner (see HasControllerLink)
     void NoteControllerLink() { _hasControllerLink = true; }
+    // Called when the creature joins a formation (see HasFormationLink)
+    void NoteFormationLink() { _hasFormationLink = true; }
+    // Called when the unit gets a vehicle kit or boards a vehicle (see HasVehicleLink)
+    void NoteVehicleLink() { _hasVehicleLink = true; }
     // The lazy refresh behind the zone, area, floor, outdoors and liquid getters
     void RefreshPendingPositionData() const;
     uint32 _zoneId;
@@ -978,6 +988,8 @@ private:
                                                         // Map::BuildGridTasks reads for the same objects
     uint8 _latchedLaneMask{0};                          // see GetLaneReasonsAtPassEnd
     uint8 _latchedLaneReasons{0};
+    bool _hasFormationLink{false};                      // see HasFormationLink; read with _laneReasons as well
+    bool _hasVehicleLink{false};                        // see HasVehicleLink
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 
