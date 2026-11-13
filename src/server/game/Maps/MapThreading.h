@@ -191,7 +191,7 @@ namespace Acore::MapThreading
     // About 187 yd: the widest search that stays in the running task's owned area from anywhere in the task's grid
     float WidestSearchInOwnedArea();
     // Whether obj, in the world, stands in the owned area of the grid task of (gridX, gridY): in that grid, or in the
-    // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; true when obj has no
+    // half of a neighbour grid facing it. The test IsWritable makes for an object in the world; false when obj has no
     // valid grid. With searchReach, obj must stand far enough inside that a search box of that half-width around it
     // stays in the owned area too (always true in the grid itself).
     bool IsInOwnedArea(WorldObject const* obj, int32 gridX, int32 gridY, float searchReach = 0.0f);

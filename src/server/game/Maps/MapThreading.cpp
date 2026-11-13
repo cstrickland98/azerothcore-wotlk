@@ -510,8 +510,9 @@ bool Acore::MapThreading::IsInOwnedArea(WorldObject const* obj, int32 gridX, int
 {
     int32 objectGridX = 0;
     int32 objectGridY = 0;
+    // No grid of its own (a position off the map): no task owns it, so the change is left to a serial step
     if (!Map::GetObjectGridCoord(obj, objectGridX, objectGridY))
-        return true;
+        return false;
 
     if (objectGridX == gridX && objectGridY == gridY)
         return true;
