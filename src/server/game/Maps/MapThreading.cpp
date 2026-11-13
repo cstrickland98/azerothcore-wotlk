@@ -382,7 +382,16 @@ float Acore::MapThreading::CapSearchRadius(Map const& map, float x, float y, flo
     if (!InCheckedPass() || IsSearchInOwnedArea(map, x, y, radius))
         return radius;
 
-    return std::min(radius, WidestSearchInOwnedArea());
+    // A centre that left the task's grid this update (a player that moved or teleported) has less room. A box corner
+    // lies at most radius * sqrt(2) beyond the centre, so the box stays in the owned area while its half-width is
+    // under (half a grid - the centre's distance from the grid) / sqrt(2); WidestSearchInOwnedArea keeps that margin.
+    Context const& context = CurrentContext;
+    float outside = 0.0f;
+    if (&map == context.map)
+        outside = std::sqrt(SquaredGridUnitsFromTaskGrid(context, x, y)) * SIZE_OF_GRIDS;
+
+    float const room = std::max(0.0f, 1.0f - outside / (SIZE_OF_GRIDS / 2.0f));
+    return std::min(radius, WidestSearchInOwnedArea() * room);
 }
 
 float Acore::MapThreading::WidestSearchInOwnedArea()

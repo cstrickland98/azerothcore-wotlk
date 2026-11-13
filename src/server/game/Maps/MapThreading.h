@@ -184,7 +184,8 @@ namespace Acore::MapThreading
     // and friends, or the serial step).
     bool IsSearchInOwnedArea(Map const& map, float x, float y, float radius);
     // radius, or about 187 yd when a search of radius around (x, y) would leave the running task's owned area: from
-    // anywhere in the task's grid, the widest search that stays in it. For the far-visible pass of a player in a
+    // anywhere in the task's grid, the widest search that stays in it (less for a centre outside the task's grid,
+    // down to 0 at the edge of the owned area). For the far-visible pass of a player in a
     // colour pass, which is a bot (real players update in the serial prologue): it tracks far-visible objects up to
     // that distance instead of VISIBILITY_DISTANCE_GIGANTIC.
     float CapSearchRadius(Map const& map, float x, float y, float radius);
