@@ -78,6 +78,12 @@ namespace
         { SMART_ACTION_SET_EVENT_PHASE, AllowScope::Self,
             "changes the script's own event phase",
             "review:SetPhase changes only this script", "c6200399c" },
+        { SMART_ACTION_RANDOM_PHASE, AllowScope::Self,
+            "sets the script's own event phase to one of the row's phases",
+            "review:SetPhase changes only this script", "b61906b77" },
+        { SMART_ACTION_RANDOM_PHASE_RANGE, AllowScope::Self,
+            "sets the script's own event phase to one in the row's range",
+            "review:SetPhase changes only this script", "b61906b77" },
         { SMART_ACTION_ALLOW_COMBAT_MOVEMENT, AllowScope::Self,
             "changes the owner's combat movement and chase",
             "review:SmartAI::SetCombatMovement changes only me", "c6200399c" },
@@ -472,6 +478,10 @@ namespace
         { SMART_EVENT_FOLLOW_COMPLETED, AllowScope::Self,
             "raised by the owner's follow when it reaches its end creature; the invoker is the followed player",
             "review:SmartAI::StopFollow", "326afe4c4" },
+        { SMART_EVENT_GO_STATE_CHANGED, AllowScope::OwnedArea,
+            "raised on the owner gameobject by its loot state change (use, loot, spell, its own update), made where "
+            "the gameobject may be changed; the invoker is the unit that used, looted or cast on it",
+            "review:SmartGameObjectAI::OnStateChanged from GameObject::SetLootState", "b61906b77" },
 
         // Never certified: raised by the game event manager, outside the map
         { SMART_EVENT_GAME_EVENT_START, AllowScope::World, "raised by a game event start",
