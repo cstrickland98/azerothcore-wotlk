@@ -51,6 +51,7 @@
 #include "WeatherMgr.h"
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <iterator>
 #include <numeric>
 #include <optional>
@@ -871,7 +872,7 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
     }
 
     CountQueued(scratch, kind, target);
-    scratch.deferred.push_back({ target->GetGUID(), std::move(fn) });
+    scratch.deferred.push_back({ target->GetGUID(), std::move(fn), site.function_name() });
 }
 
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
@@ -909,7 +910,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn, st
 
     CountQueued(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, obj);
     ++scratch->queuedBySite[site.function_name()];
-    scratch->deferred.push_back({ target, std::move(fn) });
+    scratch->deferred.push_back({ target, std::move(fn), site.function_name() });
 }
 
 namespace
@@ -932,7 +933,7 @@ void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
     {
         target->ApplyLatchedLaneReasons(mask, reasons);
         FoldSerialControllerRoot(target);
-    } });
+    }, "Map::LatchLaneReasons" });
 }
 
 void Map::FoldSerialControllerRoot(WorldObject* obj)
@@ -955,7 +956,8 @@ void Map::AtPassEnd(std::function<void()> fn, std::source_location site)
     {
         CountQueued(*scratch, Acore::MapThreading::QueuedKind::PassEnd, nullptr);
         ++scratch->queuedBySite[site.function_name()];
-        scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); } });
+        scratch->deferred.push_back({ ObjectGuid::Empty, [fn = std::move(fn)](WorldObject*) { fn(); },
+            site.function_name() });
     }
     else
         fn();
@@ -1847,12 +1849,28 @@ void Map::FinishPass(uint32 shuffleSeed)
     for (MapWorkerScratch::DeferredOp const& op : deferred)
         ++(op.target.IsEmpty() ? _passMetrics.passEndOps : _passMetrics.ownerOps);
 
-    for (MapWorkerScratch::DeferredOp& op : deferred)
+    // As a throwing grid task, a throwing op stops the server: the ops after it would be lost and the objects they
+    // were queued for left half changed. The guard costs nothing when no exception is thrown.
+    for (std::size_t i = 0; i < deferred.size(); ++i)
     {
-        if (op.target.IsEmpty())
-            op.fn(nullptr);
-        else if (WorldObject* obj = FindObjectForDeferredOp(op.target))
-            op.fn(obj);
+        MapWorkerScratch::DeferredOp& op = deferred[i];
+        try
+        {
+            if (op.target.IsEmpty())
+                op.fn(nullptr);
+            else if (WorldObject* obj = FindObjectForDeferredOp(op.target))
+                op.fn(obj);
+        }
+        catch (std::exception const& e)
+        {
+            ABORT("Map {} ({}) pass end: deferred op {} of {} queued by {} for {} threw ({})", GetId(), GetMapName(),
+                i + 1, deferred.size(), op.site, op.target.ToString(), e.what());
+        }
+        catch (...)
+        {
+            ABORT("Map {} ({}) pass end: deferred op {} of {} queued by {} for {} threw (unknown exception)", GetId(),
+                GetMapName(), i + 1, deferred.size(), op.site, op.target.ToString());
+        }
     }
 
     // After the deferred ops, which may still find them through _removedThisTick
