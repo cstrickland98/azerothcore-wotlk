@@ -172,16 +172,12 @@ void WaypointMovementGenerator<Creature>::ProcessWaypointArrival(Creature* creat
     }
 
     if (Unit* owner = creature->GetCharmerOrOwner())
-    {
-        if (UnitAI* AI = owner->GetAI())
-            AI->SummonMovementInform(creature, WAYPOINT_MOTION_TYPE, waypointId);
-    }
+        owner->AISummonMovementInform(creature, WAYPOINT_MOTION_TYPE, waypointId);
     else
     {
         if (TempSummon* tempSummon = creature->ToTempSummon())
             if (Unit* owner2 = tempSummon->GetSummonerUnit())
-                if (UnitAI* AI = owner2->GetAI())
-                    AI->SummonMovementInform(creature, WAYPOINT_MOTION_TYPE, waypointId);
+                owner2->AISummonMovementInform(creature, WAYPOINT_MOTION_TYPE, waypointId);
     }
 
     // Path end notifications fire after WaypointReached so that m_path_id
