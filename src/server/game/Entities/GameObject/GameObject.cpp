@@ -107,7 +107,7 @@ GameObject::GameObject() : WorldObject(), MovableMapObject(),
     m_updateFlag = (UPDATEFLAG_LOWGUID | UPDATEFLAG_STATIONARY_POSITION | UPDATEFLAG_POSITION | UPDATEFLAG_ROTATION);
 
     m_valuesCount = GAMEOBJECT_END;
-    m_respawnTime = 0;
+    Acore::RelaxedStore(m_respawnTime, 0);
     m_respawnDelayTime = 300;
     m_despawnDelay = 0;
     m_despawnRespawnTime = 0s;
@@ -780,13 +780,14 @@ void GameObject::Update(uint32 diff)
                             ObjectGuid targetGuid = sObjectMgr->GetLinkedRespawnGuid(dbtableHighGuid);
                             if (targetGuid == dbtableHighGuid) // if linking self, never respawn (check delayed to next day)
                                 SetRespawnTime(DAY);
-                            else
-                                m_respawnTime = (now > linkedRespawntime ? now : linkedRespawntime) + urand(5, MINUTE); // else copy time from master and add a little
+                            else // copy time from master and add a little
+                                Acore::RelaxedStore(m_respawnTime,
+                                    (now > linkedRespawntime ? now : linkedRespawntime) + urand(5, MINUTE));
                             SaveRespawnTime(); // also save to DB immediately
                             return;
                         }
 
-                        m_respawnTime = 0;
+                        Acore::RelaxedStore(m_respawnTime, 0);
                         m_SkillupList.clear();
                         m_usetimes = 0;
 
@@ -1090,13 +1091,13 @@ void GameObject::Update(uint32 diff)
 
                 if (!m_spawnedByDefault)
                 {
-                    m_respawnTime = 0;
+                    Acore::RelaxedStore(m_respawnTime, 0);
                     DestroyForVisiblePlayers(); // xinef: old UpdateObjectVisibility();
                     return;
                 }
 
                 uint32 dynamicRespawnDelay = GetMap()->ApplyDynamicModeRespawnScaling(this, m_respawnDelayTime);
-                m_respawnTime = GameTime::GetGameTime().count() + dynamicRespawnDelay;
+                Acore::RelaxedStore(m_respawnTime, GameTime::GetGameTime().count() + dynamicRespawnDelay);
 
                 // if option not set then object will be saved at grid unload
                 if (GetMap()->IsDungeon())
@@ -1347,17 +1348,17 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
         {
             SetGameObjectFlag(GO_FLAG_NODESPAWN);
             m_respawnDelayTime = 0;
-            m_respawnTime = 0;
+            Acore::RelaxedStore(m_respawnTime, 0);
         }
         else
         {
             m_respawnDelayTime = data->spawntimesecs;
-            m_respawnTime = GetMap()->GetGORespawnTime(m_spawnId);
+            Acore::RelaxedStore(m_respawnTime, GetMap()->GetGORespawnTime(m_spawnId));
 
             // ready to respawn
             if (m_respawnTime && m_respawnTime <= GameTime::GetGameTime().count())
             {
-                m_respawnTime = 0;
+                Acore::RelaxedStore(m_respawnTime, 0);
                 GetMap()->RemoveGORespawnTime(m_spawnId);
             }
         }
@@ -1366,7 +1367,7 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
     {
         m_spawnedByDefault = false;
         m_respawnDelayTime = -data->spawntimesecs;
-        m_respawnTime = 0;
+        Acore::RelaxedStore(m_respawnTime, 0);
     }
 
     if (addToMap && !GetMap()->AddToMap(this))
@@ -1493,7 +1494,7 @@ bool GameObject::IsInvisibleDueToDespawn() const
 
 void GameObject::SetRespawnTime(int32 respawn)
 {
-    m_respawnTime = respawn > 0 ? GameTime::GetGameTime().count() + respawn : 0;
+    Acore::RelaxedStore(m_respawnTime, respawn > 0 ? GameTime::GetGameTime().count() + respawn : 0);
     SetRespawnDelay(respawn);
     if (respawn && !m_spawnedByDefault)
     {
@@ -1510,7 +1511,7 @@ void GameObject::Respawn()
 {
     if (m_spawnedByDefault && m_respawnTime > 0)
     {
-        m_respawnTime = GameTime::GetGameTime().count();
+        Acore::RelaxedStore(m_respawnTime, GameTime::GetGameTime().count());
         GetMap()->RemoveGORespawnTime(m_spawnId);
     }
 }

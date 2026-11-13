@@ -199,6 +199,19 @@ public:
                (m_respawnTime > 0 && !m_spawnedByDefault) ||
                (m_respawnTime == 0 && m_spawnedByDefault);
     }
+    // isSpawned and GetGoState for code on another map task (a bot looking for a live gathering node): the respawn
+    // time and the GO state are published fields, written with relaxed atomic stores by the object's own task
+    [[nodiscard]] bool IsPublishedSpawned() const
+    {
+        time_t const respawnTime = Acore::RelaxedLoad(m_respawnTime);
+        return m_respawnDelayTime == 0 ||
+               (respawnTime > 0 && !m_spawnedByDefault) ||
+               (respawnTime == 0 && m_spawnedByDefault);
+    }
+    [[nodiscard]] GOState GetPublishedGoState() const
+    {
+        return GOState(GetPublishedUInt32Value(GAMEOBJECT_BYTES_1) & 0xFF);
+    }
     [[nodiscard]] bool isSpawnedByDefault() const { return m_spawnedByDefault; }
     void SetSpawnedByDefault(bool b) { m_spawnedByDefault = b; }
     [[nodiscard]] uint32 GetRespawnDelay() const { return m_respawnDelayTime; }
