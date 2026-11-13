@@ -1695,18 +1695,34 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsUnit(target))
                     continue;
 
-                if (e.action.morphOrMount.creature || e.action.morphOrMount.model)
+                // the display is picked here, the target mounts or dismounts on its task
+                bool const mount = e.action.morphOrMount.creature || e.action.morphOrMount.model;
+                uint32 displayId = 0;
+                if (mount)
                 {
                     if (e.action.morphOrMount.creature > 0)
                     {
-                        if (CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(e.action.morphOrMount.creature))
-                            target->ToUnit()->Mount(ObjectMgr::ChooseDisplayId(cInfo)->CreatureDisplayID);
+                        CreatureTemplate const* cInfo = sObjectMgr->GetCreatureTemplate(e.action.morphOrMount.creature);
+                        if (!cInfo)
+                            continue;
+
+                        displayId = ObjectMgr::ChooseDisplayId(cInfo)->CreatureDisplayID;
                     }
                     else
-                        target->ToUnit()->Mount(e.action.morphOrMount.model);
+                        displayId = e.action.morphOrMount.model;
                 }
-                else
-                    target->ToUnit()->Dismount();
+
+                RunOnTarget(target, nullptr, [mount, displayId](WorldObject* obj, WorldObject* /*source*/)
+                {
+                    Unit* unit = obj->ToUnit();
+                    if (!unit)
+                        return;
+
+                    if (mount)
+                        unit->Mount(displayId);
+                    else
+                        unit->Dismount();
+                });
             }
             break;
         }
@@ -1714,17 +1730,25 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsCreature(target))
-                {
-                    SmartAI* ai = CAST_AI(SmartAI, target->ToCreature()->AI());
-                    if (!ai)
-                        continue;
+                if (!IsCreature(target))
+                    continue;
 
-                    if (e.action.invincHP.percent)
-                        ai->SetInvincibilityHpLevel(target->ToCreature()->CountPctFromMaxHealth(e.action.invincHP.percent));
+                RunOnTarget(target, nullptr, [percent = e.action.invincHP.percent, minHP = e.action.invincHP.minHP](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    Creature* creature = obj->ToCreature();
+                    if (!creature)
+                        return;
+
+                    SmartAI* ai = CAST_AI(SmartAI, creature->AI());
+                    if (!ai)
+                        return;
+
+                    if (percent)
+                        ai->SetInvincibilityHpLevel(creature->CountPctFromMaxHealth(percent));
                     else
-                        ai->SetInvincibilityHpLevel(e.action.invincHP.minHP);
-                }
+                        ai->SetInvincibilityHpLevel(minHP);
+                });
             }
             break;
         }
@@ -1839,7 +1863,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SET_ACTIVE:
         {
             for (WorldObject* target : targets)
-                target->setActive(e.action.setActive.state);
+                RunOnTarget(target, nullptr, [state = e.action.setActive.state != 0](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    obj->setActive(state);
+                });
             break;
         }
         case SMART_ACTION_ATTACK_START:
@@ -2678,8 +2706,19 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_INTERRUPT_SPELL:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->InterruptNonMeleeSpells(e.action.interruptSpellCasting.withDelayed != 0, e.action.interruptSpellCasting.spell_id, e.action.interruptSpellCasting.withInstant != 0);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [withDelayed = e.action.interruptSpellCasting.withDelayed != 0,
+                    spellId = e.action.interruptSpellCasting.spell_id,
+                    withInstant = e.action.interruptSpellCasting.withInstant != 0](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Unit* unit = obj->ToUnit())
+                        unit->InterruptNonMeleeSpells(withDelayed, spellId, withInstant);
+                });
+            }
             break;
         }
         case SMART_ACTION_SEND_GO_CUSTOM_ANIM:
@@ -3440,8 +3479,17 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SET_HEALTH_PCT:
         {
             for (WorldObject* target : targets)
-                if (Unit* targetUnit = target->ToUnit())
-                    targetUnit->SetHealth(targetUnit->CountPctFromMaxHealth(e.action.setHealthPct.percent));
+            {
+                if (!target->ToUnit())
+                    continue;
+
+                RunOnTarget(target, nullptr, [percent = e.action.setHealthPct.percent](
+                    WorldObject* obj, WorldObject* /*source*/)
+                {
+                    if (Unit* targetUnit = obj->ToUnit())
+                        targetUnit->SetHealth(targetUnit->CountPctFromMaxHealth(percent));
+                });
+            }
             break;
         }
         case SMART_ACTION_SET_MOVEMENT_SPEED:
