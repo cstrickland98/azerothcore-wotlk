@@ -316,6 +316,10 @@ namespace
         { SMART_ACTION_REMOVE_ITEM, AllowScope::AnyDistance,
             "destroys items in each target player's inventory on its task",
             "review:Player::DestroyItemCount runs through RunOnPlayer", "4614ad876" },
+        { SMART_ACTION_EXIT_VEHICLE, AllowScope::AnyDistance,
+            "each target unit leaves its vehicle, at once when the task may change both, else at the end of the pass",
+            "review:ExitVehicleOf checks CanChange on the unit and its vehicle base, otherwise Map::AtPassEnd",
+            "c29cb4454" },
 
         // Never certified: they change state outside the map
         { SMART_ACTION_SET_INST_DATA, AllowScope::World,
