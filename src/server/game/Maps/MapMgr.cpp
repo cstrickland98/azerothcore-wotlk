@@ -18,6 +18,7 @@
 #include "MapMgr.h"
 #include "Chat.h"
 #include "DatabaseEnv.h"
+#include "Errors.h"
 #include "GridDefines.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
@@ -44,6 +45,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <exception>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -847,8 +849,23 @@ void MapMgr::RunTickEndWork()
         work.swap(_tickEndWork);
     }
 
-    for (std::function<void()>& fn : work)
-        fn();
+    // As a throwing grid task, a throwing closure stops the server: the closures after it would be lost and the
+    // objects they were queued for left half changed
+    for (std::size_t i = 0; i < work.size(); ++i)
+    {
+        try
+        {
+            work[i]();
+        }
+        catch (std::exception const& e)
+        {
+            ABORT("Tick-end work {} of {} threw ({})", i + 1, work.size(), e.what());
+        }
+        catch (...)
+        {
+            ABORT("Tick-end work {} of {} threw (unknown exception)", i + 1, work.size());
+        }
+    }
 }
 
 bool MapMgr::ExistMapAndVMap(uint32 mapid, float x, float y)
