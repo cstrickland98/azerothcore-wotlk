@@ -3949,11 +3949,18 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 for (WorldObject* target : targets)
                 {
-                    if (IsCreature(target))
+                    if (!IsCreature(target))
+                        continue;
+
+                    RunOnTarget(target, nullptr, [pathId = e.action.wpData.pathId, repeat = e.action.wpData.repeat != 0,
+                        pathSource = e.action.wpData.pathSource](WorldObject* obj, WorldObject* /*source*/)
                     {
-                        target->ToCreature()->LoadPath(e.action.wpData.pathId);
-                        target->ToCreature()->GetMotionMaster()->MoveWaypoint(e.action.wpData.pathId, e.action.wpData.repeat, e.action.wpData.pathSource);
-                    }
+                        if (Creature* creature = obj->ToCreature())
+                        {
+                            creature->LoadPath(pathId);
+                            creature->GetMotionMaster()->MoveWaypoint(pathId, repeat, pathSource);
+                        }
+                    });
                 }
             }
 
@@ -3965,12 +3972,19 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 for (WorldObject* target : targets)
                 {
-                    if (IsCreature(target))
+                    if (!IsCreature(target))
+                        continue;
+
+                    uint32 path = urand(e.action.wpDataRandom.pathId1, e.action.wpDataRandom.pathId2);
+                    RunOnTarget(target, nullptr, [path, repeat = e.action.wpDataRandom.repeat != 0](WorldObject* obj,
+                        WorldObject* /*source*/)
                     {
-                        uint32 path = urand(e.action.wpDataRandom.pathId1, e.action.wpDataRandom.pathId2);
-                        target->ToCreature()->LoadPath(path);
-                        target->ToCreature()->GetMotionMaster()->MoveWaypoint(path, e.action.wpDataRandom.repeat);
-                    }
+                        if (Creature* creature = obj->ToCreature())
+                        {
+                            creature->LoadPath(path);
+                            creature->GetMotionMaster()->MoveWaypoint(path, repeat);
+                        }
+                    });
                 }
             }
 
