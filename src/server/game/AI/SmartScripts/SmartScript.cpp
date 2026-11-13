@@ -1795,12 +1795,19 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                if (IsCreature(target))
+                if (!IsCreature(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [distance = (float)e.action.moveRandom.distance](
+                    WorldObject* obj, WorldObject* /*source*/)
                 {
-                    float x, y, z;
-                    target->ToCreature()->GetClosePoint(x, y, z, target->ToCreature()->GetObjectSize() / 3, (float)e.action.moveRandom.distance);
-                    target->ToCreature()->GetMotionMaster()->MovePoint(SMART_RANDOM_POINT, x, y, z);
-                }
+                    if (Creature* creature = obj->ToCreature())
+                    {
+                        float x, y, z;
+                        creature->GetClosePoint(x, y, z, creature->GetObjectSize() / 3, distance);
+                        creature->GetMotionMaster()->MovePoint(SMART_RANDOM_POINT, x, y, z);
+                    }
+                });
             }
             break;
         }
@@ -2432,10 +2439,27 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             float attackAngle = float(e.action.setRangedMovement.angle) / 180.0f * float(M_PI);
 
             for (WorldObject* target : targets)
-                if (Creature* creature = target->ToCreature())
-                    if (IsSmart(creature) && creature->GetVictim())
-                        if (!creature->HasUnitState(UNIT_STATE_NO_COMBAT_MOVEMENT))
-                            creature->GetMotionMaster()->MoveChase(creature->GetVictim(), attackDistance, attackAngle);
+            {
+                if (!target->ToCreature())
+                    continue;
+
+                RunOnTarget(target, nullptr, [attackDistance, attackAngle](WorldObject* obj, WorldObject* /*source*/)
+                {
+                    Creature* creature = obj->ToCreature();
+                    if (!creature)
+                        return;
+
+                    if (!dynamic_cast<SmartAI*>(creature->AI()))
+                    {
+                        LOG_ERROR("sql.sql", "SmartScript: Action target Creature(entry: {}) is not using SmartAI, "
+                            "action skipped to prevent crash.", creature->GetEntry());
+                        return;
+                    }
+
+                    if (creature->GetVictim() && !creature->HasUnitState(UNIT_STATE_NO_COMBAT_MOVEMENT))
+                        creature->GetMotionMaster()->MoveChase(creature->GetVictim(), attackDistance, attackAngle);
+                });
+            }
 
             break;
         }
@@ -2714,11 +2738,18 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             else
             {
                 for (WorldObject* target : targets)
-                    if (WorldObject* obj = (target))
+                {
+                    if (!target->ToCreature())
+                        continue;
+
+                    RunOnTarget(target, nullptr, [x = e.target.x, y = e.target.y, z = e.target.z,
+                        speedXY = (float)e.action.jump.speedxy, speedZ = (float)e.action.jump.speedz](
+                        WorldObject* obj, WorldObject* /*source*/)
                     {
                         if (Creature* creature = obj->ToCreature())
-                            creature->GetMotionMaster()->MoveJump(e.target.x, e.target.y, e.target.z, (float)e.action.jump.speedxy, (float)e.action.jump.speedz);
-                    }
+                            creature->GetMotionMaster()->MoveJump(x, y, z, speedXY, speedZ);
+                    });
+                }
             }
 
             break;
@@ -2812,18 +2843,29 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             if (!targets.empty())
             {
-                float x, y, z, o;
                 for (WorldObject* target : targets)
-                    if (IsCreature(target))
+                {
+                    if (!IsCreature(target))
+                        continue;
+
+                    RunOnTarget(target, nullptr, [spawnPos = e.action.setHomePos.spawnPos != 0](
+                        WorldObject* obj, WorldObject* /*source*/)
                     {
-                        if (e.action.setHomePos.spawnPos)
+                        Creature* creature = obj->ToCreature();
+                        if (!creature)
+                            return;
+
+                        if (spawnPos)
                         {
-                            target->ToCreature()->GetRespawnPosition(x, y, z, &o);
-                            target->ToCreature()->SetHomePosition(x, y, z, o);
+                            float x, y, z, o;
+                            creature->GetRespawnPosition(x, y, z, &o);
+                            creature->SetHomePosition(x, y, z, o);
                         }
                         else
-                            target->ToCreature()->SetHomePosition(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation());
-                    }
+                            creature->SetHomePosition(creature->GetPositionX(), creature->GetPositionY(),
+                                creature->GetPositionZ(), creature->GetOrientation());
+                    });
+                }
             }
             else if (me && e.GetTargetType() == SMART_TARGET_POSITION)
             {
@@ -3118,13 +3160,21 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* const target : targets)
             {
-                if (IsUnit(target))
+                if (!IsUnit(target))
+                    continue;
+
+                RunOnTarget(target, nullptr, [stopMovement = e.action.stopMotion.stopMovement != 0,
+                    movementExpired = e.action.stopMotion.movementExpired != 0](WorldObject* obj, WorldObject* /*source*/)
                 {
-                    if (e.action.stopMotion.stopMovement)
-                        target->ToUnit()->StopMoving();
-                    if (e.action.stopMotion.movementExpired)
-                        target->ToUnit()->GetMotionMaster()->MovementExpired();
-                }
+                    Unit* unit = obj->ToUnit();
+                    if (!unit)
+                        return;
+
+                    if (stopMovement)
+                        unit->StopMoving();
+                    if (movementExpired)
+                        unit->GetMotionMaster()->MovementExpired();
+                });
             }
             break;
         }
