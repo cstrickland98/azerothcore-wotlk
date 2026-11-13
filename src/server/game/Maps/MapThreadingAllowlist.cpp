@@ -193,10 +193,6 @@ namespace
         { SMART_ACTION_RESET_GOBJECT, AllowScope::AnyDistance,
             "resets each target door or button on its task",
             "review:ResetDoorOrButton runs through RunOnTarget", "5a63dc028" },
-        { SMART_ACTION_RESPAWN_TARGET, AllowScope::AnyDistance,
-            "respawns each target creature or gameobject, or sets the gameobject's respawn time, on its task",
-            "review:Creature::Respawn, GameObject::Respawn and SetRespawnTime run through RunOnTarget; the map's "
-            "respawn times are under its respawn lock", "5a63dc028" },
         { SMART_ACTION_SET_GO_FLAG, AllowScope::AnyDistance,
             "sets the flags of each target gameobject on its task",
             "review:SetUInt32Value(GAMEOBJECT_FLAGS) runs through RunOnTarget", "5a63dc028" },
