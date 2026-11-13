@@ -339,8 +339,9 @@ grid from the task's grid), or on an object of another task. Another thread may 
 the same moment.
 
 The message gives the map, the colour pass, the task's grid, the object's grid, the distance from the task's grid
-against the 266.7 yd reach, the function that made the change, the git revision, and a stack (worldserver offsets
-on Windows; empty where stack capture is not implemented).
+against the 266.7 yd reach, the function that made the change, the git revision, and a stack (worldserver offsets:
+image-base relative on Windows, ELF addresses for `addr2line -e worldserver` on Linux builds with
+`MAP_THREAD_CHECKS`; empty where stack capture is not implemented).
 
 This is a missing threading rule, not a script bug. What to do:
 - **Server owner:** set `MapUpdate.ThreadsPerMap.OnViolation = "Degrade"` to keep the server up (the map drops to

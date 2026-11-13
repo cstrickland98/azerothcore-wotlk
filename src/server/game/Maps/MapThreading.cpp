@@ -46,6 +46,12 @@
 extern "C" __declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long framesToSkip,
     unsigned long framesToCapture, void** backTrace, unsigned long* backTraceHash);
 extern "C" char __ImageBase;
+#elif defined(ACORE_MAP_THREAD_CHECKS) && defined(__linux__) && __has_include(<execinfo.h>)
+// Stack capture for violation lines on Linux, in builds with the extra map-threading diagnostics only
+#define ACORE_MAP_THREADING_ELF_STACKS
+#include <cstdint>
+#include <execinfo.h>
+#include <link.h>
 #endif
 
 namespace
@@ -63,12 +69,14 @@ namespace
         std::unordered_map<uint32 /*mapId*/, uint64> sinceLastSummary;
     };
 
-    // Return addresses of the calling stack as offsets into worldserver.exe, symbolized offline against the PDB.
+    // Return addresses of the calling stack as offsets into the worldserver image, symbolized offline: on Windows
+    // relative to the image base of worldserver.exe (resolved against its PDB), on Linux the link-time address in the
+    // worldserver ELF file (resolved with addr2line against the same binary). A frame outside the image prints " ?".
     // Empty where stack capture is not implemented.
+#if AC_PLATFORM == AC_PLATFORM_WINDOWS
     std::string CaptureStackOffsets()
     {
         std::string out;
-#if AC_PLATFORM == AC_PLATFORM_WINDOWS
         void* frames[32];
         unsigned short const count = RtlCaptureStackBackTrace(2, 32, frames, nullptr);
         uintptr_t const base = reinterpret_cast<uintptr_t>(&__ImageBase);
@@ -77,7 +85,6 @@ namespace
             uintptr_t const address = reinterpret_cast<uintptr_t>(frames[i]);
             out += address >= base ? Acore::StringFormat(" +{:x}", address - base) : std::string(" ?");
         }
-#endif
         return out;
     }
 
@@ -85,15 +92,107 @@ namespace
     // stack capture is not implemented.
     uint32 CallerSignature()
     {
-#if AC_PLATFORM == AC_PLATFORM_WINDOWS
         void* frames[6];
         unsigned long hash = 0;
         RtlCaptureStackBackTrace(2, 6, frames, &hash);
         return uint32(hash);
-#else
-        return 0;
-#endif
     }
+#elif defined(ACORE_MAP_THREADING_ELF_STACKS)
+    // The executable's load bias and the address range its loadable segments occupy. Return address minus bias is
+    // the address in the ELF file (the same value for a PIE and a fixed-address executable).
+    struct ExecutableImage
+    {
+        uintptr_t bias = 0;
+        uintptr_t begin = UINTPTR_MAX;
+        uintptr_t end = 0;
+    };
+
+    ExecutableImage const& GetExecutableImage()
+    {
+        static ExecutableImage const image = []
+        {
+            ExecutableImage result;
+            // The first object dl_iterate_phdr lists is the executable itself
+            dl_iterate_phdr([](dl_phdr_info* info, std::size_t /*size*/, void* data) -> int
+            {
+                ExecutableImage& found = *static_cast<ExecutableImage*>(data);
+                found.bias = info->dlpi_addr;
+                for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i)
+                {
+                    ElfW(Phdr) const& segment = info->dlpi_phdr[i];
+                    if (segment.p_type != PT_LOAD)
+                        continue;
+
+                    uintptr_t const start = info->dlpi_addr + segment.p_vaddr;
+                    found.begin = std::min(found.begin, start);
+                    found.end = std::max(found.end, uintptr_t(start + segment.p_memsz));
+                }
+                return 1;
+            }, &result);
+            return result;
+        }();
+        return image;
+    }
+
+    bool IsInExecutable(void* frame)
+    {
+        ExecutableImage const& image = GetExecutableImage();
+        uintptr_t const address = reinterpret_cast<uintptr_t>(frame);
+        return address >= image.begin && address < image.end;
+    }
+
+    // The index of the frame of the checking function: past the frames a sanitizer's backtrace interceptor adds
+    // (outside the executable), then past the capturing function and ReportViolation, as on Windows
+    int FirstCallerFrame(void* const* frames, int count)
+    {
+        int first = 0;
+        while (first < count && !IsInExecutable(frames[first]))
+            ++first;
+
+        return first + 2;
+    }
+
+    // noinline: FirstCallerFrame counts on this function having a frame of its own
+    __attribute__((noinline)) std::string CaptureStackOffsets()
+    {
+        void* frames[40];
+        int const count = backtrace(frames, 40);
+        int const first = FirstCallerFrame(frames, count);
+        std::string out;
+        for (int i = first; i < count && i < first + 32; ++i)
+        {
+            out += IsInExecutable(frames[i]) ?
+                Acore::StringFormat(" +{:x}", reinterpret_cast<uintptr_t>(frames[i]) - GetExecutableImage().bias) :
+                std::string(" ?");
+        }
+        return out;
+    }
+
+    __attribute__((noinline)) uint32 CallerSignature()
+    {
+        void* frames[12];
+        int const count = backtrace(frames, 12);
+        int const first = FirstCallerFrame(frames, count);
+        uint64 hash = 14695981039346656037ULL;    // FNV-1a over the return addresses
+        for (int i = first; i < count && i < first + 6; ++i)
+        {
+            hash ^= uint64(reinterpret_cast<uintptr_t>(frames[i]));
+            hash *= 1099511628211ULL;
+        }
+        uint32 const folded = uint32(hash ^ (hash >> 32));
+        return folded ? folded : 1;
+    }
+#else
+    std::string CaptureStackOffsets()
+    {
+        return {};
+    }
+
+    uint32 CallerSignature()
+    {
+        return 0;
+    }
+#endif
 
     std::mutex ViolationLock;
     // mt-check: allow MT020 every access holds ViolationLock
