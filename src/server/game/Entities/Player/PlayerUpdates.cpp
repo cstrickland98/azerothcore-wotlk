@@ -1520,10 +1520,10 @@ void Player::SetControlledFFAPvPFlag(Unit* controlled, bool apply)
         return;
     }
 
-    map->RunOnOwner(controlled, [ownerGuid = GetGUID(), apply](WorldObject* target)
+    map->RunOnOwner(controlled, [controllerGuid = GetGUID(), apply](WorldObject* target)
     {
         Unit* unit = target->ToUnit();
-        if (!unit || unit->GetOwnerGUID() != ownerGuid)
+        if (!unit || unit->GetCharmerOrOwnerGUID() != controllerGuid)
             return;
 
         if (apply)
