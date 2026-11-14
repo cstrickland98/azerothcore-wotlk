@@ -409,6 +409,13 @@ void MotionTransport::AddPassenger(WorldObject* passenger, bool withAll)
 
 void MotionTransport::RemovePassenger(WorldObject* passenger, bool withAll)
 {
+    // A transport going to another map drops its creature passengers (DelayedTeleportTransport), yet a pet left
+    // behind still links to it. A creature of another map is no passenger, so there is nothing to remove, and the
+    // transport belongs to that map's thread.
+    if (passenger->IsCreature())
+        if (Map* passengerMap = passenger->FindMap(); passengerMap && FindMap() && passengerMap != FindMap())
+            return;
+
     if (QueuePassengerChange(passenger, withAll, false))
         return;
 
