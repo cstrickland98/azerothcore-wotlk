@@ -2805,6 +2805,31 @@ namespace
  *  - both sides are checked again first (CanReplayDeferredTarget), and a target that fails counts as missed;
  *  - pointers the spell keeps (original caster, cast item, explicit targets) are looked up again by GUID.
  */
+template<class Work>
+void Spell::QueuePassEndOp(Work&& work, std::source_location site)
+{
+    if (!_deferredAlive)
+        _deferredAlive = std::make_shared<bool>(true);
+
+    ++m_deferredTargets;
+    // mt-check: allow MT030 m_deferredTargets keeps this spell undeletable; a forced delete clears alive first
+    m_caster->GetMap()->AtPassEnd([this, alive = _deferredAlive, work = std::forward<Work>(work)]()
+    {
+        if (!*alive)
+            return;
+
+        // As cast() around its hits: the last op is counted off before its work, and work that takes the caster out
+        // of the world (KillAllEvents(false)) would otherwise delete the spell under it
+        bool const wasExecuted = m_executedCurrently;
+        SetExecutedCurrently(true);
+        --m_deferredTargets;
+        work();
+        // single exit: whatever the work did, the last op runs what the cast held back
+        RunPostponedFinish();
+        SetExecutedCurrently(wasExecuted);
+    }, site);
+}
+
 void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid, WorldObject const* target)
 {
     // The side that made it leave the pass: the original caster when the task may not change it (IsOutsideTaskArea)
@@ -2812,27 +2837,66 @@ void Spell::DeferTargetToPassEnd(ObjectGuid targetGuid, WorldObject const* targe
         && !Acore::MapThreading::CanChange(m_originalCaster) ? m_originalCaster : m_caster;
     m_caster->GetMap()->CountReplay(Acore::MapThreading::ReplaySite::SpellHit, actor, target);
 
-    if (!_deferredAlive)
-        _deferredAlive = std::make_shared<bool>(true);
-
-    ++m_deferredTargets;
     uint32 const deferredState = m_spellState;
-    // mt-check: allow MT030 m_deferredTargets keeps this spell undeletable; a forced delete clears alive first
-    m_caster->GetMap()->AtPassEnd([this, alive = _deferredAlive, targetGuid, deferredState]()
+    QueuePassEndOp([this, targetGuid, deferredState]()
     {
-        if (!*alive)
+        ProcessDeferredTarget(targetGuid, deferredState);
+    }, std::source_location::current());
+}
+
+/*
+ * A cast whose original caster the task may not change (an aura-triggered cast whose aura caster stands in another
+ * task's area) has every hit deferred (IsOutsideTaskArea). Its procs on that original caster leave the pass too: the
+ * cast-phase procs are queued before the hits, so they still come first, and the finish phase is held back after the
+ * hits by RunPostponedFinish, or by HoldFinishForOriginalCaster when nothing else was deferred. Both run with the live
+ * spell, as on one thread.
+ */
+bool Spell::IsOriginalCasterOutsideTask() const
+{
+    if (!m_originalCaster || m_originalCaster == m_caster)
+        return false;
+
+    Map* map = m_caster->FindMap();
+    return map && map->InColourPass() && !Acore::MapThreading::CanChange(m_originalCaster);
+}
+
+void Spell::DeferCastProcsToPassEnd(uint32 procAttacker, uint32 hitMask)
+{
+    m_caster->GetMap()->CountReplay(Acore::MapThreading::ReplaySite::Proc, m_originalCaster, nullptr);
+
+    QueuePassEndOp([this, procAttacker, hitMask]()
+    {
+        if (!m_caster->IsInWorld())
             return;
 
-        // As cast() around its hits: the last target is counted off before its replay, and a replay that takes the
-        // caster out of the world (KillAllEvents(false)) would otherwise delete the spell under it
-        bool const wasExecuted = m_executedCurrently;
-        SetExecutedCurrently(true);
-        --m_deferredTargets;
-        ProcessDeferredTarget(targetGuid, deferredState);
-        // single exit: whatever happened to this target, the last one runs what the cast held back
-        RunPostponedFinish();
-        SetExecutedCurrently(wasExecuted);
-    });
+        RefreshPointersForReplay();
+        if (!m_originalCaster)
+            return;
+
+        // as in cast(), which runs them with the spell taking the mods
+        Player* modOwner = m_caster->GetSpellModOwner();
+        if (modOwner)
+            modOwner->SetSpellModTakingSpell(this, true);
+
+        Unit::ProcSkillsAndAuras(m_originalCaster, nullptr, procAttacker, PROC_FLAG_NONE, hitMask, 1, BASE_ATTACK,
+            m_spellInfo, m_triggeredByAuraSpell.spellInfo, m_triggeredByAuraSpell.effectIndex, this, nullptr, nullptr,
+            PROC_SPELL_PHASE_CAST);
+
+        if (modOwner)
+            modOwner->SetSpellModTakingSpell(this, false);
+    }, std::source_location::current());
+}
+
+void Spell::HoldFinishForOriginalCaster()
+{
+    m_caster->GetMap()->CountReplay(Acore::MapThreading::ReplaySite::Proc, m_originalCaster, nullptr);
+
+    QueuePassEndOp([this]()
+    {
+        // the finish procs read the original caster again, as after a deferred target
+        if (m_caster->IsInWorld())
+            RefreshPointersForReplay();
+    }, std::source_location::current());
 }
 
 void Spell::ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState)
@@ -4743,8 +4807,12 @@ void Spell::_cast(bool skipCheck)
             break;
         }
 
-        Unit::ProcSkillsAndAuras(m_originalCaster, nullptr, procAttacker, PROC_FLAG_NONE, hitMask, 1, BASE_ATTACK, m_spellInfo, m_triggeredByAuraSpell.spellInfo,
-            m_triggeredByAuraSpell.effectIndex, this, nullptr, nullptr, PROC_SPELL_PHASE_CAST);
+        // an original caster the task may not change gets them at the end of the pass, before the hits
+        if (IsOriginalCasterOutsideTask())
+            DeferCastProcsToPassEnd(procAttacker, hitMask);
+        else
+            Unit::ProcSkillsAndAuras(m_originalCaster, nullptr, procAttacker, PROC_FLAG_NONE, hitMask, 1, BASE_ATTACK, m_spellInfo, m_triggeredByAuraSpell.spellInfo,
+                m_triggeredByAuraSpell.effectIndex, this, nullptr, nullptr, PROC_SPELL_PHASE_CAST);
     }
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
@@ -4897,7 +4965,11 @@ void Spell::handle_immediate()
     FinishTargetProcessing();
 
     // spell is finished, perform some last features of the spell here
-    // (after the targets deferred to the pass end, which need the combo points: see RunPostponedFinish)
+    // (after the targets deferred to the pass end, which need the combo points: see RunPostponedFinish; at the pass
+    // end too for an original caster the task may not change, whose procs it runs)
+    if (!m_deferredTargets && IsOriginalCasterOutsideTask())
+        HoldFinishForOriginalCaster();
+
     if (m_deferredTargets)
         m_finishPhasePending = true;
     else
@@ -4977,7 +5049,11 @@ uint64 Spell::handle_delayed(uint64 t_offset)
     if (next_time == 0)
     {
         // spell is finished, perform some last features of the spell here
-        // (deferred targets count as processed; after them if any is pending: see RunPostponedFinish)
+        // (deferred targets count as processed; after them if any is pending: see RunPostponedFinish; at the pass
+        // end too for an original caster the task may not change, whose procs it runs)
+        if (!m_deferredTargets && IsOriginalCasterOutsideTask())
+            HoldFinishForOriginalCaster();
+
         if (m_deferredTargets)
             m_finishPhasePending = true;
         else

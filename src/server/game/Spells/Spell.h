@@ -26,6 +26,7 @@
 #include "SpellInfo.h"
 #include "Unit.h"
 #include <memory>
+#include <source_location>
 
 class Unit;
 class Player;
@@ -711,8 +712,8 @@ public:
     bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
     bool m_executedCurrently;                           // mark as executed to prevent deleted and access by dead pointers
     // Unit targets whose processing was deferred to the serial step of the caster map's colour pass
-    // (DeferTargetToPassEnd); IsDeletable() is false while any is pending. Written by the caster's task
-    // and by the serial step only.
+    // (DeferTargetToPassEnd), and other work held for it (QueuePassEndOp); IsDeletable() is false while any is
+    // pending. Written by the caster's task and by the serial step only.
     uint32 m_deferredTargets = 0;
     // shared with the deferred ops; ~Spell sets it false so an op left behind by a forced delete is a no-op
     std::shared_ptr<bool> _deferredAlive;
@@ -805,8 +806,19 @@ public:
 
     void DoAllEffectOnTarget(TargetInfo* target);
     void _DoAllEffectOnTarget(TargetInfo* target);      // DoAllEffectOnTarget once target->processed is set
+    // Queues work for this spell at the end of the running colour pass, counted in m_deferredTargets: the spell is
+    // kept, and its finish phase held back, until the last such op has run (RunPostponedFinish). Defined and used in
+    // Spell.cpp only.
+    template<class Work>
+    void QueuePassEndOp(Work&& work, std::source_location site);
     // target is the object the GUID names, for the classifier's replay counters
     void DeferTargetToPassEnd(ObjectGuid targetGuid, WorldObject const* target);
+    // The cast-phase procs on an original caster the running task may not change (IsOriginalCasterOutsideTask), run
+    // at the end of the pass, before the hits deferred after them
+    void DeferCastProcsToPassEnd(uint32 procAttacker, uint32 hitMask);
+    // Holds the finish phase (its procs on the original caster) back to the end of the pass, for a cast whose original
+    // caster the running task may not change and that has no deferred target to wait for
+    void HoldFinishForOriginalCaster();
     void ProcessDeferredTarget(ObjectGuid targetGuid, uint32 deferredState);
     void ProcessDeferredGameObject(ObjectGuid targetGuid, uint32 deferredState);
     void RefreshPointersForReplay();
@@ -814,6 +826,9 @@ public:
     void SkipDeferredTarget(TargetInfo& target);
     void RunPostponedFinish();
     [[nodiscard]] bool IsOutsideTaskArea(WorldObject const* obj) const;
+    // Whether, in a colour pass of the caster's map, the running grid task may not change the original caster (an
+    // aura-triggered cast whose aura caster stands in another task's area)
+    [[nodiscard]] bool IsOriginalCasterOutsideTask() const;
     // The effects target is immune to, checked for every effect in order
     [[nodiscard]] uint8 GetImmuneEffectMask(Unit const* target) const;
     // The effects of effectMask whose CheckEffectTarget fails for target

@@ -321,6 +321,12 @@ accessors (`HasProcSpell`, `GetProcSpellInfo`, `IsProcSpellTriggered`, `IsProcSp
 live spell when there is one and the copy otherwise; `GetProcSpell()` is null in a deferred proc. Unit tests:
 `ProcSpellFactsTest`.
 
+A cast whose original caster (the caster of the aura that triggered it) is a unit the grid task may not change has
+every hit deferred to the end of the pass (`Spell::IsOutsideTaskArea`). Its cast-phase and finish-phase procs on that
+original caster go there too, even when it hits nothing: the cast-phase procs are queued before the hits, and the
+finish phase runs after the last of them (`Spell::QueuePassEndOp`, `RunPostponedFinish`). These procs keep the live
+spell.
+
 Builds with CMake `MAP_THREAD_CHECKS` (`ON`, or `DEBUG` for the Debug configuration only, the default) add:
 - the delete backstop: a world object freed with `delete` while a map update runs is logged, and its destructor
   checks it was released through `DeferDelete` or never entered the world;
