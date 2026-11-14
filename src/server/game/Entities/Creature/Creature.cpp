@@ -3493,7 +3493,23 @@ void Creature::SetPosition(float x, float y, float z, float o)
     if (!Acore::IsValidMapCoord(x, y, z, o))
         return;
 
-    GetMap()->CreatureRelocation(this, x, y, z, o);
+    // In a colour pass, a creature in the world that would leave the running task's owned area moves at the end of
+    // the pass, as Unit::UpdatePosition does: the rest of its update (an escort AI snapping it to a waypoint from its
+    // spline's movement inform, then its AI update) still runs on an object this task owns, and no other task of the
+    // pass sees it arrive. An object out of the world or parked belongs to this task wherever it stands.
+    Map* map = GetMap();
+    if (map->InColourPass() && Acore::MapThreading::Current().map == map && IsInWorld() && !GetParkedByTask()
+        && !Acore::MapThreading::IsPositionWritable(x, y))
+    {
+        map->RunOnOwnerAtPassEnd(this, [x, y, z, o](WorldObject* obj)
+        {
+            if (Creature* creature = obj->ToCreature(); creature && creature->IsInWorld())
+                creature->SetPosition(x, y, z, o);
+        });
+        return;
+    }
+
+    map->CreatureRelocation(this, x, y, z, o);
 }
 
 bool Creature::IsDungeonBoss() const
