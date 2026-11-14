@@ -80,7 +80,9 @@ namespace
     // Runs fn(target, source) for an action that changes another object than the script's owner. Outside colour
     // passes, or when the running grid task may change target, it is a plain call. Otherwise it runs at the end of
     // the pass on the task that owns target, with target and source looked up again by GUID: fn is skipped when
-    // target has left the world, and gets a null source when source is gone. fn must capture values only.
+    // target has left the world, and gets a null source when source is gone. A source that left the world during the
+    // pass is still found then (it stays allocated to the end of the tick): fn checks IsInWorld() before acting on it.
+    // fn must capture values only.
     template <typename Fn>
     void RunOnTarget(WorldObject* target, WorldObject* source, Fn fn)
     {
@@ -1191,7 +1193,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         if (interrupt)
                             caster->InterruptNonMeleeSpells(false);
 
-                        if (Unit* targetUnit = spellTarget ? spellTarget->ToUnit() : nullptr)
+                        // not cast on a target that left the world before the queued cast
+                        if (Unit* targetUnit = spellTarget && spellTarget->IsInWorld() ?
+                            spellTarget->ToUnit() : nullptr)
                             caster->CastSpell(targetUnit, spellId, triggerFlags);
                     });
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction:: SMART_ACTION_INVOKER_CAST: Invoker {} casts spell {} on target {} with castflags {}",
@@ -2727,7 +2731,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             if (interrupt)
                                 casterUnit->InterruptNonMeleeSpells(false);
 
-                            if (Unit* targetUnit = spellTarget ? spellTarget->ToUnit() : nullptr)
+                            // not cast on a target that left the world before the queued cast
+                            if (Unit* targetUnit = spellTarget && spellTarget->IsInWorld() ?
+                                spellTarget->ToUnit() : nullptr)
                                 casterUnit->CastSpell(targetUnit, spellId, triggered);
                         });
                     }
