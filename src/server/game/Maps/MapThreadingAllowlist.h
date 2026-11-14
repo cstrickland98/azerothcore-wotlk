@@ -204,17 +204,18 @@ namespace Acore::MapThreading
     // Whether every row may run inside a colour pass: its event, action and target types are certified, its event and
     // targets (a cross cast's casters too) search no farther than a grid task owns, it casts no spell that searches
     // farther than that, and so are the rows of the timed action lists it starts,
-    // followed two lists deep (a deeper list counts as not certified). A row that summons a creature also needs that
-    // creature's AI to be certified (IsSummonedCreatureCertified).
+    // followed two lists deep (a deeper list counts as not certified). A row that summons a creature, itself or with a
+    // spell it casts, also needs that creature's AI to be certified (IsSummonedCreatureCertified).
     bool AreSmartRowsCertified(SmartAIEventList const& rows);
 
     // Whether a creature summoned inside a colour pass may run its AI there: its InitializeAI runs in the pass before
-    // its own lane applies. True for a certified script or none, template spells that stay inside the owned area, and
-    // certified SmartAI rows (followed as deep as timed action lists).
+    // its own lane applies. True for a certified script or none, template spells that stay inside the owned area and
+    // summon only certified AIs, and certified SmartAI rows (followed as deep as timed action lists).
     bool IsSummonedCreatureCertified(CreatureTemplate const& creatureTemplate);
 
     // The lane reasons a creature's or gameobject's scripts give it (LANE_SCRIPTED, LANE_SMART_ROWS), worked out once
-    // its AI is set up. A creature template spell that searches farther than a grid task owns counts as LANE_SCRIPTED. scriptedAI: the AI came from a script (ScriptName, an AllCreatureScript or
+    // its AI is set up. A creature template spell that searches farther than a grid task owns, or summons an AI that is
+    // not certified, counts as LANE_SCRIPTED. scriptedAI: the AI came from a script (ScriptName, an AllCreatureScript or
     // AllGameObjectScript, or the caller of AIM_Initialize), not from the core's generic AI factories.
     uint8 GetScriptLaneReasons(Creature* creature, bool scriptedAI);
     uint8 GetScriptLaneReasons(GameObject* go, bool scriptedAI);

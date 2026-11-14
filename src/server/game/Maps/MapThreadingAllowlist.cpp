@@ -1832,11 +1832,12 @@ namespace
     constexpr uint32 TIMED_ACTION_LIST_RANGE = 64;
 
     bool AreRowsCertified(SmartAIEventList const& rows, uint32 depth);
+    bool SummonsUncertifiedAI(uint32 spellId, uint32 depth, uint32 triggerDepth);
 
     // A creature a row summons enters the world inside the pass, so its AI's InitializeAI runs there before its own
     // lane applies, and its summon hooks run there when that lane is clear. The row is certified only when that AI
-    // would be: a certified script or none, template spells inside the owned area, certified SmartAI rows. SmartAI rows
-    // are followed as deep as timed action lists.
+    // would be: a certified script or none, template spells inside the owned area that summon only certified AIs,
+    // certified SmartAI rows. SmartAI rows are followed as deep as timed action lists.
     bool IsSummonedTemplateCertified(CreatureTemplate const& creatureTemplate, uint32 depth)
     {
         if (creatureTemplate.ScriptID && !Acore::MapThreading::IsNamedScriptCertified(
@@ -1844,7 +1845,7 @@ namespace
             return false;
 
         for (uint32 const spellId : creatureTemplate.spells)
-            if (spellId && SearchesBeyondOwnedArea(spellId, 0))
+            if (spellId && (SearchesBeyondOwnedArea(spellId, 0) || SummonsUncertifiedAI(spellId, depth + 1, 0)))
                 return false;
 
         if (creatureTemplate.AIName != "SmartAI")
@@ -1898,6 +1899,48 @@ namespace
         GameObjectTemplate const* linkedTemplate = sObjectMgr->GetGameObjectTemplate(linkedEntry);
         return !linkedTemplate || (!linkedTemplate->GetLinkedGameObjectEntry() &&
             !sObjectMgr->IsGameObjectStaticTransport(linkedEntry) && IsGameObjectAICertified(*linkedTemplate, depth));
+    }
+
+    // Whether the spell, or a spell it triggers (two deep), summons a creature or gameobject whose AI is not certified.
+    // The summon's AI starts in the caster's task inside the pass, as for a row that summons it, before its own lane
+    // applies. A summon followed deeper than timed action lists counts as not certified.
+    bool SummonsUncertifiedAI(uint32 spellId, uint32 depth, uint32 triggerDepth)
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        if (!spellInfo)
+            return false;
+
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+        {
+            if (!effect.IsEffect())
+                continue;
+
+            uint32 const entry = uint32(effect.MiscValue);
+            switch (effect.Effect)
+            {
+                case SPELL_EFFECT_SUMMON:
+                    if (entry && (depth > TIMED_ACTION_LIST_DEPTH || !IsSummonedEntryCertified(entry, depth)))
+                        return true;
+                    break;
+                case SPELL_EFFECT_TRANS_DOOR:
+                case SPELL_EFFECT_SUMMON_OBJECT_WILD:
+                case SPELL_EFFECT_SUMMON_OBJECT_SLOT1:
+                case SPELL_EFFECT_SUMMON_OBJECT_SLOT2:
+                case SPELL_EFFECT_SUMMON_OBJECT_SLOT3:
+                case SPELL_EFFECT_SUMMON_OBJECT_SLOT4:
+                    if (entry && (depth > TIMED_ACTION_LIST_DEPTH || !IsSummonedGameObjectCertified(entry, depth)))
+                        return true;
+                    break;
+                default:
+                    break;
+            }
+
+            if (effect.TriggerSpell && triggerDepth < TRIGGERED_SPELL_DEPTH &&
+                SummonsUncertifiedAI(effect.TriggerSpell, depth, triggerDepth + 1))
+                return true;
+        }
+
+        return false;
     }
 
     // How far SmartScript::GetTargets searches the grid around the script's object for a target type, with the
@@ -1994,7 +2037,8 @@ namespace
             {
                 case SMART_ACTION_CAST:
                 case SMART_ACTION_INVOKER_CAST:
-                    if (SearchesBeyondOwnedArea(row.action.cast.spell, 0))
+                    if (SearchesBeyondOwnedArea(row.action.cast.spell, 0) ||
+                        SummonsUncertifiedAI(row.action.cast.spell, depth, 0))
                         return false;
                     break;
                 case SMART_ACTION_CROSS_CAST:
@@ -2005,7 +2049,8 @@ namespace
                         row.action.crossCast.targetParam3);
                     if (!Acore::MapThreading::IsSmartTargetCertified(casters.type) ||
                         GetTargetSearchRadius(casters) > widest ||
-                        SearchesBeyondOwnedArea(row.action.crossCast.spell, 0))
+                        SearchesBeyondOwnedArea(row.action.crossCast.spell, 0) ||
+                        SummonsUncertifiedAI(row.action.crossCast.spell, depth, 0))
                         return false;
                     break;
                 }
@@ -2085,7 +2130,7 @@ uint8 Acore::MapThreading::GetScriptLaneReasons(Creature* creature, bool scripte
 
     // The generic AIs cast the creature's template spells
     for (uint32 const spellId : creature->m_spells)
-        if (spellId && SearchesBeyondOwnedArea(spellId, 0))
+        if (spellId && (SearchesBeyondOwnedArea(spellId, 0) || SummonsUncertifiedAI(spellId, 0, 0)))
             reasons |= LANE_SCRIPTED;
 
     // Every other AI is one of the core's generic classes (NullCreatureAI, AggressorAI, PetAI, TotemAI, CombatAI,
