@@ -101,6 +101,38 @@ namespace
         });
     }
 
+    // A SMARTCAST_AURA_NOT_PRESENT cast on a target whose auras the running task may not read
+    // (Acore::MapThreading::CanReadContainers: it stands beyond the owned area, where another task may change them).
+    // The aura test and the cast run in the serial step at the end of the colour pass, with caster and target looked
+    // up again by GUID: caster casts spellId on target unless target has the aura by then (or, with requireMana, has
+    // no mana), interrupting its own cast first when asked
+    void CastIfAuraNotPresentAtPassEnd(WorldObject const* caster, WorldObject const* target, uint32 spellId,
+        TriggerCastFlags triggerFlags, bool interrupt, bool requireMana)
+    {
+        Map* map = Acore::MapThreading::Current().map;
+        if (!map)
+            return;
+
+        map->AtPassEnd([map, casterGuid = caster->GetGUID(), targetGuid = target->GetGUID(), spellId, triggerFlags,
+            interrupt, requireMana]()
+        {
+            WorldObject* casterObj = map->FindObjectForDeferredOp(casterGuid);
+            WorldObject* targetObj = map->FindObjectForDeferredOp(targetGuid);
+            Unit* casterUnit = casterObj && casterObj->IsInWorld() ? casterObj->ToUnit() : nullptr;
+            Unit* targetUnit = targetObj && targetObj->IsInWorld() ? targetObj->ToUnit() : nullptr;
+            if (!casterUnit || !targetUnit || targetUnit->HasAura(spellId))
+                return;
+
+            if (requireMana && !targetUnit->GetPower(POWER_MANA))
+                return;
+
+            if (interrupt)
+                casterUnit->InterruptNonMeleeSpells(false);
+
+            casterUnit->CastSpell(targetUnit, spellId, triggerFlags);
+        });
+    }
+
     // Starts timed action list id on a target running SmartAI or SmartGameObjectAI
     void SetTargetScript9(WorldObject* target, SmartScriptHolder& e, uint32 id, WorldObject* invoker)
     {
@@ -924,14 +956,34 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 }
                 else if (me)
                 {
-                    // If target has the aura, skip
-                    if ((e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) && target->ToUnit()->HasAura(e.action.cast.spell))
+                    TriggerCastFlags triggerFlags = TRIGGERED_NONE;
+                    if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
+                    {
+                        if (e.action.cast.triggerFlags)
+                            triggerFlags = TriggerCastFlags(e.action.cast.triggerFlags);
+                        else
+                            triggerFlags = TRIGGERED_FULL_MASK;
+                    }
+
+                    // If target has the aura, skip. A target whose auras this task may not read (beyond the owned area)
+                    // gets the test and the cast at the end of the pass.
+                    bool const auraNotPresent = (e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) != 0;
+                    bool const deferAuraTest = auraNotPresent && !Acore::MapThreading::CanReadContainers(target);
+                    if (auraNotPresent && !deferAuraTest && target->ToUnit()->HasAura(e.action.cast.spell))
                         continue;
 
                     // If the threatlist is a singleton, cancel
                     if (e.action.cast.castFlags & SMARTCAST_THREATLIST_NOT_SINGLE)
                         if (me->GetThreatMgr().GetThreatListSize() <= 1)
                             break;
+
+                    if (deferAuraTest)
+                    {
+                        CastIfAuraNotPresentAtPassEnd(me, target, e.action.cast.spell, triggerFlags,
+                            (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS) != 0,
+                            (e.action.cast.castFlags & SMARTCAST_TARGET_POWER_MANA) != 0);
+                        continue;
+                    }
 
                     // If target does not use mana, skip
                     if ((e.action.cast.castFlags & SMARTCAST_TARGET_POWER_MANA) && !target->ToUnit()->GetPower(POWER_MANA))
@@ -995,15 +1047,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         if (e.action.cast.castFlags & (SMARTCAST_COMBAT_MOVE | SMARTCAST_ENABLE_COMBAT_MOVE_ON_LOS))
                             CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, true);
                         continue;
-                    }
-
-                    TriggerCastFlags triggerFlags = TRIGGERED_NONE;
-                    if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
-                    {
-                        if (e.action.cast.triggerFlags)
-                            triggerFlags = TriggerCastFlags(e.action.cast.triggerFlags);
-                        else
-                            triggerFlags = TRIGGERED_FULL_MASK;
                     }
 
                     SpellCastResult result = me->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlags);
@@ -1110,7 +1153,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsUnit(tempLastInvoker))
                     continue;
 
-                if (!(e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) || !target->ToUnit()->HasAura(e.action.cast.spell))
+                // A target whose auras this task may not read (beyond the owned area) gets the test and the cast at
+                // the end of the pass
+                bool const auraNotPresent = (e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) != 0;
+                bool const deferAuraTest = auraNotPresent && !Acore::MapThreading::CanReadContainers(target);
+                if (!auraNotPresent || deferAuraTest || !target->ToUnit()->HasAura(e.action.cast.spell))
                 {
                     TriggerCastFlags triggerFlags = TRIGGERED_NONE;
                     if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
@@ -1125,8 +1172,15 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         }
                     }
 
-                    // the invoker can be far from the owner: it interrupts and casts on its own grid task
                     bool const interrupt = (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS) != 0;
+                    if (deferAuraTest)
+                    {
+                        CastIfAuraNotPresentAtPassEnd(tempLastInvoker, target, e.action.cast.spell, triggerFlags,
+                            interrupt, false);
+                        continue;
+                    }
+
+                    // the invoker can be far from the owner: it interrupts and casts on its own grid task
                     RunOnTarget(tempLastInvoker, target, [spellId = e.action.cast.spell, interrupt, triggerFlags](
                         WorldObject* casterObj, WorldObject* spellTarget)
                     {
@@ -2642,12 +2696,24 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if (!IsUnit(target))
                         continue;
 
-                    if (!(e.action.crossCast.flags & SMARTCAST_AURA_NOT_PRESENT) || !target->ToUnit()->HasAura(e.action.crossCast.spell))
+                    // A target whose auras this task may not read (beyond the owned area) gets the test and the
+                    // cast at the end of the pass
+                    bool const auraNotPresent = (e.action.crossCast.flags & SMARTCAST_AURA_NOT_PRESENT) != 0;
+                    bool const deferAuraTest = auraNotPresent && !Acore::MapThreading::CanReadContainers(target);
+                    if (!auraNotPresent || deferAuraTest || !target->ToUnit()->HasAura(e.action.crossCast.spell))
                     {
                         bool const interrupt = !interruptedSpell &&
                             (e.action.crossCast.flags & SMARTCAST_INTERRUPT_PREVIOUS);
                         if (interrupt)
                             interruptedSpell = true;
+
+                        if (deferAuraTest)
+                        {
+                            CastIfAuraNotPresentAtPassEnd(caster, target, e.action.crossCast.spell,
+                                (e.action.crossCast.flags & SMARTCAST_TRIGGERED) ? TRIGGERED_FULL_MASK : TRIGGERED_NONE,
+                                interrupt, false);
+                            continue;
+                        }
 
                         // the caster can be far from the owner: it interrupts and casts on its own grid task
                         RunOnTarget(caster, target, [spellId = e.action.crossCast.spell, interrupt,
