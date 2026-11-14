@@ -456,6 +456,8 @@ private:
     // Casts the summoning ritual's spells, finishes the channels and resets the ritual; spellCaster is the owner, or
     // the player who started an unowned ritual
     void FinishSummoningRitual(Unit* spellCaster);
+    // Casts the trap's spell at target (none: no unit target) with the trap's owner as original caster
+    void CastTrapSpell(Unit* target, uint32 spellId);
     void CheckRitualList();
     void ClearRitualList();
     void RemoveFromOwner();

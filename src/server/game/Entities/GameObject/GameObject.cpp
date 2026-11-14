@@ -990,21 +990,13 @@ void GameObject::Update(uint32 diff)
                         if (goInfo->trap.type == 2)
                         {
                             if (goInfo->trap.spellId)
-                            {
-                                CastSpellExtraArgs args;
-                                args.SetOriginalCaster(GetOwnerGUID());
-                                CastSpell(nullptr, goInfo->trap.spellId, args); // FIXME: null target won't work for target type 1
-                            }
+                                CastTrapSpell(nullptr, goInfo->trap.spellId); // FIXME: null target won't work for target type 1
                             SetLootState(GO_JUST_DEACTIVATED);
                         }
                         else if (Unit* target = ObjectAccessor::GetUnit(*this, _lootStateUnitGUID))
                         {
                             if (goInfo->trap.spellId)
-                            {
-                                CastSpellExtraArgs args;
-                                args.SetOriginalCaster(GetOwnerGUID());
-                                CastSpell(target, goInfo->trap.spellId, args);
-                            }
+                                CastTrapSpell(target, goInfo->trap.spellId);
 
                             m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown : uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
@@ -1632,6 +1624,56 @@ void GameObject::CastSpell(Unit* target, uint32 spellId)
         WorldObject::CastSpell(nullptr, spellId);
 }
 
+// The cast reads and changes the trap's owner, its original caster, wherever it stands: the owner player takes the
+// spell mods (GetSpellModOwner) and its auras proc on the cast and finish. In a colour pass of a map updated by several
+// threads, an owner the running grid task may not change (a hunter who walked away from the trap) gets the whole cast
+// at the end of the pass, where everything is writable; the hits on targets would leave the pass for it anyway. The
+// trap and the target are looked up again there, and the cast is dropped if either left the world meanwhile.
+void GameObject::CastTrapSpell(Unit* target, uint32 spellId)
+{
+    ObjectGuid const ownerGuid = GetOwnerGUID();
+    Map* map = GetMap();
+    if (ownerGuid && map->InColourPass())
+    {
+        Unit* owner = GetOwner();
+        if (owner && !Acore::MapThreading::CanChange(owner))
+        {
+            ObjectGuid const targetGuid = target ? target->GetGUID() : ObjectGuid::Empty;
+            map->AtPassEnd([map, trapGuid = GetGUID(), targetGuid, ownerGuid, spellId]()
+            {
+                WorldObject* object = map->FindObjectForDeferredOp(trapGuid);
+                GameObject* trap = object ? object->ToGameObject() : nullptr;
+                if (!trap || !trap->IsInWorld())
+                    return;
+
+                Unit* targetUnit = nullptr;
+                if (targetGuid)
+                {
+                    object = map->FindObjectForDeferredOp(targetGuid);
+                    targetUnit = object ? object->ToUnit() : nullptr;
+                    if (!targetUnit || !targetUnit->IsInWorld())
+                        return;
+                }
+
+                CastSpellExtraArgs args;
+                args.SetOriginalCaster(ownerGuid);
+                if (targetUnit)
+                    trap->CastSpell(targetUnit, spellId, args);
+                else
+                    trap->CastSpell(nullptr, spellId, args);
+            });
+            return;
+        }
+    }
+
+    CastSpellExtraArgs args;
+    args.SetOriginalCaster(ownerGuid);
+    if (target)
+        CastSpell(target, spellId, args);
+    else
+        CastSpell(nullptr, spellId, args);
+}
+
 void GameObject::ResetDoorOrButton()
 {
     if (m_lootState == GO_READY || m_lootState == GO_JUST_DEACTIVATED)
@@ -1754,11 +1796,7 @@ void GameObject::Use(Unit* user)
             {
                 GameObjectTemplate const* goInfo = GetGOInfo();
                 if (goInfo->trap.spellId)
-                {
-                    CastSpellExtraArgs args;
-                    args.SetOriginalCaster(GetOwnerGUID());
-                    CastSpell(user, goInfo->trap.spellId, args);
-                }
+                    CastTrapSpell(user, goInfo->trap.spellId);
 
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown :  uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
