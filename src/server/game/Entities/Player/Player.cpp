@@ -13297,6 +13297,36 @@ void Player::RewardPlayerAndGroupAtEvent(uint32 creature_id, WorldObject* pRewar
     if (!pRewardSource)
         return;
 
+    // A script of one map can reward a player, or from a source, that has left that map since (a loot recipient
+    // who teleported away before the kill): the credit would change an object another map's thread updates. With
+    // the running map in colour passes it is given on the world thread at the end of the tick instead, where it
+    // reaches the same players as now: both objects are found again on their maps there.
+    Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
+    Map const* const updating = context.map ? context.map : context.updatingMap;
+    Map* const playerMap = updating && updating->UpdatesInColourPasses() ? FindMap() : nullptr;
+    Map* const sourceMap = playerMap ? pRewardSource->FindMap() : nullptr;
+    if (sourceMap && (playerMap != updating || sourceMap != updating))
+    {
+        sMapMgr->AtTickEnd([creature_id, playerGuid = GetGUID(), playerMapId = playerMap->GetId(),
+            playerInstanceId = playerMap->GetInstanceId(), sourceGuid = pRewardSource->GetGUID(),
+            sourceMapId = sourceMap->GetId(), sourceInstanceId = sourceMap->GetInstanceId()]()
+        {
+            Map* map = sMapMgr->FindMap(playerMapId, playerInstanceId);
+            WorldObject* playerObject = map ? map->FindObjectForDeferredOp(playerGuid) : nullptr;
+            Player* player = playerObject ? playerObject->ToPlayer() : nullptr;
+            if (!player || !player->IsInWorld())
+                return;
+
+            Map* rewardMap = sMapMgr->FindMap(sourceMapId, sourceInstanceId);
+            WorldObject* source = rewardMap ? rewardMap->FindObjectForDeferredOp(sourceGuid) : nullptr;
+            if (!source)
+                return;
+
+            player->RewardPlayerAndGroupAtEvent(creature_id, source);
+        });
+        return;
+    }
+
     ObjectGuid creature_guid;
     if (pRewardSource->IsCreature() && pRewardSource->GetEntry() == creature_id)
         creature_guid = pRewardSource->GetGUID();
