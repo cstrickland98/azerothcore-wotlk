@@ -20,6 +20,7 @@
 
 #include "Common.h"
 #include "G3D/Vector3.h"
+#include "RelaxedAtomic.h"
 
 class ByteBuffer;
 
@@ -158,29 +159,42 @@ struct Position
 
     [[nodiscard]] bool IsPositionValid() const;
 
+    // The exact distance helpers (and IsInDist / IsInDist2d, which use them) read both positions with relaxed atomic
+    // loads: either side may be a world object that another map task moves meanwhile, whose position writes are
+    // relaxed stores (WorldObject::Relocate). Either side may also be a plain Position; the loads are the same plain
+    // moves of an aligned float on x86-64 and ARM64, so the values and the cost are those of the plain reads.
     [[nodiscard]] float GetExactDist2dSq(const float x, const float y) const
     {
-        float dx = x - m_positionX;
-        float dy = y - m_positionY;
+        float dx = x - Acore::RelaxedLoad(m_positionX);
+        float dy = y - Acore::RelaxedLoad(m_positionY);
         return dx*dx + dy*dy;
     }
 
-    [[nodiscard]] float GetExactDist2dSq(Position const& pos) const { return GetExactDist2dSq(pos.m_positionX, pos.m_positionY); }
+    [[nodiscard]] float GetExactDist2dSq(Position const& pos) const
+    {
+        return GetExactDist2dSq(Acore::RelaxedLoad(pos.m_positionX), Acore::RelaxedLoad(pos.m_positionY));
+    }
+
     float GetExactDist2dSq(Position const* pos) const { return GetExactDist2dSq(*pos); }
     [[nodiscard]] float GetExactDist2d(const float x, const float y) const { return std::sqrt(GetExactDist2dSq(x, y)); }
-    [[nodiscard]] float GetExactDist2d(Position const& pos) const { return GetExactDist2d(pos.m_positionX, pos.m_positionY); }
+    [[nodiscard]] float GetExactDist2d(Position const& pos) const { return std::sqrt(GetExactDist2dSq(pos)); }
     float GetExactDist2d(Position const* pos) const { return GetExactDist2d(*pos); }
 
     [[nodiscard]] float GetExactDistSq(float x, float y, float z) const
     {
-        float dz = z - m_positionZ;
+        float dz = z - Acore::RelaxedLoad(m_positionZ);
         return GetExactDist2dSq(x, y) + dz*dz;
     }
 
-    [[nodiscard]] float GetExactDistSq(Position const& pos) const { return GetExactDistSq(pos.m_positionX, pos.m_positionY, pos.m_positionZ); }
+    [[nodiscard]] float GetExactDistSq(Position const& pos) const
+    {
+        return GetExactDistSq(Acore::RelaxedLoad(pos.m_positionX), Acore::RelaxedLoad(pos.m_positionY),
+            Acore::RelaxedLoad(pos.m_positionZ));
+    }
+
     float GetExactDistSq(Position const* pos) const { return GetExactDistSq(*pos); }
     [[nodiscard]] float GetExactDist(float x, float y, float z) const { return std::sqrt(GetExactDistSq(x, y, z)); }
-    [[nodiscard]] float GetExactDist(Position const& pos) const { return GetExactDist(pos.m_positionX, pos.m_positionY, pos.m_positionZ); }
+    [[nodiscard]] float GetExactDist(Position const& pos) const { return std::sqrt(GetExactDistSq(pos)); }
     float GetExactDist(Position const* pos) const { return GetExactDist(*pos); }
 
     void GetPositionOffsetTo(Position const& endPos, Position& retOffset) const;

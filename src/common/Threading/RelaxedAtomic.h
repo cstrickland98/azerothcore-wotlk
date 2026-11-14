@@ -60,7 +60,8 @@ namespace Acore
         static_assert(std::atomic_ref<T>::required_alignment <= alignof(T),
             "a field of this type may be misaligned for atomic_ref");
         static_assert(std::atomic_ref<T>::is_always_lock_free, "a relaxed atomic field must be lock-free");
-        // atomic_ref<T const> only arrives in C++26; a load does not write, and the field is never a const object
+        // atomic_ref<T const> only arrives in C++26. A lock-free load of these sizes is a plain load that never writes,
+        // so it is also safe on a const object (a constant Position read by the distance helpers)
         return std::atomic_ref<T>(const_cast<T&>(field)).load(std::memory_order_relaxed);
 #elif defined(__GNUC__) || defined(__clang__)
         static_assert(__atomic_always_lock_free(sizeof(T), 0), "a relaxed atomic field must be lock-free");

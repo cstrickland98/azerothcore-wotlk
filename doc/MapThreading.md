@@ -211,7 +211,7 @@ one thread per map each runs in place, as upstream.
 | clean up links to other objects when my object dies | the type's `Unlink()`, which runs before any queued destructor; not the destructor (MT002) |
 | look up a GUID inside queued work | `map->FindObjectForDeferredOp(guid)`, then check `IsInWorld()`; not `ObjectAccessor` (MT031) |
 | keep a reference to an object in queued work | capture its `ObjectGuid` (MT030) |
-| read another unit's position, health, power, flags, target, level or faction | `GetPublished*()`. The distance helpers between two objects (`GetDistance*`, `IsWithinDist*`, `IsInRange`, the seen side of `IsWithinSightRange`) already read published positions, and `HasUnitState` / `GetUnitState` read a published word |
+| read another unit's position, health, power, flags, target, level or faction | `GetPublished*()`. The distance helpers between two objects (`GetDistance*`, `IsWithinDist*`, `IsInRange`, the seen side of `IsWithinSightRange`) and Position's `GetExactDist*` / `IsInDist*` (both sides) already read published positions, as does `IsInWintergrasp`; a plain `GetPositionX/Y/Z()` on another object does not, and `HasUnitState` / `GetUnitState` read a published word |
 | read whether another task's gameobject is spawned, or its state | `IsPublishedSpawned()`, `GetPublishedGoState()` |
 | read another unit's auras, threat list, current spell or other containers | only when `CanReadContainers(unit)`; otherwise a published scalar such as `GetCurrentSpellIdRelaxed()`, or do the work in `RunOnOwner` |
 | add a container or object pointer member to a game object, Map, Group, Guild or manager | owner-only with `ACORE_ASSERT_OWNED(this)` in every mutator, or `Acore::Synchronized<T>` (MT010) |

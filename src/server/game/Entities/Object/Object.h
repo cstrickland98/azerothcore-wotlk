@@ -821,9 +821,16 @@ public:
     float GetVisibilityOverrideDistance() const;
     void SetVisibilityDistanceOverride(VisibilityDistanceType type);
 
+    // Asked of the seen object or of another group member by sight range checks, also from another map task while this
+    // object's task moves it: reads the published position
     [[nodiscard]] bool IsInWintergrasp() const
     {
-        return GetMapId() == MAP_NORTHREND && GetPositionX() > 3733.33331f && GetPositionX() < 5866.66663f && GetPositionY() > 1599.99999f && GetPositionY() < 4799.99997f;
+        if (GetMapId() != MAP_NORTHREND)
+            return false;
+
+        float const x = GetPublishedPositionX();
+        float const y = GetPublishedPositionY();
+        return x > 3733.33331f && x < 5866.66663f && y > 1599.99999f && y < 4799.99997f;
     }
 
     uint32  LastUsedScriptID;

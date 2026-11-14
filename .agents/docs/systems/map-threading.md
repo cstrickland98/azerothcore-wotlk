@@ -22,8 +22,9 @@ The v1 names are retired; the doc's appendix maps them.
 - Queued bodies must not throw: a throw in a grid task, a pass-end body or a tick-end body aborts the server.
 - Free game objects, auras, spells, groups, items and sessions with `DeferDelete`, never `delete` (MT001). Work on
   other objects at free time goes in the type's `Unlink()`, never the destructor (MT002).
-- Other objects beyond the owned area: published fields only (`GetPublished*`, `HasUnitState`, the distance helpers,
-  `IsPublishedSpawned`); containers and sub-objects only when `CanReadContainers(obj)`.
+- Other objects beyond the owned area: published fields only (`GetPublished*`, `HasUnitState`, the distance helpers
+  including `GetExactDist*` / `IsInDist*`, `IsPublishedSpawned`; not plain `GetPositionX/Y/Z`); containers and
+  sub-objects only when `CanReadContainers(obj)`.
 - New containers on shared objects: owner-only with `ACORE_ASSERT_OWNED(this)` in each mutator, or
   `Acore::Synchronized<T>` (MT010). New statics: `Synchronized`, world-thread-only, or moved into an object (MT020).
 - Group members: `Group::LockedMembers()`; no game code under `GetLock()` or any leaf/link lock (MT090).
