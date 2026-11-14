@@ -535,13 +535,29 @@ public:
             return who->IsWithinDistInMap(me, GetAlarmRange());
         }
 
-        // Only notes the intruder: the bot summons and orders its guard from its own update (UpdateAI), never from
-        // the update of the unit that moved into sight
         void MoveInLineOfSight(Unit* who) override
         {
             if (!SpawnAssoc || !IsIntruder(who))
                 return;
 
+            // A map that updates on one thread: summon and order the guard right away
+            if (!me->GetMap()->UpdatesInColourPasses())
+            {
+                Creature* guard = SpawnedGUID ? ObjectAccessor::GetCreature(*me, SpawnedGUID) : nullptr;
+                if (!guard || !guard->IsAlive())
+                {
+                    SpawnedGUID.Clear();
+                    guard = SummonGuard();
+                }
+
+                if (guard)
+                    OrderGuard(guard, who->ToPlayer());
+
+                return;
+            }
+
+            // Otherwise this runs from the update of the unit that moved into sight, whose task may not own the
+            // guard: only note the intruder, the bot summons and orders its guard from its own update (UpdateAI)
             if (std::find(Intruders.begin(), Intruders.end(), who->GetGUID()) == Intruders.end())
                 Intruders.push_back(who->GetGUID());
         }
@@ -560,9 +576,8 @@ public:
 
             // A guard this far from its post is away fighting; the intruders wait until it is back or gone. The bot
             // reads and orders only a guard near it, which updates together with it when the map updates on several
-            // threads; a guard farther away may be updating on another thread, so only its published position is read.
-            if (guard && me->GetExactDist2d(guard->GetPublishedPositionX(), guard->GetPublishedPositionY())
-                    > RANGE_GUARD_ORDERS)
+            // threads; a guard farther away may be updating on another thread, so only its distance is read.
+            if (guard && me->GetExactDist2d(guard) > RANGE_GUARD_ORDERS)
                 return;
 
             if (!guard || !guard->IsAlive())
