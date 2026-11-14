@@ -502,7 +502,12 @@ Searches that already leave the pass this way:
   itself or in a spell it triggers: a creature with such a template spell, or SmartAI rows that cast one, runs in the
   serial lane (`LANE_SCRIPTED`, `LANE_SMART_ROWS`), worked out once when its AI is set up. A missile whose
   destination comes only from a nearest-entry search counts too when the spell it triggers searches around that
-  destination: a search that found nothing leaves the destination at the map origin.
+  destination: a search that found nothing leaves the destination at the map origin;
+- a SmartAI row whose target (range, distance and closest types, including a `CROSS_CAST`'s casters) or event
+  (`FRIENDLY_HEALTH`, `FRIENDLY_IS_CC`, `FRIENDLY_MISSING_BUFF`, `FRIENDLY_HEALTH_PCT`, `DISTANCE_CREATURE`,
+  `NEAR_PLAYERS`, `NEAR_UNIT`) searches wider than about 187 yd: the creature or gameobject runs in the serial lane
+  (`LANE_SMART_ROWS`). `PLAYER_WITH_AURA` searches over its first parameter, the spell id, so it nearly always counts.
+  A row's conditions (`CONDITION_NEAR_CREATURE`, `CONDITION_NEAR_GAMEOBJECT`) are not measured.
 
 ### MT-R08
 

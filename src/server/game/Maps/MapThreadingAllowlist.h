@@ -201,8 +201,9 @@ namespace Acore::MapThreading
     // Whether the script is listed for its kind, certified at a commit and not World scope
     bool IsNamedScriptCertified(NamedScriptKind kind, std::string_view scriptName);
 
-    // Whether every row may run inside a colour pass: its event, action and target types are certified, it casts no
-    // spell that searches farther than a grid task owns, and so are the rows of the timed action lists it starts,
+    // Whether every row may run inside a colour pass: its event, action and target types are certified, its event and
+    // targets (a cross cast's casters too) search no farther than a grid task owns, it casts no spell that searches
+    // farther than that, and so are the rows of the timed action lists it starts,
     // followed two lists deep (a deeper list counts as not certified). A row that summons a creature also needs that
     // creature's AI to be certified (IsSummonedCreatureCertified).
     bool AreSmartRowsCertified(SmartAIEventList const& rows);

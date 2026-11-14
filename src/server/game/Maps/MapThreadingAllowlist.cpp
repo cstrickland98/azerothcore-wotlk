@@ -1900,6 +1900,70 @@ namespace
             !sObjectMgr->IsGameObjectStaticTransport(linkedEntry) && IsGameObjectAICertified(*linkedTemplate, depth));
     }
 
+    // How far SmartScript::GetTargets searches the grid around the script's object for a target type, with the
+    // defaults it applies; 0 for a type that searches nothing
+    float GetTargetSearchRadius(SmartTarget const& target)
+    {
+        switch (target.type)
+        {
+            case SMART_TARGET_CREATURE_RANGE:
+                return float(target.unitRange.maxDist);
+            case SMART_TARGET_CREATURE_DISTANCE:
+                return float(target.unitDistance.dist);
+            case SMART_TARGET_GAMEOBJECT_RANGE:
+                return float(target.goRange.maxDist);
+            case SMART_TARGET_GAMEOBJECT_DISTANCE:
+                return float(target.goDistance.dist);
+            case SMART_TARGET_PLAYER_RANGE:
+                return float(target.playerRange.maxDist);
+            case SMART_TARGET_PLAYER_DISTANCE:
+            case SMART_TARGET_CLOSEST_PLAYER:
+            // searched with playerDistance.dist, which shares its field with playerWithAura.spellId
+            case SMART_TARGET_PLAYER_WITH_AURA:
+                return float(target.playerDistance.dist);
+            case SMART_TARGET_CLOSEST_CREATURE:
+                return float(target.unitClosest.dist ? target.unitClosest.dist : 100);
+            case SMART_TARGET_CLOSEST_GAMEOBJECT:
+                return float(target.goClosest.dist ? target.goClosest.dist : 100);
+            case SMART_TARGET_CLOSEST_ENEMY:
+                // Creature::SelectNearestTarget searches the visibility distance for 0
+                return target.closestAttackable.maxDist ? float(target.closestAttackable.maxDist) :
+                    MAX_VISIBILITY_DISTANCE;
+            case SMART_TARGET_CLOSEST_FRIENDLY:
+                return float(target.closestFriendly.maxDist);
+            default:
+                return 0.0f;
+        }
+    }
+
+    // How far SmartScript::ProcessEvent searches the grid around the script's object to check the row's event; 0 for
+    // an event that searches nothing
+    float GetEventSearchRadius(SmartScriptHolder const& row)
+    {
+        switch (row.GetEventType())
+        {
+            case SMART_EVENT_FRIENDLY_HEALTH:
+                return float(row.event.friendlyHealth.radius);
+            case SMART_EVENT_FRIENDLY_IS_CC:
+                return float(row.event.friendlyCC.radius);
+            case SMART_EVENT_FRIENDLY_MISSING_BUFF:
+                return float(row.event.missingBuff.radius);
+            case SMART_EVENT_FRIENDLY_HEALTH_PCT:
+                // the other target types search with the row's target, measured separately
+                return row.GetTargetType() == SMART_TARGET_SELF || row.GetTargetType() == SMART_TARGET_ACTION_INVOKER ?
+                    float(row.event.friendlyHealthPct.radius) : 0.0f;
+            case SMART_EVENT_DISTANCE_CREATURE:
+                // a spawn id is looked up in the map's store, an entry is searched for
+                return row.event.distance.guid ? 0.0f : float(row.event.distance.dist);
+            case SMART_EVENT_NEAR_PLAYERS:
+                return float(row.event.nearPlayer.radius);
+            case SMART_EVENT_NEAR_UNIT:
+                return float(row.event.nearUnit.range);
+            default:
+                return 0.0f;
+        }
+    }
+
     bool AreRowsCertified(SmartAIEventList const& rows, uint32 depth)
     {
         auto const isListCertified = [depth](uint32 id)
@@ -1921,6 +1985,11 @@ namespace
                 !Acore::MapThreading::IsSmartTargetCertified(static_cast<SMARTAI_TARGETS>(row.GetTargetType())))
                 return false;
 
+            // A search wider than a grid task owns walks cells another task of the same colour changes
+            float const widest = Acore::MapThreading::WidestSearchInOwnedArea();
+            if (GetEventSearchRadius(row) > widest || GetTargetSearchRadius(row.target) > widest)
+                return false;
+
             switch (row.GetActionType())
             {
                 case SMART_ACTION_CAST:
@@ -1929,9 +1998,17 @@ namespace
                         return false;
                     break;
                 case SMART_ACTION_CROSS_CAST:
-                    if (SearchesBeyondOwnedArea(row.action.crossCast.spell, 0))
+                {
+                    // the casters are selected with a target type of their own
+                    SmartTarget const casters(static_cast<SMARTAI_TARGETS>(row.action.crossCast.targetType),
+                        row.action.crossCast.targetParam1, row.action.crossCast.targetParam2,
+                        row.action.crossCast.targetParam3);
+                    if (!Acore::MapThreading::IsSmartTargetCertified(casters.type) ||
+                        GetTargetSearchRadius(casters) > widest ||
+                        SearchesBeyondOwnedArea(row.action.crossCast.spell, 0))
                         return false;
                     break;
+                }
                 case SMART_ACTION_CALL_TIMED_ACTIONLIST:
                     if (!isListCertified(row.action.timedActionList.id))
                         return false;
