@@ -345,13 +345,21 @@ void TempSummon::UnSummon(Milliseconds msTime)
                 summoner->ToGameObject()->AI()->SummonedCreatureDespawn(summon);
         };
 
-        // the summoner can be far, in another task's area: its AI is told on its owner (the summon is still in
-        // the map then, it leaves with the remove list)
-        GetMap()->RunOnOwner(owner, this, [notifySummoner](WorldObject* summoner, WorldObject* other)
-        {
-            if (Creature* summon = other ? other->ToCreature() : nullptr)
-                notifySummoner(summoner, summon);
-        });
+        // The summoner can be far, in another task's area: its AI is told on its owner, at the end of the pass. The
+        // summon has left the world by then (AddObjectToRemoveList below), so it is found among the objects removed
+        // this tick, which are freed only after the pass end.
+        if (Acore::MapThreading::CanChange(owner))
+            notifySummoner(owner, this);
+        else
+            GetMap()->RunOnOwner(owner, [notifySummoner, summonGuid = GetGUID()](WorldObject* summoner)
+            {
+                if (!summoner->IsInWorld())
+                    return;
+
+                WorldObject* found = summoner->GetMap()->FindObjectForDeferredOp(summonGuid);
+                if (Creature* summon = found ? found->ToCreature() : nullptr)
+                    notifySummoner(summoner, summon);
+            });
     }
 
     AddObjectToRemoveList();

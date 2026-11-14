@@ -14885,19 +14885,26 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
                     }
                 };
 
-                // the summoner can be far, in another task's area: its AI is told on its owner
+                // The summoner can be far, in another task's area: its AI is told on its owner, at the end of the
+                // pass. The dead summon may have unsummoned itself by then and left the world; it and the killer are
+                // found among the objects removed this tick too, which are freed only after the pass end.
                 if (Acore::MapThreading::CanChange(summoner))
                     notifySummoner(summoner, creature, killer);
                 else
                     killMap->RunOnOwner(summoner, [notifySummoner, summonGuid = creature->GetGUID(),
                         killerGuid = killer ? killer->GetGUID() : ObjectGuid::Empty](WorldObject* target)
                     {
-                        Creature* deadSummon = ObjectAccessor::GetCreature(*target, summonGuid);
+                        if (!target->IsInWorld())
+                            return;
+
+                        Map* map = target->GetMap();
+                        WorldObject* found = map->FindObjectForDeferredOp(summonGuid);
+                        Creature* deadSummon = found ? found->ToCreature() : nullptr;
                         if (!deadSummon)
                             return;
 
-                        Unit* summonKiller = killerGuid ? ObjectAccessor::GetUnit(*target, killerGuid) : nullptr;
-                        notifySummoner(target, deadSummon, summonKiller);
+                        WorldObject* foundKiller = killerGuid ? map->FindObjectForDeferredOp(killerGuid) : nullptr;
+                        notifySummoner(target, deadSummon, foundKiller ? foundKiller->ToUnit() : nullptr);
                     });
             }
         }

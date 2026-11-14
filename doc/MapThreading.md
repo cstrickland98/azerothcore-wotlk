@@ -447,7 +447,8 @@ What to do:
 
 Calls that already go to the owner this way: a creature's line-of-sight and stealth-alert reactions to a unit that
 moves near it (`CreatureUnitRelocationWorker`), and a summoner's `SummonedCreatureEvade`, `SummonedCreatureDespawn`
-and `SummonedCreatureDies`. They run at the end of the pass, in the same tick.
+and `SummonedCreatureDies`. They run at the end of the pass, in the same tick; the summon they name may have left
+the world by then (it is found among the objects removed this tick).
 
 ### MT-R05
 
