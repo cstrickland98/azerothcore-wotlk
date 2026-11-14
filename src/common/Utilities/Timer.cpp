@@ -280,7 +280,9 @@ std::string Acore::Time::TimeToTimestampStr(Seconds time /*= 0s*/, std::string_v
         format = "%Y-%m-%d %X";
     }
 
-    ss << std::put_time(std::localtime(&t), format.c_str());
+    std::tm timeLocal;
+    localtime_r(&t, &timeLocal); // std::localtime shares one static buffer between threads
+    ss << std::put_time(&timeLocal, format.c_str());
     return ss.str();
 }
 
@@ -295,7 +297,9 @@ std::string Acore::Time::TimeToHumanReadable(Seconds time /*= 0s*/, std::string_
         format = "%a %b %d %Y %X";
     }
 
-    ss << std::put_time(std::localtime(&t), format.c_str());
+    std::tm timeLocal;
+    localtime_r(&t, &timeLocal); // std::localtime shares one static buffer between threads
+    ss << std::put_time(&timeLocal, format.c_str());
     return ss.str();
 }
 
