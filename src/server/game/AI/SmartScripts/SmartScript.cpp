@@ -248,9 +248,13 @@ namespace
                     creature->AI()->AttackStart(victim);
             };
 
-            WorldObject* victim = summon->GetMap()->FindObjectForDeferredOp(plan.attack);
-            if (summon->GetLaneReasonsAtPassEnd())
-                summon->GetMap()->RunOnOwnerAtPassEnd(summon, victim, attack);
+            // Unit::Attack refuses a victim in another task's area in a colour pass, and nothing repeats this one-shot
+            // attack: it waits for the end of the pass then too
+            Map* map = summon->GetMap();
+            WorldObject* victim = map->FindObjectForDeferredOp(plan.attack);
+            if (summon->GetLaneReasonsAtPassEnd() ||
+                (victim && map->InColourPass() && !Acore::MapThreading::IsWritable(victim)))
+                map->RunOnOwnerAtPassEnd(summon, victim, attack);
             else
                 attack(summon, victim);
         }
@@ -2003,8 +2007,25 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 break;
 
             // attack random target
-            if (Unit* target = Acore::Containers::SelectRandomContainerElement(targets)->ToUnit())
-                me->AI()->AttackStart(target);
+            Unit* target = Acore::Containers::SelectRandomContainerElement(targets)->ToUnit();
+            if (!target)
+                break;
+
+            // Unit::Attack refuses a victim in another task's area in a colour pass, and nothing repeats this one-shot
+            // order: it waits for the end of the pass then
+            if (me->GetMap()->InColourPass() && !Acore::MapThreading::IsWritable(target))
+            {
+                me->GetMap()->RunOnOwnerAtPassEnd(me, target, [](WorldObject* obj, WorldObject* other)
+                {
+                    Creature* creature = obj->ToCreature();
+                    Unit* victim = other ? other->ToUnit() : nullptr;
+                    if (creature && victim && creature->IsAIEnabled)
+                        creature->AI()->AttackStart(victim);
+                });
+                break;
+            }
+
+            me->AI()->AttackStart(target);
             break;
         }
         case SMART_ACTION_ATTACK_STOP:
