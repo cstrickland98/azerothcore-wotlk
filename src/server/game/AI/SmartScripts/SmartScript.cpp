@@ -29,6 +29,7 @@
 #include "InstanceScript.h"
 #include "Language.h"
 #include "Map.h"
+#include "MapThreadingAllowlist.h"
 #include "MoveSplineInit.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
@@ -6222,6 +6223,15 @@ void SmartScript::SetScript9(SmartScriptHolder& e, uint32 entry)
 
         InitTimer((*i));
     }
+
+    // The list's rows run in the owner's own update. Started by another object (a CALL_TIMED_ACTIONLIST with a
+    // target), they were never part of the owner's lane, so rows that may not run in a colour pass move the owner to
+    // the serial lane, like its own rows would
+    WorldObject* owner = GetBaseObject();
+    if (owner && Acore::MapThreading::ColourPassesConfigured() &&
+        !(owner->GetLaneReasonsAtPassEnd() & Acore::MapThreading::LANE_SMART_ROWS) &&
+        !Acore::MapThreading::AreSmartRowsCertified(mTimedActionList))
+        owner->SetLaneReasons(Acore::MapThreading::LANE_SMART_ROWS, Acore::MapThreading::LANE_SMART_ROWS);
 }
 
 WorldObject* SmartScript::GetLastInvoker(WorldObject* invoker) const
