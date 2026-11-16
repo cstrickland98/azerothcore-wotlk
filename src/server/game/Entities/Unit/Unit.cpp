@@ -14516,7 +14516,8 @@ namespace
 {
     // The killer's side of Unit::Kill, in the order Kill runs it: rewards, credit, AI and hooks of the killer, its
     // owner and the rewarded player. Each stage is called where Kill reached it, or all of them later on the far
-    // killer's owner (pointers resolved again there, so any of them can be null then).
+    // killer's owner, or at the end of the tick for a rewarded player on another map (pointers resolved again there,
+    // so any of them can be null then).
     enum class KillerStage : uint8
     {
         Reward,
@@ -14597,6 +14598,14 @@ namespace
                 break;
         }
     }
+
+    // Runs the stages set in stages (bit per KillerStage), in Kill's order
+    void RunKillerStages(uint32 stages, Player* player, Unit* killer, Unit* victim)
+    {
+        for (uint8 stage = 0; stage < AsUnderlyingType(KillerStage::Max); ++stage)
+            if (stages & (1u << stage))
+                RunKillerStage(KillerStage(stage), player, killer, victim);
+    }
 }
 
 void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackType attackType, SpellInfo const* /*spellProto*/, Spell const* /*spell*/ /*= nullptr*/)
@@ -14648,7 +14657,22 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     // runs now, the killer side collects its stages and runs them on that unit's owner after the pass
     Map* killMap = victim->GetMap();
     Unit* farKiller = nullptr;
-    if (killMap->InColourPass())
+    // The rewarded player can be on another map: a group member counts by its corpse (IsAtLootRewardDistance), and
+    // its ghost may have left the map since. That map's thread updates it, so while this thread updates a map in
+    // colour passes the killer side runs on the world thread at the end of the tick instead, every object found
+    // again on its own map there. Maps on one thread keep the direct calls.
+    Map* playerMap = nullptr;
+    if (player && killMap->UpdatesInColourPasses())
+    {
+        Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
+        Map const* const updating = context.map ? context.map : context.updatingMap;
+        if (Map* map = updating ? player->FindMap() : nullptr; map && map != updating)
+            playerMap = map;
+    }
+
+    if (playerMap)
+        farKiller = player;
+    else if (killMap->InColourPass())
     {
         Player* killerPlayer = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
         if (killer && !Acore::MapThreading::CanChange(killer))
@@ -14973,6 +14997,29 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
     ObjectGuid const killerGuid = killer ? killer->GetGUID() : ObjectGuid::Empty;
     ObjectGuid const playerGuid = player ? player->GetGUID() : ObjectGuid::Empty;
+    if (playerMap)
+    {
+        sMapMgr->AtTickEnd([deferredStages, killerGuid, playerGuid, victimGuid = victim->GetGUID(),
+            killMapId = killMap->GetId(), killInstanceId = killMap->GetInstanceId(), playerMapId = playerMap->GetId(),
+            playerInstanceId = playerMap->GetInstanceId()]()
+        {
+            // the tick-end lookup still finds a victim removed from the world this tick
+            Map* map = sMapMgr->FindMap(killMapId, killInstanceId);
+            WorldObject* victimObject = map ? map->FindObjectForDeferredOp(victimGuid) : nullptr;
+            Unit* deferredVictim = victimObject ? victimObject->ToUnit() : nullptr;
+            if (!deferredVictim)
+                return;
+
+            WorldObject* killerObject = killerGuid ? map->FindObjectForDeferredOp(killerGuid) : nullptr;
+            Unit* deferredKiller = killerObject ? killerObject->ToUnit() : nullptr;
+            Map* rewardedMap = sMapMgr->FindMap(playerMapId, playerInstanceId);
+            WorldObject* playerObject = rewardedMap ? rewardedMap->FindObjectForDeferredOp(playerGuid) : nullptr;
+            Player* deferredPlayer = playerObject && playerObject->IsInWorld() ? playerObject->ToPlayer() : nullptr;
+            RunKillerStages(deferredStages, deferredPlayer, deferredKiller, deferredVictim);
+        });
+        return;
+    }
+
     killMap->RunOnOwner(farKiller->GetGUID(), [deferredStages, killerGuid, playerGuid, victimGuid = victim->GetGUID()](
         WorldObject* target)
     {
@@ -14989,9 +15036,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
         Unit* deferredKiller = killerGuid ? ObjectAccessor::GetUnit(*target, killerGuid) : nullptr;
         Player* deferredPlayer = playerGuid ? ObjectAccessor::GetPlayer(*target, playerGuid) : nullptr;
-        for (uint8 stage = 0; stage < AsUnderlyingType(KillerStage::Max); ++stage)
-            if (deferredStages & (1u << stage))
-                RunKillerStage(KillerStage(stage), deferredPlayer, deferredKiller, deferredVictim);
+        RunKillerStages(deferredStages, deferredPlayer, deferredKiller, deferredVictim);
     });
 }
 
