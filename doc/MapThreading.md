@@ -505,6 +505,9 @@ Searches that already leave the pass this way:
   far-visible objects up to about 187 yd (`WidestSearchInOwnedArea`) instead of 400 yd, and less when it stands
   outside its task's grid (down to 0 at the edge of the owned area). Real players update in the serial prologue and
   keep 400;
+- the `OnPlayerAfterUpdate` hook (bot AI) of a player whose own update carried it so far out of its task's grid (a
+  flight over a long tick) that a 100 yd search around it (`FOLDED_UNIT_SEARCH_REACH`) leaves the owned area: the
+  hook runs at the end of the pass;
 - a spell whose nearest-target search (over its range) or area search (over its radius) is wider than about 187 yd,
   itself or in a spell it triggers: a creature with such a template spell, or SmartAI rows that cast one, runs in the
   serial lane (`LANE_SCRIPTED`, `LANE_SMART_ROWS`), worked out once when its AI is set up. A missile whose

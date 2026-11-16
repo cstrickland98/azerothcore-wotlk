@@ -20,12 +20,30 @@
 #include "Formulas.h"
 #include "Group.h"
 #include "Map.h"
+#include "MapMgr.h"
+#include "MapThreading.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
+
+namespace
+{
+    // Whether player is on another map than the one whose update this thread runs, while that map updates in colour
+    // passes: that map's thread updates player. False on maps on one thread and outside a map update.
+    bool IsOnOtherMapOfColourPassUpdate(Player const* player)
+    {
+        Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
+        Map const* const updating = context.map ? context.map : context.updatingMap;
+        if (!updating || !updating->UpdatesInColourPasses())
+            return false;
+
+        Map const* const playerMap = player->FindMap();
+        return playerMap && playerMap != updating;
+    }
+}
 
 // KillRewarder incapsulates logic of rewarding player upon kill with:
 // * XP;
@@ -273,9 +291,11 @@ void KillRewarder::_RewardGroup()
                 {
                     if (_killer == member || member->IsAtGroupRewardDistance(_victim))
                     {
-                        // A dead member is in reward distance by its corpse, its ghost may be far away (graveyard):
-                        // in a colour pass reward it on the task owning it, from a copy of this rewarder.
-                        if (!Acore::MapThreading::CanChange(member))
+                        // A dead member is in reward distance by its corpse, its ghost may be far away (graveyard)
+                        // or on another map: in a colour pass reward it on the task owning it, and from a map
+                        // updating in colour passes reward a member of another map at the end of the tick, from a
+                        // copy of this rewarder.
+                        if (!Acore::MapThreading::CanChange(member) || IsOnOtherMapOfColourPassUpdate(member))
                             _DeferRewardPlayer(member, isDungeon);
                         else
                             _RewardPlayer(member, isDungeon);
@@ -296,6 +316,39 @@ void KillRewarder::_DeferRewardPlayer(Player* player, bool isDungeon)
     // reward is skipped when either is gone, as _RewardPlayer needs both. They are resolved through the deferred-op
     // lookup, which still finds objects removed from the world this tick: a summon that despawns on death is gone
     // from the map stores by the end of the pass, and its killers still earn the reward as they would on one thread.
+    // A member on another map is updated by that map's thread: it is rewarded on the world thread at the end of the
+    // tick, found again on its map, with the killer and the victim found again on theirs.
+    Map* const playerMap = player->FindMap();
+    Map* const killerMap = _killer->FindMap();
+    Map* const victimMap = _victim->FindMap();
+    if (playerMap && killerMap && victimMap && (playerMap != victimMap || killerMap != victimMap))
+    {
+        sMapMgr->AtTickEnd([rewarder = *this, playerGuid = player->GetGUID(), playerMapId = playerMap->GetId(),
+            playerInstanceId = playerMap->GetInstanceId(), killerGuid = _killer->GetGUID(),
+            killerMapId = killerMap->GetId(), killerInstanceId = killerMap->GetInstanceId(),
+            victimGuid = _victim->GetGUID(), victimMapId = victimMap->GetId(),
+            victimInstanceId = victimMap->GetInstanceId(), isDungeon]() mutable
+        {
+            Map* map = sMapMgr->FindMap(playerMapId, playerInstanceId);
+            WorldObject* memberObject = map ? map->FindObjectForDeferredOp(playerGuid) : nullptr;
+            Player* member = memberObject ? memberObject->ToPlayer() : nullptr;
+            if (!member || !member->IsInWorld())
+                return;
+
+            Map* rewardKillerMap = sMapMgr->FindMap(killerMapId, killerInstanceId);
+            Map* rewardVictimMap = sMapMgr->FindMap(victimMapId, victimInstanceId);
+            WorldObject* killer = rewardKillerMap ? rewardKillerMap->FindObjectForDeferredOp(killerGuid) : nullptr;
+            WorldObject* victim = rewardVictimMap ? rewardVictimMap->FindObjectForDeferredOp(victimGuid) : nullptr;
+            rewarder._killer = killer ? killer->ToPlayer() : nullptr;
+            rewarder._victim = victim ? victim->ToUnit() : nullptr;
+            if (!rewarder._killer || !rewarder._victim)
+                return;
+
+            rewarder._RewardPlayer(member, isDungeon);
+        });
+        return;
+    }
+
     player->GetMap()->RunOnOwner(player, [rewarder = *this, killerGuid = _killer->GetGUID(), victimGuid = _victim->GetGUID(), isDungeon](WorldObject* obj) mutable
     {
         Player* member = obj->ToPlayer();

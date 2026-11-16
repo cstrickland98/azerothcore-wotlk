@@ -425,6 +425,22 @@ void Player::Update(uint32 p_time)
         m_delayed_unit_relocation_timer = 0;
         RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     }
+
+    // Bot AI runs from this hook and searches around the player. An update that carried the player far out of its
+    // grid task's grid (a flight over a long tick) leaves it too close to the edge of what the task owns for those
+    // searches, so the hook runs at the end of the pass instead, still in this tick.
+    Map* map = FindMap();
+    if (map && map->InColourPass() && !Acore::MapThreading::IsSearchInOwnedArea(*map, GetPositionX(), GetPositionY(),
+        Acore::MapThreading::FOLDED_UNIT_SEARCH_REACH))
+    {
+        map->RunOnOwnerAtPassEnd(this, [p_time](WorldObject* obj)
+        {
+            if (Player* player = obj->ToPlayer(); player && player->IsInWorld())
+                sScriptMgr->OnPlayerAfterUpdate(player, p_time);
+        });
+        return;
+    }
+
     sScriptMgr->OnPlayerAfterUpdate(this, p_time);
 }
 
