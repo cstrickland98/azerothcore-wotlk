@@ -22,6 +22,7 @@
 #include <type_traits>
 
 #if defined(_MSC_VER) && !defined(__clang__) && (defined(_M_X64) || defined(_M_ARM64))
+#include <bit>
 #include <intrin.h>
 #define ACORE_RELAXED_ATOMIC_MSVC_INTRINSICS
 #endif
@@ -53,26 +54,26 @@ namespace Acore
         __forceinline void Store(T& field, T value)
         {
             if constexpr (sizeof(T) == 1)
-                __iso_volatile_store8(reinterpret_cast<volatile __int8*>(&field), __builtin_bit_cast(__int8, value));
+                __iso_volatile_store8(reinterpret_cast<volatile __int8*>(&field), std::bit_cast<__int8>(value));
             else if constexpr (sizeof(T) == 2)
-                __iso_volatile_store16(reinterpret_cast<volatile __int16*>(&field), __builtin_bit_cast(__int16, value));
+                __iso_volatile_store16(reinterpret_cast<volatile __int16*>(&field), std::bit_cast<__int16>(value));
             else if constexpr (sizeof(T) == 4)
-                __iso_volatile_store32(reinterpret_cast<volatile __int32*>(&field), __builtin_bit_cast(__int32, value));
+                __iso_volatile_store32(reinterpret_cast<volatile __int32*>(&field), std::bit_cast<__int32>(value));
             else
-                __iso_volatile_store64(reinterpret_cast<volatile __int64*>(&field), __builtin_bit_cast(__int64, value));
+                __iso_volatile_store64(reinterpret_cast<volatile __int64*>(&field), std::bit_cast<__int64>(value));
         }
 
         template<typename T>
         __forceinline T Load(T const& field)
         {
             if constexpr (sizeof(T) == 1)
-                return __builtin_bit_cast(T, __iso_volatile_load8(reinterpret_cast<volatile __int8 const*>(&field)));
+                return std::bit_cast<T>(__iso_volatile_load8(reinterpret_cast<volatile __int8 const*>(&field)));
             else if constexpr (sizeof(T) == 2)
-                return __builtin_bit_cast(T, __iso_volatile_load16(reinterpret_cast<volatile __int16 const*>(&field)));
+                return std::bit_cast<T>(__iso_volatile_load16(reinterpret_cast<volatile __int16 const*>(&field)));
             else if constexpr (sizeof(T) == 4)
-                return __builtin_bit_cast(T, __iso_volatile_load32(reinterpret_cast<volatile __int32 const*>(&field)));
+                return std::bit_cast<T>(__iso_volatile_load32(reinterpret_cast<volatile __int32 const*>(&field)));
             else
-                return __builtin_bit_cast(T, __iso_volatile_load64(reinterpret_cast<volatile __int64 const*>(&field)));
+                return std::bit_cast<T>(__iso_volatile_load64(reinterpret_cast<volatile __int64 const*>(&field)));
         }
     }
 #endif
