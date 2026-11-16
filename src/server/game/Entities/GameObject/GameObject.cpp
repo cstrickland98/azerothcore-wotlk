@@ -1933,6 +1933,16 @@ void GameObject::Use(Unit* user)
 
                     if (Group* group = player->GetGroup())
                     {
+                        // A dead member counts by its corpse, and its ghost may have left the map since. Another
+                        // map's thread updates it, so while this thread updates a map in colour passes (updating)
+                        // such a member is credited on the world thread at the end of the tick
+                        Map const* updating = nullptr;
+                        if (GetMap()->UpdatesInColourPasses())
+                        {
+                            Acore::MapThreading::Context const& context = Acore::MapThreading::Current();
+                            updating = context.map ? context.map : context.updatingMap;
+                        }
+
                         // credit runs quest code: the member list is copied, the group lock is not held
                         for (ObjectGuid const& memberGuid : group->LockedMembers())
                         {
@@ -1940,9 +1950,22 @@ void GameObject::Use(Unit* user)
                             {
                                 if (member->IsAtGroupRewardDistance(this))
                                 {
-                                    // a dead member counts by its corpse, its ghost may be outside this task's area
-                                    // in a colour pass: credit it on its owner then
-                                    if (Acore::MapThreading::CanChange(member))
+                                    // a ghost on another map is credited at the end of the tick, one outside this
+                                    // task's area in a colour pass on its owner
+                                    Map* memberMap = updating ? member->FindMap() : nullptr;
+                                    if (memberMap && memberMap != updating)
+                                        sMapMgr->AtTickEnd([entry = info->entry, goGuid = GetGUID(),
+                                            memberGuid, memberMapId = memberMap->GetId(),
+                                            memberInstanceId = memberMap->GetInstanceId()]()
+                                        {
+                                            Map* map = sMapMgr->FindMap(memberMapId, memberInstanceId);
+                                            WorldObject* target =
+                                                map ? map->FindObjectForDeferredOp(memberGuid) : nullptr;
+                                            if (Player* creditee = target ? target->ToPlayer() : nullptr)
+                                                if (creditee->IsInWorld())
+                                                    creditee->KillCreditGO(entry, goGuid);
+                                        });
+                                    else if (Acore::MapThreading::CanChange(member))
                                         member->KillCreditGO(info->entry, GetGUID());
                                     else
                                         member->GetMap()->RunOnOwner(member, [entry = info->entry, goGuid = GetGUID()](WorldObject* target)
