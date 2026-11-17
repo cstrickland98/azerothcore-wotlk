@@ -35,6 +35,7 @@
 #include "ThreatManager.h"
 #include "Unit.h"
 #include "UnitAI.h"
+#include <vector>
 
 /*static*/ bool CombatManager::CanBeginCombat(Unit const* a, Unit const* b)
 {
@@ -363,25 +364,31 @@ bool CombatManager::IsInCombatWith(Unit const* who) const
 void CombatManager::InheritCombatStatesFrom(Unit const* who)
 {
     CombatManager const& mgr = who->GetCombatManager();
-    for (auto& ref : mgr._pveRefs)
-    {
+    // SetInCombatWith runs AI hooks that can end who's combat and erase the reference being walked: walk the guids
+    // and look each reference up again when its turn comes
+    std::vector<ObjectGuid> pveGuids;
+    for (auto const& ref : mgr._pveRefs)
         if (!IsInCombatWith(ref.first))
-        {
-            Unit* target = ref.second->GetOther(who);
-            if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
-                (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
-                continue;
-            SetInCombatWith(target);
-        }
-    }
-    for (auto& ref : mgr._pvpRefs)
+            pveGuids.push_back(ref.first);
+    std::vector<ObjectGuid> pvpGuids;
+    pvpGuids.reserve(mgr._pvpRefs.size());
+    for (auto const& ref : mgr._pvpRefs)
+        pvpGuids.push_back(ref.first);
+
+    auto inherit = [this, who](CombatReference* ref)
     {
-        Unit* target = ref.second->GetOther(who);
+        Unit* target = ref->GetOther(who);
         if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
             (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
-            continue;
+            return;
         SetInCombatWith(target);
-    }
+    };
+    for (ObjectGuid const& guid : pveGuids)
+        if (CombatReference* ref = Acore::Containers::MapGetValuePtr(mgr._pveRefs, guid); ref && !IsInCombatWith(guid))
+            inherit(ref);
+    for (ObjectGuid const& guid : pvpGuids)
+        if (PvPCombatReference* ref = Acore::Containers::MapGetValuePtr(mgr._pvpRefs, guid))
+            inherit(ref);
 }
 
 void CombatManager::EndCombatBeyondRange(float range, bool includingPvP)
