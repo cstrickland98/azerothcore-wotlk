@@ -32,7 +32,6 @@ namespace
 struct TickEndRecord
 {
     bool ran = false;
-    bool second = false;
     std::thread::id ranOn;
     std::vector<int> order;
 };
@@ -104,25 +103,22 @@ TEST_F(AtTickEndTest, QueuedWork_RunsInOrder)
     EXPECT_EQ(record->order, (std::vector<int>{ 1, 2, 3 }));
 }
 
-// Work queued while the queue runs waits for the next tick instead of growing the running one
-TEST_F(AtTickEndTest, QueuedWhileQueueRuns_WaitsForNextTick)
+// Work queued by tick-end work runs at its call, before the work queued after its caller
+TEST_F(AtTickEndTest, QueuedWhileQueueRuns_RunsAtItsCall)
 {
     auto const record = std::make_shared<TickEndRecord>();
 
     sMapMgr->SetMapsUpdatingForTest(true);
     sMapMgr->AtTickEnd([record]()
     {
-        record->ran = true;
-        sMapMgr->AtTickEnd([record]() { record->second = true; });
+        record->order.push_back(1);
+        sMapMgr->AtTickEnd([record]() { record->order.push_back(2); });
+        record->order.push_back(3);
     });
+    sMapMgr->AtTickEnd([record]() { record->order.push_back(4); });
     sMapMgr->SetMapsUpdatingForTest(false);
 
-    EXPECT_TRUE(record->ran);
-    EXPECT_FALSE(record->second);
-
-    sMapMgr->SetMapsUpdatingForTest(true);
-    sMapMgr->SetMapsUpdatingForTest(false);
-    EXPECT_TRUE(record->second);
+    EXPECT_EQ(record->order, (std::vector<int>{ 1, 2, 3, 4 }));
 }
 
 // A call from a thread other than the world thread is queued even between ticks, and runs on the world thread

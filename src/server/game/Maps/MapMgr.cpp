@@ -681,7 +681,9 @@ void MapMgr::AtTickEnd(std::function<void()> fn)
     if (!fn)
         return;
 
-    if (IsWorldThreadBetweenMapUpdates())
+    // Work queued by tick-end work runs at its call: every map has finished, and waiting a tick would run it after
+    // the world drain has freed what this tick retired
+    if (IsWorldThreadBetweenMapUpdates() || (IsWorldThread() && _runningTickEndWork))
     {
         fn();
         return;
@@ -854,6 +856,9 @@ void MapMgr::RunTickEndWork()
         work.swap(_tickEndWork);
     }
 
+    // A throwing closure aborts below, so the flag never needs resetting on an exception
+    _runningTickEndWork = true;
+
     // As a throwing grid task, a throwing closure stops the server: the closures after it would be lost and the
     // objects they were queued for left half changed
     for (std::size_t i = 0; i < work.size(); ++i)
@@ -871,6 +876,8 @@ void MapMgr::RunTickEndWork()
             ABORT("Tick-end work {} of {} threw (unknown exception)", i + 1, work.size());
         }
     }
+
+    _runningTickEndWork = false;
 }
 
 bool MapMgr::ExistMapAndVMap(uint32 mapid, float x, float y)

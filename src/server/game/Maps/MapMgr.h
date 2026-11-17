@@ -158,10 +158,10 @@ public:
     MapUpdater* GetMapUpdater() { return &m_updater; }
 
     // Runs fn on the world thread after every map has finished this tick's update, before the maps free their
-    // removed objects. Only a call from the world thread while no map update runs (between ticks, or before the
-    // first) runs fn at once. Every other call queues it: from a map, LFG or update worker during a tick, and from
-    // any other thread (network, CLI, SOAP) at any time, so fn always runs on the world thread. Work queued while
-    // the queue runs waits for the next tick. fn must capture values and GUIDs, never object pointers.
+    // removed objects. A call from the world thread while no map update runs (between ticks, or before the first)
+    // or from tick-end work itself runs fn at once. Every other call queues it: from a map, LFG or update worker
+    // during a tick, and from any other thread (network, CLI, SOAP) at any time, so fn always runs on the world
+    // thread. fn must capture values and GUIDs, never object pointers.
     void AtTickEnd(std::function<void()> fn);
 
     // Whether the calling thread is the world thread (the one that runs Update)
@@ -241,6 +241,8 @@ private:
     std::mutex _tickEndLock;
     // mt-check: allow MT010 every access holds _tickEndLock
     std::vector<std::function<void()>> _tickEndWork;
+    // Set while RunTickEndWork runs its closures; read and written by the world thread only
+    bool _runningTickEndWork = false;
     std::mutex _mapExitLock;
     // mt-check: allow MT010 every access holds _mapExitLock
     std::vector<ObjectGuid> _pendingMapExits;
