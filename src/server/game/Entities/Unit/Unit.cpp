@@ -8743,10 +8743,39 @@ Unit* Unit::GetNextRandomRaidMemberOrPet(float radius)
     return nearMembers[randTarget];
 }
 
+// The unit a player looks through can be far from it, in another task's area. The link changes both, so a task
+// that may not change both makes it at the end of the pass, on objects found again by GUID (both stay findable for
+// the tick, even after leaving the world).
+static bool LinkVisionAtPassEnd(Unit* unit, Player* player, bool add)
+{
+    Map* map = unit->FindMap();
+    if (!map || (Acore::MapThreading::CanChange(unit) && Acore::MapThreading::CanChange(player)))
+        return false;
+
+    map->AtPassEnd([map, unitGuid = unit->GetGUID(), playerGuid = player->GetGUID(), add]()
+    {
+        WorldObject* unitObj = map->FindObjectForDeferredOp(unitGuid);
+        WorldObject* playerObj = map->FindObjectForDeferredOp(playerGuid);
+        Unit* linkedUnit = unitObj ? unitObj->ToUnit() : nullptr;
+        Player* linkedPlayer = playerObj ? playerObj->ToPlayer() : nullptr;
+        if (!linkedUnit || !linkedPlayer)
+            return;
+
+        if (add)
+            linkedUnit->AddPlayerToVision(linkedPlayer);
+        else
+            linkedUnit->RemovePlayerFromVision(linkedPlayer);
+    });
+    return true;
+}
+
 // only called in Player::SetSeer
 // so move it to Player?
 void Unit::AddPlayerToVision(Player* player)
 {
+    if (LinkVisionAtPassEnd(this, player, true))
+        return;
+
     ACORE_ASSERT_OWNED(this);
     if (m_sharedVision.empty())
         setActive(true);
@@ -8758,6 +8787,9 @@ void Unit::AddPlayerToVision(Player* player)
 // only called in Player::SetSeer
 void Unit::RemovePlayerFromVision(Player* player)
 {
+    if (LinkVisionAtPassEnd(this, player, false))
+        return;
+
     m_sharedVision.remove(player);
     player->m_isInSharedVisionOf.erase(this);
 
