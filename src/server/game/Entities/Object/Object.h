@@ -297,6 +297,9 @@ protected:
 
     bool m_objectUpdated;
 
+    // Where IsInWorld reads, for WorldObject::PrefetchPlacementFields
+    [[nodiscard]] bool const* GetInWorldField() const { return &m_inWorld; }
+
 private:
     bool m_inWorld;
 
@@ -591,6 +594,9 @@ public:
     // owns the object; other tasks read the old or the new grid.
     static constexpr uint16 NO_GRID = 0xFFFF;
     [[nodiscard]] uint16 GetGridMirror() const { return Acore::RelaxedLoad(_gridMirror); }
+    // Asks the processor to load the fields Map::ReadPlacements reads first (IsInWorld, then the lanes, links and grid
+    // mirror) while it still reads earlier objects. A hint only: it changes nothing.
+    void PrefetchPlacementFields() const;
     void SetGridMirror(uint16 grid) { Acore::RelaxedStore(_gridMirror, grid); }
     void SetGridMirror(uint32 gridX, uint32 gridY) { SetGridMirror(uint16((gridX << 8) | gridY)); }
 

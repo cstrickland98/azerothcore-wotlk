@@ -427,6 +427,8 @@ void Map::ReadPlacements(std::vector<WorldObject*> const& sources, std::vector<G
     // result lands at its object's index and each chunk keeps its own noted indices, so the sweeps after it see the
     // order one thread would.
     constexpr std::size_t Chunk = 256;
+    // The read waits on memory for each object; the objects this far ahead are asked for meanwhile
+    constexpr std::size_t PrefetchAhead = 8;
     std::size_t const count = sources.size();
     std::size_t const chunks = (count + Chunk - 1) / Chunk;
     placements.resize(count);
@@ -438,8 +440,16 @@ void Map::ReadPlacements(std::vector<WorldObject*> const& sources, std::vector<G
     {
         std::vector<uint32>& chunkNotes = _placementChunkNotes[chunk];
         chunkNotes.clear();
-        for (std::size_t i = chunk * Chunk, end = std::min(i + Chunk, count); i < end; ++i)
+        std::size_t const begin = chunk * Chunk;
+        std::size_t const end = std::min(begin + Chunk, count);
+        for (std::size_t i = begin; i < std::min(begin + PrefetchAhead, end); ++i)
+            sources[i]->PrefetchPlacementFields();
+
+        for (std::size_t i = begin; i < end; ++i)
         {
+            if (i + PrefetchAhead < end)
+                sources[i + PrefetchAhead]->PrefetchPlacementFields();
+
             WorldObject* const obj = sources[i];
             GridPlacement& placement = placements[i];
             placement = obj->IsInWorld() ? ReadGridPlacement(obj) : GridPlacement();

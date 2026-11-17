@@ -63,6 +63,9 @@
 //  there is probably some underlying problem with imports which should properly addressed
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <xmmintrin.h>
+#endif
 
 // Items are Objects but not WorldObjects and have no grid; only world objects are checked. Checked in colour passes,
 // and, in builds with map-thread checks, in the serial steps of a map update for changes to another map's objects.
@@ -1466,6 +1469,26 @@ bool WorldObject::IsInMap(WorldObject const* obj) const
     }
 
     return false;
+}
+
+namespace
+{
+    void PrefetchLine(void const* address)
+    {
+#if defined(__GNUC__) || defined(__clang__)
+        __builtin_prefetch(address);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+        _mm_prefetch(static_cast<char const*>(address), _MM_HINT_T0);
+#else
+        (void)address;
+#endif
+    }
+}
+
+void WorldObject::PrefetchPlacementFields() const
+{
+    PrefetchLine(GetInWorldField());
+    PrefetchLine(&_laneReasons);
 }
 
 [[nodiscard]] bool WorldObject::IsWithinDist3d(float x, float y, float z, float dist) const
