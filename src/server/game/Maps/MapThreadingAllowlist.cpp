@@ -1665,7 +1665,7 @@ namespace
             "attacker's death reaches the caster on the caster's owner (SummonedCreatureDies)",
             "review:UpdateAI reads only its latest attacker's display id; Reset and SummonedCreatureDies summon here; "
             "a far summon and its root get LANE_CONTROLLER_GROUP (NoteSerialLaneLeaders)",
-            "c5a939ea0" },
+            "586d8ed60" },
         NamedScriptAllowEntry{ "npc_mindless_ghoul", NamedScriptKind::Creature, AllowScope::OwnedArea,
             "changes only itself (corpse delay); reads the entry of the unit it may attack",
             "review:CanAIAttack and JustDied", "793515371" },
