@@ -875,9 +875,6 @@ private:
     // summoner, nullptr when obj is its own) when obj stands in that task's owned area, otherwise its own grid's;
     // nullptr without a valid grid
     MapGridTask* GetUpdateTask(WorldObject const* obj, Unit const* root);
-    // Notes the controller group, formation and vehicle of obj, a member with a serial lane of its own, in
-    // _serialLaneGroups and _serialVehicles
-    void NoteSerialLaneGroups(WorldObject const* obj);
     // What the first sweep of a full tick's BuildGridTasks read of one in-world player or updatable object. The
     // placement sweep after it works from this copy and touches the object again only to change its folded lanes or
     // to fold it into its root, so at 20,000 objects it does not take every object's cache misses a second time.
@@ -898,6 +895,9 @@ private:
     };
 
     [[nodiscard]] static GridPlacement ReadGridPlacement(WorldObject* obj);
+    // Notes the controller group, formation and vehicle of the placed object, a member with a serial lane of its own,
+    // in _serialLaneGroups and _serialVehicles, from what the first sweep read
+    void NoteSerialLaneGroups(GridPlacement const& placement);
     // ReadGridPlacement of every in-world object of sources into placements at its index (an empty placement for one
     // out of the world), on the map's workers when the list is long: the first sweep only reads. noted gets the
     // indices of the placements NotePlacement has work for, in index order.

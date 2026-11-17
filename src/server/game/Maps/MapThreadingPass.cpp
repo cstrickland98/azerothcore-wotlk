@@ -376,16 +376,16 @@ void Map::FoldSerialControllerRoot(WorldObject* obj)
             Acore::MapThreading::LANE_CONTROLLER_GROUP);
 }
 
-void Map::NoteSerialLaneGroups(WorldObject const* obj)
+void Map::NoteSerialLaneGroups(GridPlacement const& placement)
 {
-    Unit const* root = FindControllerRoot(obj);
-    NoteSerialGroup(root ? static_cast<void const*>(root) : static_cast<void const*>(obj));
+    NoteSerialGroup(placement.root ? static_cast<void const*>(placement.root)
+        : static_cast<void const*>(placement.obj));
 
-    if (CreatureGroup const* formation = FindFormation(obj))
-        NoteSerialGroup(formation);
+    if (placement.formation)
+        NoteSerialGroup(placement.formation);
 
-    if (Unit const* vehicleRoot = FindVehicleRoot(obj))
-        _serialVehicles.insert(vehicleRoot);
+    if (placement.vehicleRoot)
+        _serialVehicles.insert(placement.vehicleRoot);
 }
 
 void Map::NoteSerialLaneLeaders(GridPlacement const& placement)
@@ -483,7 +483,7 @@ bool Map::NeedsSerialNotes(GridPlacement const& placement)
 void Map::NotePlacement(GridPlacement const& placement)
 {
     if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
-        NoteSerialLaneGroups(placement.obj);
+        NoteSerialLaneGroups(placement);
 
     NoteSerialLaneLeaders(placement);
     if (placement.formationRunsSerially)
