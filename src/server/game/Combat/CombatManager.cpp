@@ -185,7 +185,7 @@ void CombatManager::Update(uint32 tdiff)
         if (inColourPass && !Acore::MapThreading::CanChange(ref->second))
         {
             // queued unconditionally: RunOnOwner on the (writable) owner would run it inline
-            map->RunOnOwnerAtPassEnd(_owner, [otherGuid](WorldObject* target)
+            map->RunOnOwnerAtPassEnd(_owner, Acore::MapThreading::EvenOutOfWorld, [otherGuid](WorldObject* target)
             {
                 Unit* unit = target->ToUnit();
                 if (!unit)
@@ -234,7 +234,7 @@ bool CombatManager::DeferCombatEnd(std::function<void(Unit*)> fn) const
 
     // Always queued, never run inline: running fn now would only call back into here. The serial step runs outside
     // the pass, so fn goes straight through there; EndCombat does not need the owner to be in the world.
-    map->RunOnOwnerAtPassEnd(_owner, [fn = std::move(fn)](WorldObject* target)
+    map->RunOnOwnerAtPassEnd(_owner, Acore::MapThreading::EvenOutOfWorld, [fn = std::move(fn)](WorldObject* target)
     {
         if (Unit* unit = target->ToUnit())
             fn(unit);
@@ -546,7 +546,7 @@ bool CombatManager::UpdateOwnerCombatState() const
         if (!map || Acore::MapThreading::CanChange(master))
             master->UpdatePetCombatState();
         else
-            map->RunOnOwner(master, [](WorldObject* target)
+            map->RunOnOwner(master, Acore::MapThreading::EvenOutOfWorld, [](WorldObject* target)
             {
                 if (Unit* unit = target->ToUnit(); unit && !unit->IsPet())
                     unit->UpdatePetCombatState();

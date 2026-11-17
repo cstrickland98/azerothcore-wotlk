@@ -63,7 +63,7 @@ bool Transport::QueuePassengerChange(WorldObject* passenger, bool withAll, bool 
     if (!map || Acore::MapThreading::CanChange(this))
         return false;
 
-    map->RunOnOwner(this, [passengerGuid = passenger->GetGUID(), withAll, add](WorldObject* obj)
+    map->RunOnOwner(this, Acore::MapThreading::EvenOutOfWorld, [passengerGuid = passenger->GetGUID(), withAll, add](WorldObject* obj)
     {
         GameObject* go = obj->ToGameObject();
         Transport* transport = go ? go->ToTransport() : nullptr;

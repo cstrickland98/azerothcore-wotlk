@@ -47,6 +47,7 @@ struct MapWorkerScratch
         ObjectGuid target;                                  // empty: run with nullptr
         std::function<void(WorldObject*)> fn;
         char const* site;                                   // function that queued it, named if it throws
+        bool evenOutOfWorld = false;                        // run for a target no longer in the world
     };
 
     // AddUpdateObject (true) / RemoveUpdateObject (false) in call order; the pointers are keys only, a removed

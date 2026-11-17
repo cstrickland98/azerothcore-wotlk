@@ -601,7 +601,7 @@ void Unit::Unlink()
             Player* p = *(m_sharedVision.begin());
             // the player can be far, in another task's area: its set is written on its owner
             // mt-check: allow MT030 unitKey is a set key only, never dereferenced (this unit is gone by then)
-            Map::RunOnOwner(p->FindMap(), p, [unitKey = this](WorldObject* target)
+            Map::RunOnOwner(p->FindMap(), p, Acore::MapThreading::EvenOutOfWorld, [unitKey = this](WorldObject* target)
             {
                 if (Player* player = target->ToPlayer())
                     player->m_isInSharedVisionOf.erase(unitKey);
@@ -5650,7 +5650,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
         }
 
         // mt-check: allow MT030 this unit is freed through DeferDelete (retire list or world drain), after the pass
-        map->RunOnOwner(ownerGuid, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
+        map->RunOnOwner(ownerGuid, Acore::MapThreading::EvenOutOfWorld, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
         {
             Unit* owner = target->ToUnit();
             if (!owner)
@@ -8643,7 +8643,7 @@ void Unit::RemoveAllControlled(bool onDeath /*= false*/)
         if (target->GetCharmerGUID() == GetGUID())
         {
             m_Controlled.erase(target);
-            Map::RunOnOwner(map, target, [](WorldObject* obj)
+            Map::RunOnOwner(map, target, Acore::MapThreading::EvenOutOfWorld, [](WorldObject* obj)
             {
                 if (Unit* charm = obj->ToUnit())
                     charm->RemoveCharmAuras();
@@ -11172,7 +11172,7 @@ void Unit::ClearInPetCombat()
     if (Unit* owner = GetOwner())
     {
         // the owner can be far, in another task's area (the pet is returning to an owner that walked away)
-        Map::RunOnOwner(FindMap(), owner, [](WorldObject* target)
+        Map::RunOnOwner(FindMap(), owner, Acore::MapThreading::EvenOutOfWorld, [](WorldObject* target)
         {
             if (Unit* unit = target->ToUnit())
                 unit->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
@@ -11897,7 +11897,7 @@ void Unit::setDeathState(DeathState s, bool despawn)
         // players in instance don't have ZoneScript, but they have InstanceScript
         // A zone script is shared by every grid of its zone: in a colour pass it hears of the death at the pass end
         if (ZoneScript* zoneScript = GetZoneScript() ? GetZoneScript() : (ZoneScript*)GetInstanceScript())
-            Map::RunOnOwnerAtPassEnd(FindMap(), this, [zoneScript](WorldObject* obj)
+            Map::RunOnOwnerAtPassEnd(FindMap(), this, Acore::MapThreading::EvenOutOfWorld, [zoneScript](WorldObject* obj)
             {
                 if (Unit* unit = obj->ToUnit())
                     zoneScript->OnUnitDeath(unit);
@@ -15623,7 +15623,7 @@ void Unit::RemoveCharmedBy(Unit* charmer)
         // controlledKey is only compared against m_Controlled entries, never dereferenced: this unit can be gone
         // from every store by the time the charmer's half runs
         // mt-check: allow MT030 controlledKey is a set key only, never dereferenced
-        charmMap->RunOnOwner(charmer, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](
+        charmMap->RunOnOwner(charmer, Acore::MapThreading::EvenOutOfWorld, [charmGuid = GetGUID(), controlledKey = this, type, eraseControlled](
             WorldObject* target)
         {
             Unit* deferredCharmer = target->ToUnit();
@@ -15997,7 +15997,7 @@ Aura* Unit::AddAura(SpellInfo const* spellInfo, uint8 effMask, Unit* target)
 
 void Unit::RemoveAuraCastOn(Unit* target, uint32 spellId)
 {
-    Map::RunOnOwner(target->FindMap(), target, [spellId, casterGuid = GetGUID()](WorldObject* obj)
+    Map::RunOnOwner(target->FindMap(), target, Acore::MapThreading::EvenOutOfWorld, [spellId, casterGuid = GetGUID()](WorldObject* obj)
     {
         if (Unit* unit = obj->ToUnit())
             unit->RemoveAura(spellId, casterGuid);

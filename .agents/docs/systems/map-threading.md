@@ -17,8 +17,10 @@ The v1 names are retired; the doc's appendix maps them.
   itself); an interaction that must leave the pass even when owned through `RunOnOwnerAtPassEnd`; two objects with
   different owners through `map->AtPassEnd(fn)`; a world-thread-only manager through `sMapMgr->AtTickEnd(fn)`.
 - Queued lambdas capture values and `ObjectGuid`s, never object pointers or `&` (MT030). Resolve GUIDs inside them
-  with `map->FindObjectForDeferredOp(guid)` and check `IsInWorld()`, not `ObjectAccessor` (MT031). The object a
-  queued `RunOnOwner` body gets may have left the world this tick too.
+  with `map->FindObjectForDeferredOp(guid)` and check `IsInWorld()`, not `ObjectAccessor` (MT031).
+- A queued `RunOnOwner` / `RunOnOwnerAtPassEnd` body is skipped when its target left the world before it runs. Work
+  that must still happen then (unlink a pointer or slot, end combat, remove an aura, undo state set earlier) passes
+  `Acore::MapThreading::EvenOutOfWorld` before the body.
 - Queued bodies must not throw: a throw in a grid task, a pass-end body or a tick-end body aborts the server.
 - Free game objects, auras, spells, groups, items and sessions with `DeferDelete`, never `delete` (MT001). Work on
   other objects at free time goes in the type's `Unlink()`, never the destructor (MT002).

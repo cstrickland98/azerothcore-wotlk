@@ -4198,7 +4198,7 @@ void Spell::RemoveChannelTargetAura(Unit* unit, AuraApplication* aurApp)
         return;
     }
 
-    map->RunOnOwner(unit, [spellId = m_spellInfo->Id, casterGuid = m_originalCasterGUID](WorldObject* target)
+    map->RunOnOwner(unit, Acore::MapThreading::EvenOutOfWorld, [spellId = m_spellInfo->Id, casterGuid = m_originalCasterGUID](WorldObject* target)
     {
         if (Unit* owner = target->ToUnit())
             owner->RemoveAura(spellId, casterGuid);
@@ -4511,7 +4511,7 @@ void Spell::cancel(bool bySelf)
                 for (std::list<TargetInfo>::const_iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
                     if ((*ihit).missCondition == SPELL_MISS_NONE)
                         if (Unit* unit = m_caster->GetGUID() == ihit->targetGUID ? unitCaster : ObjectAccessor::GetUnit(*m_caster, ihit->targetGUID))
-                            Map::RunOnOwner(m_caster->FindMap(), unit,
+                            Map::RunOnOwner(m_caster->FindMap(), unit, Acore::MapThreading::EvenOutOfWorld,
                                 [spellId = m_spellInfo->Id, casterGuid = m_originalCasterGUID](WorldObject* target)
                             {
                                 if (Unit* owner = target->ToUnit())

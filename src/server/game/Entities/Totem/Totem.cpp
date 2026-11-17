@@ -196,7 +196,7 @@ void Totem::UnSummon(Milliseconds msTime)
                         if (!target || !target->IsInMap(player) || !group->SameSubGroup(player, target))
                             continue;
 
-                        map->RunOnOwner(target, [spellId, totemGuid](WorldObject* member)
+                        map->RunOnOwner(target, Acore::MapThreading::EvenOutOfWorld, [spellId, totemGuid](WorldObject* member)
                         {
                             if (Unit* unit = member->ToUnit())
                                 unit->RemoveAurasDueToSpell(spellId, totemGuid);
@@ -206,7 +206,7 @@ void Totem::UnSummon(Milliseconds msTime)
             }
         };
 
-        GetMap()->RunOnOwner(owner, [clearOwner](WorldObject* target)
+        GetMap()->RunOnOwner(owner, Acore::MapThreading::EvenOutOfWorld, [clearOwner](WorldObject* target)
         {
             if (Unit* totemOwner = target->ToUnit())
                 clearOwner(totemOwner);

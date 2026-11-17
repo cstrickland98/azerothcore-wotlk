@@ -879,7 +879,7 @@ void ThreatManager::ResetAllMyThreatOnOthers()
 
 void ThreatManager::RemoveMeFromThreatLists()
 {
-    if (ForEachThreatenedByMeOnOwner([](ThreatReference* ref) { ref->ClearThreat(); }))
+    if (ForEachThreatenedByMeOnOwner([](ThreatReference* ref) { ref->ClearThreat(); }, true))
         return;
 
     while (!_threatenedByMe.empty())
@@ -1045,7 +1045,7 @@ void ThreatManager::PurgeThreatenedByMeRef(ObjectGuid const& guid)
         _threatenedByMe.erase(it);
 }
 
-bool ThreatManager::ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn)
+bool ThreatManager::ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn, bool evenOutOfWorld)
 {
     if (!_owner->IsLinkLockNeeded())
         return false;
@@ -1060,17 +1060,23 @@ bool ThreatManager::ForEachThreatenedByMeOnOwner(std::function<void(ThreatRefere
 
     Map* map = _owner->GetMap();
     ObjectGuid const ownerGuid = _owner->GetGUID();
-    for (ObjectGuid const& threatListOwner : threatListOwners)
-        map->RunOnOwner(threatListOwner, [ownerGuid, fn](WorldObject* target)
-        {
-            Unit* unit = target->ToUnit();
-            if (!unit)
-                return;
+    auto onListOwner = [ownerGuid, fn](WorldObject* target)
+    {
+        Unit* unit = target->ToUnit();
+        if (!unit)
+            return;
 
-            auto const& entries = unit->GetThreatMgr()._myThreatListEntries;
-            if (ThreatReference* ref = Acore::Containers::MapGetValuePtr(entries, ownerGuid))
-                fn(ref);
-        });
+        auto const& entries = unit->GetThreatMgr()._myThreatListEntries;
+        if (ThreatReference* ref = Acore::Containers::MapGetValuePtr(entries, ownerGuid))
+            fn(ref);
+    };
+    for (ObjectGuid const& threatListOwner : threatListOwners)
+    {
+        if (evenOutOfWorld)
+            map->RunOnOwner(threatListOwner, Acore::MapThreading::EvenOutOfWorld, onListOwner);
+        else
+            map->RunOnOwner(threatListOwner, onListOwner);
+    }
     return true;
 }
 

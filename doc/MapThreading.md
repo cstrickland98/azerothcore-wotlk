@@ -134,8 +134,9 @@ split over threads.
 
 The end of a pass (`Map::FinishPass`) first puts the objects a task added outside its owned area (parked adds) into
 their grids, then runs the queued work task by task in grid order, whichever worker ran the task. A queued body gets
-its object found again by GUID (`FindObjectForDeferredOp`), which may be an object removed from the world this tick:
-check `IsInWorld()` before a change that needs it. Then it frees the corpses deleted in the pass and loads the grids
+its object found again by GUID (`FindObjectForDeferredOp`). Work queued by `RunOnOwner` / `RunOnOwnerAtPassEnd` is
+skipped when that object has left the world this tick, unless it was queued with `Acore::MapThreading::EvenOutOfWorld`
+(unlinking, ending combat, removing auras, undoing state); such a body gets the removed object and must only undo. Then it frees the corpses deleted in the pass and loads the grids
 the tasks asked for.
 
 An exception that leaves a grid task, a queued end-of-pass body or a tick-end body stops the server (`ABORT`, with a
@@ -199,7 +200,7 @@ one thread per map each runs in place, as upstream.
 
 | I want to ... | Use |
 |---|---|
-| change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID (an object of another map: at the end of the tick, on the world thread). Also by GUID, `RunOnOwner(guid, fn)`, and static, `Map::RunOnOwner(map, obj, fn)`, which runs `fn` now when `map` is null |
+| change an object that may be outside my owned area | `map->RunOnOwner(obj, fn)`: runs now if owned, else at the end of the pass with `obj` looked up again by GUID (an object of another map: at the end of the tick, on the world thread). Also by GUID, `RunOnOwner(guid, fn)`, and static, `Map::RunOnOwner(map, obj, fn)`, which runs `fn` now when `map` is null. Queued work is skipped if `obj` left the world, unless passed `Acore::MapThreading::EvenOutOfWorld` before `fn` (all one-object forms) |
 | change an object that may be outside my owned area, with a second object as input | `map->RunOnOwner(obj, other, fn(obj, other))`: runs now with both as given; queued, both are looked up again by GUID, `fn` is skipped if `obj` left the world and gets a null `other` if `other` did |
 | search cells further than the reach (a yell, a visibility distance override) | `IsSearchInOwnedArea(map, x, y, radius)`; when false, run the search in `RunOnOwnerAtPassEnd` or the serial step |
 | make an interaction leave the pass even when I own both sides (`IsSerialInteraction`: a side carries an aura script with uncertified interaction hooks) | `map->RunOnOwnerAtPassEnd(obj, fn)`: same arguments as `RunOnOwner`, but always queued in a colour pass |

@@ -788,15 +788,15 @@ void Map::CountReplay(Acore::MapThreading::ReplaySite site, WorldObject const* a
 }
 
 void Map::PushDeferred(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
-    WorldObject const* countedTarget, ObjectGuid target, std::function<void(WorldObject*)> fn)
+    WorldObject const* countedTarget, ObjectGuid target, std::function<void(WorldObject*)> fn, bool evenOutOfWorld)
 {
     CountQueued(scratch, kind, countedTarget);
     ++scratch.queuedBySite[site.function_name()];
-    scratch.deferred.push_back({ target, std::move(fn), site.function_name() });
+    scratch.deferred.push_back({ target, std::move(fn), site.function_name(), evenOutOfWorld });
 }
 
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
-    WorldObject* target, std::function<void(WorldObject*)> fn)
+    WorldObject* target, std::function<void(WorldObject*)> fn, bool evenOutOfWorld)
 {
     // An object of another map: the end of this pass cannot find it on this map, and its own map may be updating on
     // another thread. Run on the world thread once every map has finished the tick, found again on its map by GUID.
@@ -805,16 +805,17 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
         ++scratch.queuedBySite[site.function_name()];
         CountQueued(scratch, Acore::MapThreading::QueuedKind::OtherMap, target);
         sMapMgr->AtTickEnd([targetMapId = targetMap->GetId(), targetInstanceId = targetMap->GetInstanceId(),
-            targetGuid = target->GetGUID(), fn = std::move(fn)]()
+            targetGuid = target->GetGUID(), evenOutOfWorld, fn = std::move(fn)]()
         {
             Map* map = sMapMgr->FindMap(targetMapId, targetInstanceId);
             if (WorldObject* obj = map ? map->FindObjectForDeferredOp(targetGuid) : nullptr)
-                fn(obj);
+                if (evenOutOfWorld || obj->IsInWorld())
+                    fn(obj);
         });
         return;
     }
 
-    PushDeferred(scratch, kind, site, target, target->GetGUID(), std::move(fn));
+    PushDeferred(scratch, kind, site, target, target->GetGUID(), std::move(fn), evenOutOfWorld);
 }
 
 void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKind kind, std::source_location site,
@@ -823,19 +824,28 @@ void Map::QueueOnOwner(MapWorkerScratch& scratch, Acore::MapThreading::QueuedKin
     ObjectGuid const otherGuid = other ? other->GetGUID() : ObjectGuid::Empty;
     QueueOnOwner(scratch, kind, site, target, [otherGuid, fn = std::move(fn)](WorldObject* obj)
     {
-        if (!obj->IsInWorld())
-            return;
-
         WorldObject* deferredOther = nullptr;
         if (Map* map = otherGuid ? obj->FindMap() : nullptr)
             if (WorldObject* found = map->FindObjectForDeferredOp(otherGuid); found && found->IsInWorld())
                 deferredOther = found;
 
         fn(obj, deferredOther);
-    });
+    }, false);
 }
 
 void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn, std::source_location site)
+{
+    RunOnOwnerByGuid(target, std::move(fn), site, false);
+}
+
+void Map::RunOnOwner(ObjectGuid target, Acore::MapThreading::EvenOutOfWorldTag, std::function<void(WorldObject*)> fn,
+    std::source_location site)
+{
+    RunOnOwnerByGuid(target, std::move(fn), site, true);
+}
+
+void Map::RunOnOwnerByGuid(ObjectGuid target, std::function<void(WorldObject*)> fn, std::source_location site,
+    bool evenOutOfWorld)
 {
     if (target.IsEmpty() || !fn)
         return;
@@ -850,7 +860,7 @@ void Map::RunOnOwner(ObjectGuid target, std::function<void(WorldObject*)> fn, st
         return;
     }
 
-    PushDeferred(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, site, obj, target, std::move(fn));
+    PushDeferred(*scratch, Acore::MapThreading::QueuedKind::OwnerOp, site, obj, target, std::move(fn), evenOutOfWorld);
 }
 
 void Map::AtPassEnd(std::function<void()> fn, std::source_location site)

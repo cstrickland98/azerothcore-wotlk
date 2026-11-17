@@ -1572,7 +1572,7 @@ void Spell::EffectSendEvent(SpellEffIndex effIndex)
     {
         uint32 const eventId = m_spellInfo->Effects[effIndex].MiscValue;
         if (target)
-            Map::RunOnOwnerAtPassEnd(target->FindMap(), target, [zoneScript, eventId](WorldObject* obj)
+            Map::RunOnOwnerAtPassEnd(target->FindMap(), target, Acore::MapThreading::EvenOutOfWorld, [zoneScript, eventId](WorldObject* obj)
             {
                 zoneScript->ProcessEvent(obj, eventId);
             });

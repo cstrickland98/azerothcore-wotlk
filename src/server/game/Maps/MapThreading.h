@@ -567,6 +567,15 @@ namespace Acore::MapThreading
 
     char const* GetQueuedKindName(QueuedKind kind);
 
+    // Passed to Map::RunOnOwner / RunOnOwnerAtPassEnd for work that must run even when its target has left the world
+    // by the time the queued work runs: unlinking, ending combat, removing auras, undoing state set earlier. Without
+    // it, queued work for a target no longer in the world is skipped. Work run at once is never skipped.
+    struct EvenOutOfWorldTag
+    {
+        explicit EvenOutOfWorldTag() = default;
+    };
+    inline constexpr EvenOutOfWorldTag EvenOutOfWorld{};
+
     // Interactions that leave a colour pass whole, by kind, for the classifier's replay counters (Map::CountReplay)
     enum class ReplaySite : uint8
     {

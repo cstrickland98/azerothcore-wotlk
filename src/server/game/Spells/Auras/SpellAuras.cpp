@@ -570,7 +570,7 @@ void Aura::_UnapplyForTarget(Unit* target, Unit* caster, AuraApplication* auraAp
     if (m_spellInfo->IsCooldownStartedOnEvent() && !m_castItemGuid && caster)
     {
         SpellInfo const* spellInfo = m_spellInfo;
-        caster->GetMap()->RunOnOwner(caster, [spellInfo](WorldObject* casterObject)
+        caster->GetMap()->RunOnOwner(caster, Acore::MapThreading::EvenOutOfWorld, [spellInfo](WorldObject* casterObject)
         {
             if (Player* player = casterObject->ToPlayer())
             {
@@ -663,7 +663,7 @@ void Aura::QueueRemoteUnapply(AuraApplication* aurApp, AuraRemoveMode removeMode
         && Acore::MapThreading::Current().map == map && !Acore::MapThreading::CanChange(target);
     ++m_pendingRemoteUnapplies;
     // mt-check: allow MT030 m_pendingRemoteUnapplies keeps this aura; aurApp is freed by DeferDelete after the tick
-    map->RunOnOwner(target, [this, aurApp, removeMode](WorldObject* obj)
+    map->RunOnOwner(target, Acore::MapThreading::EvenOutOfWorld, [this, aurApp, removeMode](WorldObject* obj)
     {
         Unit* unit = obj->ToUnit();
         if (!unit || GetApplicationOfTarget(unit->GetGUID()) != aurApp || aurApp->GetRemoveMode())

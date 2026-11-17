@@ -233,7 +233,7 @@ private:
     void PurgeThreatenedByMeRef(ObjectGuid const& guid);
     // In a colour pass, runs fn on every reference to our owner on the thread allowed to write the reference's
     // threat list (now or after the pass); returns false outside a colour pass, iterate directly then
-    bool ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn);
+    bool ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn, bool evenOutOfWorld = false);
     // written by other units' threat lists; guarded by the owner's link lock (Unit::GetLinkLock)
     std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;
 #ifdef ACORE_MAP_THREAD_CHECKS

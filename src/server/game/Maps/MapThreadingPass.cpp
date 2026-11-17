@@ -329,7 +329,7 @@ void Map::LatchLaneReasons(WorldObject* obj, uint8 mask, uint8 reasons)
     {
         target->ApplyLatchedLaneReasons(mask, reasons);
         FoldSerialControllerRoot(target);
-    }, "Map::LatchLaneReasons" });
+    }, "Map::LatchLaneReasons", true });
 }
 
 void Map::FoldSerialControllerRoot(WorldObject* obj)
@@ -935,7 +935,7 @@ void Map::FinishPass(uint32 shuffleSeed)
         {
             if (op.target.IsEmpty())
                 op.fn(nullptr);
-            else if (WorldObject* obj = FindObjectForDeferredOp(op.target))
+            else if (WorldObject* obj = FindObjectForDeferredOp(op.target); obj && (op.evenOutOfWorld || obj->IsInWorld()))
                 op.fn(obj);
         }
         catch (std::exception const& e)
@@ -963,6 +963,24 @@ void Map::FinishPass(uint32 shuffleSeed)
 
     // Frees what the ops captured, where the local list did; the capacity stays for the next pass
     deferred.clear();
+}
+
+void Map::RunGridTaskForTest(int32 gridX, int32 gridY, std::function<void()> const& body)
+{
+    if (_scratch.empty())
+        _scratch = std::vector<MapWorkerScratch>(1);
+
+    MapWorkerScratch& scratch = _scratch[0];
+    scratch.taskMarks.push_back({ uint32(gridY * MAX_NUMBER_OF_GRIDS + gridX), scratch.deferred.size(),
+        scratch.parkedAdds.Size() });
+    _inColourPass.store(true, std::memory_order_relaxed);
+    {
+        Acore::MapThreading::ScopedColourPass pass(this, Acore::MapThreading::GridColourIndex(gridX, gridY), gridX,
+            gridY);
+        body();
+    }
+    _inColourPass.store(false, std::memory_order_relaxed);
+    FinishPass(0);
 }
 
 void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)

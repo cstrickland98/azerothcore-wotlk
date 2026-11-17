@@ -387,7 +387,7 @@ void TempSummon::RemoveFromWorld()
                 };
 
                 // the summoner can be far, in another task's area: its slot is cleared on its owner
-                GetMap()->RunOnOwner(owner, [clearSlot](WorldObject* target)
+                GetMap()->RunOnOwner(owner, Acore::MapThreading::EvenOutOfWorld, [clearSlot](WorldObject* target)
                 {
                     if (Unit* summoner = target->ToUnit())
                         clearSlot(summoner);
@@ -442,7 +442,7 @@ void Minion::RemoveFromWorld()
         // (m_Controlled, pet/critter guids, UNIT_FIELD_SUMMON, client packets) is updated on its owner. SetMinion
         // only reads this minion, which stays allocated until the remove list is processed after the serial step.
         // mt-check: allow MT030 this minion is freed through DeferDelete, after the end of the pass and of the tick
-        GetMap()->RunOnOwner(owner, [this](WorldObject* target)
+        GetMap()->RunOnOwner(owner, Acore::MapThreading::EvenOutOfWorld, [this](WorldObject* target)
         {
             if (Unit* minionOwner = target->ToUnit())
                 minionOwner->SetMinion(this, false);

@@ -194,7 +194,7 @@ void GameObject::CleanupsBeforeDelete(bool /*finalCleanup*/)
 // owner GUID until then, which also keeps a repeated call (Delete, then RemoveFromWorld) from releasing it twice.
 static void RemoveFromFarOwner(Map* map, Unit* owner, ObjectGuid goGuid, bool fishEscaped)
 {
-    map->RunOnOwner(owner, [goGuid, fishEscaped](WorldObject* target)
+    map->RunOnOwner(owner, Acore::MapThreading::EvenOutOfWorld, [goGuid, fishEscaped](WorldObject* target)
     {
         Unit* ownerUnit = target->ToUnit();
         if (!ownerUnit)
@@ -284,7 +284,7 @@ void GameObject::RemoveFromWorld()
 
         // At the end of a colour pass, as OnGameObjectCreate; the gameobject is found there out of the world
         if (ZoneScript* zoneScript = m_zoneScript)
-            GetMap()->RunOnOwnerAtPassEnd(this, [zoneScript](WorldObject* obj)
+            GetMap()->RunOnOwnerAtPassEnd(this, Acore::MapThreading::EvenOutOfWorld, [zoneScript](WorldObject* obj)
             {
                 if (GameObject* go = obj->ToGameObject())
                     zoneScript->OnGameObjectRemove(go);
@@ -2473,7 +2473,7 @@ void GameObject::EventInform(uint32 eventId)
 
     // A zone script is shared by every grid of its zone: in a colour pass it hears of the event at the end of the pass
     if (ZoneScript* zoneScript = m_zoneScript)
-        Map::RunOnOwnerAtPassEnd(FindMap(), this, [zoneScript, eventId](WorldObject* obj)
+        Map::RunOnOwnerAtPassEnd(FindMap(), this, Acore::MapThreading::EvenOutOfWorld, [zoneScript, eventId](WorldObject* obj)
         {
             zoneScript->ProcessEvent(obj, eventId);
         });

@@ -4101,7 +4101,7 @@ void AuraEffect::HandleAuraModEffectImmunity(AuraApplication const* aurApp, uint
         else
             // The outdoor PvP scripts are shared by every grid of their zone: in a colour pass they hear of the drop
             // at the end of the pass
-            Map::RunOnOwnerAtPassEnd(player->FindMap(), player, [spellId = GetSpellInfo()->Id](WorldObject* obj)
+            Map::RunOnOwnerAtPassEnd(player->FindMap(), player, Acore::MapThreading::EvenOutOfWorld, [spellId = GetSpellInfo()->Id](WorldObject* obj)
             {
                 if (Player* dropper = obj->ToPlayer())
                     sOutdoorPvPMgr->HandleDropFlag(dropper, spellId);
@@ -5815,7 +5815,7 @@ void AuraEffect::HandleBindSight(AuraApplication const* aurApp, uint8 mode, bool
         return;
     }
 
-    target->GetMap()->RunOnOwner(caster, [targetGuid = target->GetGUID(), apply](WorldObject* obj)
+    target->GetMap()->RunOnOwner(caster, Acore::MapThreading::EvenOutOfWorld, [targetGuid = target->GetGUID(), apply](WorldObject* obj)
     {
         if (Player* player = obj->ToPlayer())
             player->SetViewpoint(targetGuid, apply);
@@ -5853,7 +5853,7 @@ void AuraEffect::HandleFarSight(AuraApplication const* aurApp, uint8 mode, bool 
         player->UpdateObjectVisibility(!apply);
     };
 
-    aurApp->GetTarget()->GetMap()->RunOnOwner(caster, farSight);
+    aurApp->GetTarget()->GetMap()->RunOnOwner(caster, Acore::MapThreading::EvenOutOfWorld, farSight);
 }
 
 void AuraEffect::HandleForceReaction(AuraApplication const* aurApp, uint8 mode, bool apply) const

@@ -357,7 +357,7 @@ void Creature::RemoveFromWorld()
 
         // At the end of a colour pass, as OnCreatureCreate; the creature is found there out of the world
         if (ZoneScript* zoneScript = GetZoneScript())
-            GetMap()->RunOnOwnerAtPassEnd(this, [zoneScript](WorldObject* obj)
+            GetMap()->RunOnOwnerAtPassEnd(this, Acore::MapThreading::EvenOutOfWorld, [zoneScript](WorldObject* obj)
             {
                 if (Creature* creature = obj->ToCreature())
                     zoneScript->OnCreatureRemove(creature);
