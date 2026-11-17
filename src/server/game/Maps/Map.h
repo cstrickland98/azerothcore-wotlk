@@ -791,6 +791,8 @@ private:
         uint32 fullTicks{0};
         uint64 serialPlayers{0};                            // summed over the full ticks
         uint64 serialObjects{0};                            // summed over the full ticks
+        double placementReadMs{0.0};                        // BuildGridTasks first sweep, summed over the full ticks
+        double placementPlaceMs{0.0};                       // BuildGridTasks placement sweep, summed likewise
         std::unordered_map<char const*, uint64> queuedBySite;   // see MapWorkerScratch::queuedBySite
     };
 
@@ -880,9 +882,13 @@ private:
         uint8 laneReasons{0};
         bool hasGrid{false};                     // GetObjectGridCoord found gridX and gridY
         bool canFoldIntoRoot{false};             // root and CanFoldInto(obj, root): it can run with root's task
+        bool formationRunsSerially{false};       // Acore::MapThreading::FormationRunsSerially for its leader
     };
 
     [[nodiscard]] static GridPlacement ReadGridPlacement(WorldObject* obj);
+    // ReadGridPlacement of every in-world object of _updatableObjectList into _placedObjects at its index (an empty
+    // placement for one out of the world), on the map's workers when the list is long: the first sweep only reads
+    void ReadObjectPlacements();
     // Notes the placed object's controller root, formation leader and vehicle when one of them, or any unit its vehicle
     // carries, has a serial lane of its own, as NoteSerialLaneGroups would for it: one out of every player's sight
     // drops off the update list, so the first sweep never reaches it, while a summon that runs with it stays on the

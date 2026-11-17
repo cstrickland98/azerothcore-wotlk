@@ -387,7 +387,48 @@ Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
     placement.hasGrid = GetObjectGridCoord(obj, placement.gridX, placement.gridY);
     placement.laneReasons = obj->GetLaneReasons();
     placement.canFoldIntoRoot = placement.root && CanFoldInto(obj, placement.root);
+    // Leader and members read each other's movement and unit state, so members run with the leader's task; a member
+    // out of its reach, or a leader or member in a controller group, runs the whole formation serially
+    if (Unit const* leader = placement.formationLeader)
+        placement.formationRunsSerially = Acore::MapThreading::FormationRunsSerially(
+            FindControllerRoot(leader) != nullptr, placement.root != nullptr, CanFoldInto(obj, leader));
     return placement;
+}
+
+void Map::ReadObjectPlacements()
+{
+    // Reads only: nothing changes these objects while the tasks are built, so the workers can share the list. Each
+    // result lands at its object's index, so the sweeps after it see the order one thread would.
+    std::size_t const count = _updatableObjectList.size();
+    _placedObjects.resize(count);
+    auto const readRange = [this](std::size_t begin, std::size_t end)
+    {
+        for (std::size_t i = begin; i < end; ++i)
+        {
+            WorldObject* const obj = _updatableObjectList[i];
+            _placedObjects[i] = obj->IsInWorld() ? ReadGridPlacement(obj) : GridPlacement();
+        }
+    };
+
+    constexpr std::size_t Chunk = 512;
+    if (!_workerPool || _degraded || count < 4 * Chunk)
+    {
+        readRange(0, count);
+        return;
+    }
+
+    std::atomic<std::size_t> next{0};
+    _workerPool->Run([&next, count, &readRange](uint32 /*workerIndex*/)
+    {
+        for (;;)
+        {
+            std::size_t const begin = next.fetch_add(Chunk, std::memory_order_relaxed);
+            if (begin >= count)
+                break;
+
+            readRange(begin, std::min(begin + Chunk, count));
+        }
+    });
 }
 
 bool Map::HasFarControlledUnit(Player const* player) const
@@ -505,6 +546,8 @@ void Map::BuildGridTasks(bool fullTick)
     // A controller group, formation or vehicle with a member in the serial lane runs serially as a whole, so it is
     // found before any member is placed. The tasks are built before the first pass, so the folded lanes take effect at
     // a pass boundary. Between full ticks only players update, with the lanes the last full tick gave them.
+    std::chrono::steady_clock::time_point const sweepStart = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point placeStart = sweepStart;
     if (fullTick)
     {
         _serialLaneGroups.clear();
@@ -524,24 +567,22 @@ void Map::BuildGridTasks(bool fullTick)
             NoteSerialLaneLeaders(placement);
         }
 
-        for (WorldObject* obj : _updatableObjectList)
+        ReadObjectPlacements();
+        for (GridPlacement const& placement : _placedObjects)
         {
-            if (!obj->IsInWorld())
+            if (!placement.obj)
                 continue;
 
-            GridPlacement const& placement = _placedObjects.emplace_back(ReadGridPlacement(obj));
             if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
-                NoteSerialLaneGroups(obj);
+                NoteSerialLaneGroups(placement.obj);
 
             NoteSerialLaneLeaders(placement);
-
-            // Leader and members read each other's movement and unit state, so members run with the leader's task;
-            // a member out of its reach, or a leader or member in a controller group, runs the whole formation serially
-            if (Unit const* leader = placement.formationLeader)
-                if (Acore::MapThreading::FormationRunsSerially(FindControllerRoot(leader) != nullptr,
-                        placement.root != nullptr, CanFoldInto(obj, leader)))
-                    _serialLaneGroups.insert(placement.formation);
+            if (placement.formationRunsSerially)
+                _serialLaneGroups.insert(placement.formation);
         }
+
+        placeStart = std::chrono::steady_clock::now();
+        _threadingStats.placementReadMs += std::chrono::duration<double, std::milli>(placeStart - sweepStart).count();
     }
 
     auto const placePlayer = [this, fullTick](Player* player, MapGridTask* task)
@@ -588,6 +629,9 @@ void Map::BuildGridTasks(bool fullTick)
         {
             // Transports have a lane of their own (Acore::MapThreading::LANE_TRANSPORT)
             WorldObject* const obj = placement.obj;
+            if (!obj)
+                continue;
+
             MapGridTask* task = PlaceObject(placement, placement.root ? placement.root : placement.formationLeader);
             if (task)
             {
@@ -605,6 +649,8 @@ void Map::BuildGridTasks(bool fullTick)
         }
 
         ++_threadingStats.fullTicks;
+        _threadingStats.placementPlaceMs += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - placeStart).count();
         if (_classifier)
             ++_classifierStats.fullTicks;
     }
@@ -1321,13 +1367,14 @@ void Map::LogThreadingStats()
 
     LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, colour pass ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
         "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players ({} alliance, "
-        "{} horde), serial per full tick {:.1f} players and {:.1f} objects, deferred ops {} (most from: {}), grid "
-        "loads deferred {}, violations: {}",
+        "{} horde), serial per full tick {:.1f} players and {:.1f} objects, task placement ms/full tick read {:.2f} "
+        "place {:.2f}, deferred ops {} (most from: {}), grid loads deferred {}, violations: {}",
         GetId(), _threadsPerMap, stats.ticks,
         stats.passMs[0] / ticks, stats.passMs[1] / ticks, stats.passMs[2] / ticks, stats.passMs[3] / ticks,
         stats.serialMs / ticks, stats.heaviestTaskMs, stats.heaviestTaskX, stats.heaviestTaskY,
         stats.heaviestTaskPlayers, stats.heaviestTaskAlliance, stats.heaviestTaskPlayers - stats.heaviestTaskAlliance,
-        stats.serialPlayers / fullTicks, stats.serialObjects / fullTicks, stats.deferredOps,
+        stats.serialPlayers / fullTicks, stats.serialObjects / fullTicks, stats.placementReadMs / fullTicks,
+        stats.placementPlaceMs / fullTicks, stats.deferredOps,
         topSites.empty() ? "none" : topSites, stats.gridLoadsDeferred, violations.summary);
 
     LogPassMetrics(violations);
