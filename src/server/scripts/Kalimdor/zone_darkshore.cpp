@@ -487,13 +487,8 @@ public:
                 switch (_events.ExecuteEvent())
                 {
                     case EVENT_CHECK_FOLLOWING:
-                        // The player's position is read through its published fields: a player that far may be
-                        // moving on another thread when the map updates on several threads
                         Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID);
-                        if (!player
-                            || me->GetDistance2d(player->GetPublishedPositionX(), player->GetPublishedPositionY()) > 100.0f
-                            || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE
-                            || player->GetQuestStatus(QUEST_PLAGUED_LANDS) == QUEST_STATUS_NONE)
+                        if (!player || me->GetDistance2d(player) > 100.0f || me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE || player->GetQuestStatus(QUEST_PLAGUED_LANDS) == QUEST_STATUS_NONE)
                         {
                             me->DespawnOrUnsummon();
                         }

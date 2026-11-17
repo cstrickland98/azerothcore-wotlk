@@ -1649,12 +1649,12 @@ namespace
             "changes only itself (faction, quest-giver flag, evade); reads the emoting or questing player's quest status",
             "review:npc_chicken_cluckAI and its quest hooks write only me", "912541dea" },
         NamedScriptAllowEntry{ "npc_air_force_bots", NamedScriptKind::Creature, AllowScope::OwnedArea,
-            "MoveInLineOfSight only notes the intruder on the bot; UpdateAI summons a guard (no script) at its own "
-            "place, finds the noted players within 50 yd and orders its guard only from the next update on and while "
-            "it stands within 100 yd: a summon that close runs in the bot's grid task, a farther one is read only "
-            "through its published position",
-            "review:MoveInLineOfSight writes only Intruders; UpdateAI casts and starts attacks through a guard within "
-            "reach", "675b71c68" },
+            "MoveInLineOfSight (run on the bot's owner) summons a guard (no script) at its own place; the guard's "
+            "mark cast goes through Unit::CastSpell and its attack through Unit::AIAttackStartIfIdle, both of which "
+            "run on the guard's owner; reads the guard's alive state, a stale answer costs one extra or skipped "
+            "summon",
+            "review:MoveInLineOfSight writes only SpawnedGUID and SpawnAssoc; the guard is changed only through "
+            "owner-routed core calls", "41cc52fe0" },
         NamedScriptAllowEntry{ "npc_infernal_attacker", NamedScriptKind::Creature, AllowScope::Self,
             "changes only itself (display id, flags, random move); its caster learns of its death as its summoner",
             "review:Reset, SpellHit and UpdateAI write only me; no JustDied since 793515371", "793515371" },
@@ -1680,14 +1680,14 @@ namespace
             "0b034845f" },
         NamedScriptAllowEntry{ "npc_rabid_thistle_bear", NamedScriptKind::Creature, AllowScope::AnyDistance,
             "changes only itself (entry, faction, follow, despawn); a trap within 5 yd credits the trap's owner, who "
-            "can be far, on its owner; the follow check reads that player's published position and its quest status "
-            "only within 100 yd",
-            "review:SpellHit and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner", "0b034845f" },
+            "can be far, on its owner; the follow check reads that player's distance (GetDistance2d, relaxed position "
+            "loads) and its quest status only within 100 yd",
+            "review:SpellHit and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner", "41cc52fe0" },
         NamedScriptAllowEntry{ "npc_mature_netherwing_drake", NamedScriptKind::Creature, AllowScope::AnyDistance,
             "changes only itself and the eaten carcass within 10 yd; looks for the carcass around its player only "
-            "within 50 yd (published position) and credits that player on its owner",
+            "within 50 yd (GetDistance2d, relaxed position loads) and credits that player on its owner",
             "review:SpellHit, MovementInform and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner",
-            "b04f03916" },
+            "41cc52fe0" },
         NamedScriptAllowEntry{ "go_flames", NamedScriptKind::GameObject, AllowScope::OwnedArea,
             "every 3 s finds players within 0.3 yd and summons a world trigger (no script) at one of them, which "
             "casts Flames on itself",

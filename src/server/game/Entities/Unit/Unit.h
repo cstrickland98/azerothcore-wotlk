@@ -969,6 +969,8 @@ public:
     // Tells this unit's AI to start attacking victim (UnitAI::AttackStart), from another unit's update. A unit in
     // another task's area during a colour pass is told at the end of the pass, if both are still there.
     void AIAttackStart(Unit* victim);
+    // AIAttackStart, only if this unit has no victim when its AI is told
+    void AIAttackStartIfIdle(Unit* victim);
     // Tells this unit's AI that summon reached a point of its movement (UnitAI::SummonMovementInform), from the
     // summon's update. A unit the running colour-pass task may not change (another task's area, or the serial lane) is
     // told at the end of the pass, if both are still there.

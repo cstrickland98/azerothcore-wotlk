@@ -7793,6 +7793,17 @@ void Unit::AIAttackStart(Unit* victim)
     });
 }
 
+void Unit::AIAttackStartIfIdle(Unit* victim)
+{
+    Map::RunOnOwner(FindMap(), this, victim, [](WorldObject* obj, WorldObject* victimObj)
+    {
+        Unit* unit = obj->ToUnit();
+        Unit* deferredVictim = victimObj ? victimObj->ToUnit() : nullptr;
+        if (UnitAI* ai = unit ? unit->GetAI() : nullptr; ai && deferredVictim && !unit->GetVictim())
+            ai->AttackStart(deferredVictim);
+    });
+}
+
 void Unit::AISummonMovementInform(Creature* summon, uint32 motionType, uint32 point)
 {
     Map::RunOnOwner(FindMap(), this, summon, [motionType, point](WorldObject* obj, WorldObject* summonObj)

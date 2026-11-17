@@ -317,12 +317,9 @@ public:
                 {
                     if (bCanEat && !bIsEating)
                     {
-                        // The drake looks for the carcass around the player only while the player is near it. A
-                        // farther player may be moving on another thread when the map updates on several threads,
-                        // so its position is read through its published fields.
+                        // The drake looks for the carcass around the player only while the player is near it
                         Unit* unit = ObjectAccessor::GetUnit(*me, uiPlayerGUID);
-                        if (unit && me->GetDistance2d(unit->GetPublishedPositionX(), unit->GetPublishedPositionY())
-                                <= CARCASS_PLAYER_RANGE)
+                        if (unit && me->GetDistance2d(unit) <= CARCASS_PLAYER_RANGE)
                         {
                             if (GameObject* go = unit->FindNearestGameObject(GO_CARCASS, 10))
                             {

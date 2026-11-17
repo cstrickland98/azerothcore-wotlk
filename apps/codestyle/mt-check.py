@@ -144,7 +144,8 @@ ASYNC_CALLS = DEFERRED_CALLS + ('AddEvent', 'AddCallback', 'WithCallback', 'With
 
 # MT080: the map-threading API, which scripts must not use.
 THREADING_API = ('RunOnOwner', 'CanChange', 'AtPassEnd', 'AtTickEnd', 'InColourPass', 'IsPositionWritable',
-                 'CanReadContainers', 'RunInSerialLane', 'ACORE_ASSERT_OWNED')
+                 'CanReadContainers', 'RunInSerialLane', 'ACORE_ASSERT_OWNED', 'UpdatesInColourPasses',
+                 'GetPassScratch', 'FindObjectForDeferredOp', r'GetPublished\w*')
 threading_api_regex = re.compile(r'\b(' + '|'.join(THREADING_API) + r')\b|\b(MapThreading)\s*::')
 threading_include_regex = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<](MapThreading\w*\.h)[">]', re.MULTILINE)
 
@@ -174,7 +175,8 @@ HINTS = {
     'MT060': 'give every allowlist entry a reason, evidence (stress:<commit>:<summary>, a test name, '
              'or review:<reason>) and the commit it was certified at',
     'MT070': "read other bots through the bot view, or send them work with PostToBot",
-    'MT080': 'scripts do not use the map-threading API; the core handles ownership for them',
+    'MT080': 'scripts do not use the map-threading API (queues, pass state, published reads); the core handles '
+             'ownership for them: move the logic into a core helper',
     'MT090': 'walk group members through LockedMembers(), or under group->GetLock()',
     'MT100': 'change other objects through RunOnOwner',
 }
