@@ -315,13 +315,12 @@ namespace
         return false;
     }
 
-    // The leader of the formation obj follows in, nullptr for a leader or a creature in no formation
-    Unit const* FindFormationLeader(WorldObject const* obj)
+    // The leader of formation, obj's formation (FindFormation), when obj follows it; nullptr for a leader or a
+    // creature in no formation
+    Unit const* FindFormationLeader(WorldObject const* obj, CreatureGroup const* formation)
     {
-        Creature const* const creature = obj->ToCreature();
-        CreatureGroup const* const formation = FindFormation(obj);
         Creature const* const leader = formation ? formation->GetLeader() : nullptr;
-        return leader && leader != creature && leader->IsInWorld() ? leader : nullptr;
+        return leader && leader != obj && leader->IsInWorld() ? leader : nullptr;
     }
 
     // Whether obj can run with root's grid task: in root's grid, or in its owned area far enough inside for obj's own
@@ -407,8 +406,8 @@ Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
     GridPlacement placement;
     placement.obj = obj;
     placement.root = FindControllerRoot(obj);
-    placement.formationLeader = FindFormationLeader(obj);
     placement.formation = FindFormation(obj);
+    placement.formationLeader = FindFormationLeader(obj, placement.formation);
     placement.vehicleRoot = FindVehicleRoot(obj);
     placement.hasGrid = GetObjectGridCoord(obj, placement.gridX, placement.gridY);
     placement.laneReasons = obj->GetLaneReasons();
