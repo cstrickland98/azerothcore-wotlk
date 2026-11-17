@@ -37,6 +37,7 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+#include <vector>
 
 class Creature;
 class Unit;
@@ -140,11 +141,21 @@ public:
     bool IsThreateningTo(ObjectGuid const& who, bool includeOffline = false) const;
     // is there a threat list entry on who's threat list for this.owner?
     bool IsThreateningTo(Unit const* who, bool includeOffline = false) const;
+    // The references on others' threat lists to our owner, in place. Other units' threat lists add and remove them
+    // while the owner's map runs a colour pass, so only outside one (asserted in checks builds); GetThreatenedByMe
+    // is safe in both.
 #ifdef ACORE_MAP_THREAD_CHECKS
-    Acore::WalkedRefs<std::unordered_map<ObjectGuid, ThreatReference*>> GetThreatenedByMeList() const { return { _threatenedByMe, _threatenedByMeWalks }; }
+    Acore::WalkedRefs<std::unordered_map<ObjectGuid, ThreatReference*>> GetThreatenedByMeList() const;
 #else
     auto const& GetThreatenedByMeList() const { return _threatenedByMe; }
 #endif
+    struct ThreatenedByMeEntry
+    {
+        Creature* owner;                                    // has our owner on its threat list
+        float threat;                                       // our owner's threat on that list
+    };
+    // The units with our owner on their threat list and that threat, copied under the owner's link lock
+    std::vector<ThreatenedByMeEntry> GetThreatenedByMe() const;
 
     // Notify the ThreatManager that its owner may now be suppressed on others' threat lists
     void EvaluateSuppressed(bool canExpire = false);
@@ -234,7 +245,10 @@ private:
     // In a colour pass, runs fn on every reference to our owner on the thread allowed to write the reference's
     // threat list (now or after the pass); returns false outside a colour pass, iterate directly then
     bool ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn, bool evenOutOfWorld = false);
-    // written by other units' threat lists; guarded by the owner's link lock (Unit::GetLinkLock)
+    // Written by other units' threat lists, which may run on other threads: while the owner's map runs a colour
+    // pass, every access holds the owner's link lock (Unit::GetLinkLock). The one member of the threat links not
+    // changed only by its owner. The references' own fields are written by their list's owner without that lock, so
+    // a read through them here (IsAvailable, GetThreat) may see a value from before or after that owner's update.
     std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;
 #ifdef ACORE_MAP_THREAD_CHECKS
     // walks running over _threatenedByMe through GetThreatenedByMeList (see WalkedRefs)

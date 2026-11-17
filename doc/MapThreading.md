@@ -217,6 +217,7 @@ one thread per map each runs in place, as upstream.
 | read another unit's auras, threat list, current spell or other containers | only when `CanReadContainers(unit)`; otherwise a published scalar such as `GetCurrentSpellIdRelaxed()`, or do the work in `RunOnOwner` |
 | add a container or object pointer member to a game object, Map, Group, Guild or manager | owner-only with `ACORE_ASSERT_OWNED(this)` in every mutator, or `Acore::Synchronized<T>` (MT010) |
 | iterate a container that several tasks write | `auto locked = member.Lock();` and iterate `locked`; no game code while it is held |
+| walk the units that have a unit on their threat list | `GetThreatMgr().GetThreatenedByMe()`, a copy made under the unit's link lock; `GetThreatenedByMeList()` only outside a colour pass (asserted). Other units' threat lists add and remove these references from their own tasks, so this map is the one threat link guarded by a lock rather than owner-only; the threat and online state read through it may be one update old |
 | add a static or a `mutable` member of a shared template | `Acore::Synchronized<T>`, written only on the world thread outside map updates, or moved into an object; in scripts, into the AI class (MT020) |
 | walk a group's members | `group->LockedMembers()`, then resolve each GUID; never call game code under `GetLock()` (MT090) |
 | call a `WorldSession::Handle*` handler from outside `Handlers/` | queue the packet for the session, or `RunInSerialLane` in the module (MT050) |

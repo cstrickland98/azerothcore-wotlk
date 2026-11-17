@@ -493,11 +493,8 @@ bool Vehicle::AddPassenger(Unit* unit, int8 seatId)
 
         // Put the vehicle in combat with anything that was threatening the passenger; the threat itself stays on the passenger
         // (owners collected first: AddThreat's combat hooks can end the passenger's threat refs)
-        std::vector<Unit*> threatOwners;
-        for (auto const& [guid, threatRef] : unit->GetThreatMgr().GetThreatenedByMeList())
-            threatOwners.push_back(threatRef->GetOwner());
-        for (Unit* threatOwner : threatOwners)
-            threatOwner->GetThreatMgr().AddThreat(_me, 0.0f, nullptr, true, true);
+        for (ThreatManager::ThreatenedByMeEntry const& entry : unit->GetThreatMgr().GetThreatenedByMe())
+            entry.owner->GetThreatMgr().AddThreat(_me, 0.0f, nullptr, true, true);
 
         if (_me->IsCreature())
         {

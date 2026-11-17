@@ -367,6 +367,25 @@ std::vector<ThreatReference*> ThreatManager::GetModifiableThreatList()
     return list;
 }
 
+#ifdef ACORE_MAP_THREAD_CHECKS
+Acore::WalkedRefs<std::unordered_map<ObjectGuid, ThreatReference*>> ThreatManager::GetThreatenedByMeList() const
+{
+    ASSERT(!_owner->IsLinkLockNeeded(), "Threatened-by-me list of %s walked in place during a colour pass; use "
+        "GetThreatenedByMe", _owner->GetGUID().ToString().c_str());
+    return { _threatenedByMe, _threatenedByMeWalks };
+}
+#endif
+
+std::vector<ThreatManager::ThreatenedByMeEntry> ThreatManager::GetThreatenedByMe() const
+{
+    std::vector<ThreatenedByMeEntry> entries;
+    std::unique_lock<std::mutex> const lock = LockLinksIfNeeded(_owner);
+    entries.reserve(_threatenedByMe.size());
+    for (auto const& pair : _threatenedByMe)
+        entries.push_back({ pair.second->GetOwner(), pair.second->GetThreat() });
+    return entries;
+}
+
 bool ThreatManager::IsThreateningAnyone(bool includeOffline) const
 {
     std::unique_lock<std::mutex> const lock = LockLinksIfNeeded(_owner);
@@ -829,12 +848,13 @@ void ThreatManager::ForwardThreatForAssistingMe(Unit* assistant, float baseAmoun
 {
     if (spell && spell->HasAttribute(SPELL_ATTR1_NO_THREAT)) // shortcut, none of the calls would do anything
         return;
-    if (_threatenedByMe.empty())
-        return;
 
     std::vector<Creature*> canBeThreatened, cannotBeThreatened;
     {
         std::unique_lock<std::mutex> const lock = LockLinksIfNeeded(_owner);
+        if (_threatenedByMe.empty())
+            return;
+
         for (auto const& pair : _threatenedByMe)
         {
             Creature* owner = pair.second->GetOwner();

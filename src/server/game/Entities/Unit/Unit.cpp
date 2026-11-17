@@ -12089,7 +12089,7 @@ Unit* Creature::SelectVictim()
     // end the bidirectional combat reference and remove us from their threat list,
     // causing them to lose their target (e.g. an NPC fighting a guardian whose
     // CanAIAttack rejects the NPC).
-    if (!m_threatManager.GetThreatenedByMeList().empty())
+    if (m_threatManager.IsThreateningAnyone(true))
         return nullptr;
 
     if (GetVehicle())
