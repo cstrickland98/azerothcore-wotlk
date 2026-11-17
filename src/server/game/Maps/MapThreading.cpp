@@ -228,6 +228,7 @@ namespace
 
     std::atomic<uint32> MapUpdatesRunning{0};       // see Acore::MapThreading::IsMapUpdateRunning
     thread_local bool InFreeStep = false;           // see Acore::MapThreading::InDrainFreeStep
+    std::atomic<uint32> WorldDrains{0};             // see Acore::MapThreading::GetWorldDrainCount
     std::atomic<uint16> LastTaskToken{0};           // see Acore::MapThreading::NewTaskToken
     std::atomic<uint32> LastUpdateTick{0};          // see Acore::MapThreading::NewUpdateTick
     thread_local bool PairLockedWrite = false;      // see Acore::MapThreading::ScopedPairLockedWrite
@@ -925,6 +926,22 @@ bool Acore::MapThreading::IsMapUpdateRunning()
 bool Acore::MapThreading::InDrainFreeStep()
 {
     return InFreeStep;
+}
+
+uint32 Acore::MapThreading::GetWorldDrainCount()
+{
+    return WorldDrains.load(std::memory_order_relaxed);
+}
+
+void Acore::MapThreading::CountWorldDrain()
+{
+    WorldDrains.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Acore::MapThreading::CheckSameTick(uint32 drainCount)
+{
+    ASSERT(drainCount == GetWorldDrainCount(), "A TickBound pointer was used after the tick that captured it ended "
+        "(%u world drain(s) later)", GetWorldDrainCount() - drainCount);
 }
 
 void Acore::MapThreading::ReleaseRetired(RetireList& list)

@@ -5649,8 +5649,9 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
             continue;
         }
 
-        // mt-check: allow MT030 this unit is freed through DeferDelete (retire list or world drain), after the pass
-        map->RunOnOwner(ownerGuid, Acore::MapThreading::EvenOutOfWorld, [this, spellId, casterGuid = GetGUID()](WorldObject* target)
+        // this unit is freed through DeferDelete (retire list or world drain), after the tick
+        map->RunOnOwner(ownerGuid, Acore::MapThreading::EvenOutOfWorld,
+            [caster = Acore::MapThreading::TickBound(this), spellId, casterGuid = GetGUID()](WorldObject* target)
         {
             Unit* owner = target->ToUnit();
             if (!owner)
@@ -5662,7 +5663,7 @@ void Unit::RemoveSingleCastAurasIf(std::function<bool(Aura const*)> const& pred)
 
             // a newer aura of the same spell may have replaced the one we unregistered: drop that one from the
             // list too, and remove without UnregisterSingleTarget (the caster may be out of the world by now)
-            RemoveSingleCastAura(ownedAura);
+            caster->RemoveSingleCastAura(ownedAura);
             ownedAura->SetIsSingleTarget(false);
             ownedAura->Remove();
         });

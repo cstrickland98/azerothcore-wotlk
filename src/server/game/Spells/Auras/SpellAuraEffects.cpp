@@ -965,8 +965,10 @@ void AuraEffect::Update(uint32 diff, Unit* caster)
                     // mt-check: allow MT030 the held aura keeps aurEff and aurApp alive until this ran
                     map->AtPassEnd([map, aurEff = this, aurApp, targetGuid = target->GetGUID()]()
                     {
+                        // the application is still the aura's on that target: not removed and replaced meanwhile
                         WorldObject* obj = map->FindObjectForDeferredOp(targetGuid);
-                        if (obj && obj->IsInWorld() && obj == aurApp->GetTarget())
+                        if (obj && obj->IsInWorld() && obj == aurApp->GetTarget()
+                            && aurEff->GetBase()->GetApplicationOfTarget(targetGuid) == aurApp)
                             aurEff->PeriodicTick(aurApp, aurEff->GetCaster());
 
                         aurEff->GetBase()->ReleaseDeferredTick();

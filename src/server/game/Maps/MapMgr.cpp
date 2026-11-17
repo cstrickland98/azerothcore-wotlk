@@ -806,6 +806,8 @@ void MapMgr::ForgetRetiringMap(Map* map)
 
 void MapMgr::RunWorldDrain()
 {
+    Acore::MapThreading::CountWorldDrain();
+
     Acore::MapThreading::RetireList drain;
     {
         std::lock_guard<std::mutex> guard(_worldDrainLock);

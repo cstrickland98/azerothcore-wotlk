@@ -332,3 +332,17 @@ TEST_F(DeferDeleteTest, MapFreedItsListBeforeTickEnd_NotDrainedAgain)
 }
 
 } // namespace
+
+// The end of a tick is one world drain: a TickBound pointer captured before it is used before it
+TEST_F(DeferDeleteTest, TickEnd_CountsOneWorldDrain)
+{
+    uint32 const before = Acore::MapThreading::GetWorldDrainCount();
+    sMapMgr->SetMapsUpdatingForTest(true);
+    int value = 7;
+    Acore::MapThreading::TickBound<int> const bound(&value);
+    EXPECT_EQ(bound.Get(), &value);
+    EXPECT_EQ(Acore::MapThreading::GetWorldDrainCount(), before);
+
+    sMapMgr->SetMapsUpdatingForTest(false);
+    EXPECT_EQ(Acore::MapThreading::GetWorldDrainCount(), before + 1);
+}

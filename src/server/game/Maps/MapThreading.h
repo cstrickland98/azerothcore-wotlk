@@ -462,6 +462,45 @@ namespace Acore::MapThreading
     // Whether the calling thread is running the free step of a retire list or of the world drain
     bool InDrainFreeStep();
 
+    // The world drains so far (MapMgr::RunWorldDrain, the end of a tick): the point where the objects DeferDelete
+    // queued during the tick are freed. CountWorldDrain is called by the drain only.
+    uint32 GetWorldDrainCount();
+    void CountWorldDrain();
+    // Asserts that no world drain ran since drainCount was read; the check of TickBound
+    void CheckSameTick(uint32 drainCount);
+
+    // A pointer that queued work captures and uses later in the same tick (at the end of the pass or of the tick), to
+    // an object freed only after the tick: through DeferDelete, or a player or session by the world drain. A plain
+    // pointer in release builds; in checks builds every use asserts that the tick that captured it has not ended.
+    // Captured as `[owner = Acore::MapThreading::TickBound(this)]`; mt-check (MT030) accepts it.
+    template<class T>
+    class TickBound
+    {
+    public:
+        explicit TickBound(T* ptr) : _ptr(ptr)
+#ifdef ACORE_MAP_THREAD_CHECKS
+            , _drainCount(GetWorldDrainCount())
+#endif
+        {
+        }
+
+        [[nodiscard]] T* Get() const
+        {
+#ifdef ACORE_MAP_THREAD_CHECKS
+            CheckSameTick(_drainCount);
+#endif
+            return _ptr;
+        }
+        T* operator->() const { return Get(); }
+        operator T*() const { return Get(); }
+
+    private:
+        T* _ptr;
+#ifdef ACORE_MAP_THREAD_CHECKS
+        uint32 _drainCount;
+#endif
+    };
+
     // Frees list now when no map update runs (or when called from a free step), otherwise hands it to the world drain.
     // For a map destroyed with objects still on its retire list.
     void ReleaseRetired(RetireList& list);
