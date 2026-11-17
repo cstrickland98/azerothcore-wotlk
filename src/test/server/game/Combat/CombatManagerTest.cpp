@@ -277,9 +277,9 @@ TEST_F(CombatManagerIntegrationTest, EndCombat_SingleReference_KeepsOthers)
     EXPECT_TRUE(_creatureA->TestGetCombatMgr().IsInCombatWith(creatureC));
 
     // End only the reference with B
-    auto const& refs = _creatureA->TestGetCombatMgr().GetPvECombatRefs();
+    // the map view is dropped before EndCombat: checks builds assert on a change while it is walked
     CombatReference* refToEnd = nullptr;
-    for (auto const& pair : refs)
+    for (auto const& pair : _creatureA->TestGetCombatMgr().GetPvECombatRefs())
         if (pair.second->GetOther(_creatureA) == _creatureB)
             refToEnd = pair.second;
 
@@ -303,10 +303,9 @@ TEST_F(CombatManagerIntegrationTest, EndCombat_AlsoClearsThreatForThatRef)
     EXPECT_TRUE(_creatureA->TestGetCombatMgr().IsInCombatWith(_creatureB));
 
     // End the combat reference directly
-    auto const& refs = _creatureA->TestGetCombatMgr().GetPvECombatRefs();
-    ASSERT_FALSE(refs.empty());
-    auto it = refs.begin();
-    it->second->EndCombat();
+    ASSERT_FALSE(_creatureA->TestGetCombatMgr().GetPvECombatRefs().empty());
+    CombatReference* ref = _creatureA->TestGetCombatMgr().GetPvECombatRefs().begin()->second;
+    ref->EndCombat();
 
     // Both combat and threat should be cleared
     EXPECT_FALSE(_creatureA->TestGetCombatMgr().IsInCombatWith(_creatureB));
@@ -318,9 +317,9 @@ TEST_F(CombatManagerIntegrationTest, EndCombat_BidirectionalCleanup)
     _creatureA->TestGetCombatMgr().SetInCombatWith(_creatureB);
 
     // End from A's side
-    auto const& refs = _creatureA->TestGetCombatMgr().GetPvECombatRefs();
-    ASSERT_FALSE(refs.empty());
-    refs.begin()->second->EndCombat();
+    ASSERT_FALSE(_creatureA->TestGetCombatMgr().GetPvECombatRefs().empty());
+    CombatReference* ref = _creatureA->TestGetCombatMgr().GetPvECombatRefs().begin()->second;
+    ref->EndCombat();
 
     // Both sides should be cleaned up
     EXPECT_FALSE(_creatureA->TestGetCombatMgr().HasCombat());
@@ -1270,15 +1269,12 @@ TEST_F(CombatManagerIntegrationTest, MultipleRefs_IndependentLifecycle)
     EXPECT_TRUE(_creatureA->TestGetCombatMgr().IsInCombatWith(creatureD));
 
     // End combat with C only
-    auto const& refs = _creatureA->TestGetCombatMgr().GetPvECombatRefs();
-    for (auto const& pair : refs)
-    {
+    CombatReference* refToEnd = nullptr;
+    for (auto const& pair : _creatureA->TestGetCombatMgr().GetPvECombatRefs())
         if (pair.second->GetOther(_creatureA) == creatureC)
-        {
-            pair.second->EndCombat();
-            break;
-        }
-    }
+            refToEnd = pair.second;
+    ASSERT_NE(refToEnd, nullptr);
+    refToEnd->EndCombat();
 
     EXPECT_TRUE(_creatureA->TestGetCombatMgr().IsInCombatWith(_creatureB));
     EXPECT_FALSE(_creatureA->TestGetCombatMgr().IsInCombatWith(creatureC));
