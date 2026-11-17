@@ -35,6 +35,7 @@
 #include "ObjectGuid.h"
 #include "PathGenerator.h"
 #include "Position.h"
+#include "ProtectionTags.h"
 #include "SharedDefines.h"
 #include "SpawnData.h"
 #include "Timer.h"
@@ -792,6 +793,9 @@ private:
         uint64 serialPlayers{0};                            // summed over the full ticks
         uint64 serialObjects{0};                            // summed over the full ticks
         double placementReadMs{0.0};                        // BuildGridTasks first sweep, summed over the full ticks
+        double placementPlayersMs{0.0};                     // its parts, summed likewise: reading the players,
+        double placementObjectsMs{0.0};                     // reading the updatable objects,
+        double placementNotesMs{0.0};                       // and noting the serial groups
         double placementPlaceMs{0.0};                       // BuildGridTasks placement sweep, summed likewise
         std::unordered_map<char const*, uint64> queuedBySite;   // see MapWorkerScratch::queuedBySite
     };
@@ -886,9 +890,25 @@ private:
     };
 
     [[nodiscard]] static GridPlacement ReadGridPlacement(WorldObject* obj);
-    // ReadGridPlacement of every in-world object of _updatableObjectList into _placedObjects at its index (an empty
-    // placement for one out of the world), on the map's workers when the list is long: the first sweep only reads
-    void ReadObjectPlacements();
+    // ReadGridPlacement of every in-world object of sources into placements at its index (an empty placement for one
+    // out of the world), on the map's workers when the list is long: the first sweep only reads. noted gets the
+    // indices of the placements NotePlacement has work for, in index order.
+    void ReadPlacements(std::vector<WorldObject*> const& sources, std::vector<GridPlacement>& placements,
+        std::vector<uint32>& noted);
+    // Whether NotePlacement changes anything for the placement: a serial lane of its own, a controller root, a
+    // formation leader or a vehicle. Most objects have none of these.
+    [[nodiscard]] static bool NeedsSerialNotes(GridPlacement const& placement);
+    // The serial groups and vehicles one placement adds (NoteSerialLaneGroups, NoteSerialLaneLeaders, a formation
+    // that runs serially)
+    void NotePlacement(GridPlacement const& placement);
+    // Adds a controller group root or formation to _serialLaneGroups and its bit to _serialGroupFilter
+    void NoteSerialGroup(void const* group);
+    // Whether group is in _serialLaneGroups; the filter answers most misses without hashing
+    [[nodiscard]] bool IsSerialGroup(void const* group) const;
+#ifdef ACORE_MAP_THREAD_CHECKS
+    // Notes every placement again, as before NeedsSerialNotes, and logs a difference from the noted subset's result
+    void CheckSerialNotes();
+#endif
     // Notes the placed object's controller root, formation leader and vehicle when one of them, or any unit its vehicle
     // carries, has a serial lane of its own, as NoteSerialLaneGroups would for it: one out of every player's sight
     // drops off the update list, so the first sweep never reaches it, while a summon that runs with it stays on the
@@ -1107,6 +1127,15 @@ private:
     std::vector<GridPlacement> _placedPlayers;
     // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
     std::vector<GridPlacement> _placedObjects;
+    // The in-world players the first sweep reads, and the indices of the placements it notes (ReadPlacements); the
+    // workers fill one index list per chunk
+    ACORE_SERIAL_ONLY std::vector<WorldObject*> _placementPlayers;
+    ACORE_SERIAL_ONLY std::vector<uint32> _notedPlayers;
+    ACORE_SERIAL_ONLY std::vector<uint32> _notedObjects;
+    // mt-check: allow MT010 sized by the map's update thread; during the read each worker fills only its own chunk's
+    std::vector<std::vector<uint32>> _placementChunkNotes;
+    // A bit per hashed group pointer of _serialLaneGroups (IsSerialGroup)
+    std::bitset<4096> _serialGroupFilter;
     std::vector<WorldObject*> _updatableRemovals;
     std::unordered_map<ObjectGuid, WorldObject*> _removedThisTick;   // see FindObjectForDeferredOp
     std::mutex _retiredLock;

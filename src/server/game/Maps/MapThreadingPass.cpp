@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <iterator>
 #include <numeric>
@@ -47,6 +48,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -349,10 +351,10 @@ void Map::FoldSerialControllerRoot(WorldObject* obj)
 void Map::NoteSerialLaneGroups(WorldObject const* obj)
 {
     Unit const* root = FindControllerRoot(obj);
-    _serialLaneGroups.insert(root ? static_cast<void const*>(root) : static_cast<void const*>(obj));
+    NoteSerialGroup(root ? static_cast<void const*>(root) : static_cast<void const*>(obj));
 
     if (CreatureGroup const* formation = FindFormation(obj))
-        _serialLaneGroups.insert(formation);
+        NoteSerialGroup(formation);
 
     if (Unit const* vehicleRoot = FindVehicleRoot(obj))
         _serialVehicles.insert(vehicleRoot);
@@ -363,10 +365,10 @@ void Map::NoteSerialLaneLeaders(GridPlacement const& placement)
     // A controlled unit too far to run with its root runs serially, and the root, which writes it (pet and guardian
     // bookkeeping, auras, spell mods), with it
     if (placement.root && (!placement.canFoldIntoRoot || HasOwnSerialLane(placement.root)))
-        _serialLaneGroups.insert(placement.root);
+        NoteSerialGroup(placement.root);
 
     if (placement.formationLeader && HasOwnSerialLane(placement.formationLeader))
-        _serialLaneGroups.insert(placement.formation);
+        NoteSerialGroup(placement.formation);
 
     // Any unit of the vehicle makes all of it serial: its outermost base, a vehicle it carries, or a passenger at any
     // depth, each of which may be off the update list while another member is on it
@@ -395,41 +397,111 @@ Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
     return placement;
 }
 
-void Map::ReadObjectPlacements()
+void Map::ReadPlacements(std::vector<WorldObject*> const& sources, std::vector<GridPlacement>& placements,
+    std::vector<uint32>& noted)
 {
     // Reads only: nothing changes these objects while the tasks are built, so the workers can share the list. Each
-    // result lands at its object's index, so the sweeps after it see the order one thread would.
-    std::size_t const count = _updatableObjectList.size();
-    _placedObjects.resize(count);
-    auto const readRange = [this](std::size_t begin, std::size_t end)
+    // result lands at its object's index and each chunk keeps its own noted indices, so the sweeps after it see the
+    // order one thread would.
+    constexpr std::size_t Chunk = 512;
+    std::size_t const count = sources.size();
+    std::size_t const chunks = (count + Chunk - 1) / Chunk;
+    placements.resize(count);
+    noted.clear();
+    if (_placementChunkNotes.size() < chunks)
+        _placementChunkNotes.resize(chunks);
+
+    auto const readChunk = [this, &sources, &placements, count](std::size_t chunk)
     {
-        for (std::size_t i = begin; i < end; ++i)
+        std::vector<uint32>& chunkNotes = _placementChunkNotes[chunk];
+        chunkNotes.clear();
+        for (std::size_t i = chunk * Chunk, end = std::min(i + Chunk, count); i < end; ++i)
         {
-            WorldObject* const obj = _updatableObjectList[i];
-            _placedObjects[i] = obj->IsInWorld() ? ReadGridPlacement(obj) : GridPlacement();
+            WorldObject* const obj = sources[i];
+            GridPlacement& placement = placements[i];
+            placement = obj->IsInWorld() ? ReadGridPlacement(obj) : GridPlacement();
+            if (placement.obj && NeedsSerialNotes(placement))
+                chunkNotes.push_back(uint32(i));
         }
     };
 
-    constexpr std::size_t Chunk = 512;
     if (!_workerPool || _degraded || count < 4 * Chunk)
     {
-        readRange(0, count);
-        return;
+        for (std::size_t chunk = 0; chunk < chunks; ++chunk)
+            readChunk(chunk);
+    }
+    else
+    {
+        std::atomic<std::size_t> next{0};
+        _workerPool->Run([&next, chunks, &readChunk](uint32 /*workerIndex*/)
+        {
+            for (std::size_t chunk = next.fetch_add(1, std::memory_order_relaxed); chunk < chunks;
+                chunk = next.fetch_add(1, std::memory_order_relaxed))
+                readChunk(chunk);
+        });
     }
 
-    std::atomic<std::size_t> next{0};
-    _workerPool->Run([&next, count, &readRange](uint32 /*workerIndex*/)
-    {
-        for (;;)
-        {
-            std::size_t const begin = next.fetch_add(Chunk, std::memory_order_relaxed);
-            if (begin >= count)
-                break;
-
-            readRange(begin, std::min(begin + Chunk, count));
-        }
-    });
+    for (std::size_t chunk = 0; chunk < chunks; ++chunk)
+        noted.insert(noted.end(), _placementChunkNotes[chunk].begin(), _placementChunkNotes[chunk].end());
 }
+
+bool Map::NeedsSerialNotes(GridPlacement const& placement)
+{
+    // NotePlacement's conditions; a formation that runs serially has a leader
+    return (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED) || placement.root
+        || placement.formationLeader || placement.vehicleRoot;
+}
+
+void Map::NotePlacement(GridPlacement const& placement)
+{
+    if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
+        NoteSerialLaneGroups(placement.obj);
+
+    NoteSerialLaneLeaders(placement);
+    if (placement.formationRunsSerially)
+        NoteSerialGroup(placement.formation);
+}
+
+namespace
+{
+    std::size_t SerialGroupBit(void const* group)
+    {
+        std::uintptr_t const bits = reinterpret_cast<std::uintptr_t>(group);
+        return ((bits >> 4) ^ (bits >> 16)) & 4095;
+    }
+}
+
+void Map::NoteSerialGroup(void const* group)
+{
+    _serialLaneGroups.insert(group);
+    _serialGroupFilter.set(SerialGroupBit(group));
+}
+
+bool Map::IsSerialGroup(void const* group) const
+{
+    return _serialGroupFilter.test(SerialGroupBit(group)) && _serialLaneGroups.count(group);
+}
+
+#ifdef ACORE_MAP_THREAD_CHECKS
+void Map::CheckSerialNotes()
+{
+    std::unordered_set<void const*> const groups = std::move(_serialLaneGroups);
+    std::unordered_set<Unit const*> const vehicles = std::move(_serialVehicles);
+    _serialLaneGroups.clear();
+    _serialVehicles.clear();
+    for (std::vector<GridPlacement> const* placements : { &_placedPlayers, &_placedObjects })
+        for (GridPlacement const& placement : *placements)
+            if (placement.obj)
+                NotePlacement(placement);
+
+    // Placement goes on with the full result either way
+    if (groups != _serialLaneGroups || vehicles != _serialVehicles)
+        LOG_ERROR("maps.threading", "Map {}: noting {} of {} placements found {} serial groups and {} vehicles, "
+            "noting all of them {} and {}", GetId(), _notedPlayers.size() + _notedObjects.size(),
+            _placedPlayers.size() + _placedObjects.size(), groups.size(), vehicles.size(), _serialLaneGroups.size(),
+            _serialVehicles.size());
+}
+#endif
 
 bool Map::HasFarControlledUnit(Player const* player) const
 {
@@ -446,11 +518,11 @@ uint8 Map::GetFoldedLaneReasons(GridPlacement const& placement) const
         return 0;
 
     uint8 folded = 0;
-    if (_serialLaneGroups.count(placement.root ? static_cast<void const*>(placement.root)
+    if (IsSerialGroup(placement.root ? static_cast<void const*>(placement.root)
             : static_cast<void const*>(placement.obj)))
         folded |= Acore::MapThreading::LANE_CONTROLLER_GROUP;
 
-    if (placement.formation && _serialLaneGroups.count(placement.formation))
+    if (placement.formation && IsSerialGroup(placement.formation))
         folded |= Acore::MapThreading::LANE_FORMATION;
 
     if (placement.vehicleRoot && !_serialVehicles.empty() && _serialVehicles.count(placement.vehicleRoot))
@@ -552,37 +624,35 @@ void Map::BuildGridTasks(bool fullTick)
     {
         _serialLaneGroups.clear();
         _serialVehicles.clear();
-        _placedPlayers.clear();
-        _placedObjects.clear();
+        _serialGroupFilter.reset();
+        _placementPlayers.clear();
         for (MapReference const& ref : m_mapRefMgr)
-        {
-            Player* player = ref.GetSource();
-            if (!player || !player->IsInWorld())
-                continue;
+            if (Player* player = ref.GetSource(); player && player->IsInWorld())
+                _placementPlayers.push_back(player);
 
-            GridPlacement const& placement = _placedPlayers.emplace_back(ReadGridPlacement(player));
-            if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
-                NoteSerialLaneGroups(player);
+        // Only the placements NeedsSerialNotes picked are noted: the rest add nothing
+        ReadPlacements(_placementPlayers, _placedPlayers, _notedPlayers);
+        std::chrono::steady_clock::time_point const objectsStart = std::chrono::steady_clock::now();
+        ReadPlacements(_updatableObjectList, _placedObjects, _notedObjects);
+        std::chrono::steady_clock::time_point const notesStart = std::chrono::steady_clock::now();
+        for (uint32 index : _notedPlayers)
+            NotePlacement(_placedPlayers[index]);
 
-            NoteSerialLaneLeaders(placement);
-        }
+        for (uint32 index : _notedObjects)
+            NotePlacement(_placedObjects[index]);
 
-        ReadObjectPlacements();
-        for (GridPlacement const& placement : _placedObjects)
-        {
-            if (!placement.obj)
-                continue;
-
-            if (placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED)
-                NoteSerialLaneGroups(placement.obj);
-
-            NoteSerialLaneLeaders(placement);
-            if (placement.formationRunsSerially)
-                _serialLaneGroups.insert(placement.formation);
-        }
+#ifdef ACORE_MAP_THREAD_CHECKS
+        if (_threadingStats.fullTicks % 64 == 0)
+            CheckSerialNotes();
+#endif
 
         placeStart = std::chrono::steady_clock::now();
         _threadingStats.placementReadMs += std::chrono::duration<double, std::milli>(placeStart - sweepStart).count();
+        _threadingStats.placementPlayersMs += std::chrono::duration<double, std::milli>(objectsStart - sweepStart)
+            .count();
+        _threadingStats.placementObjectsMs += std::chrono::duration<double, std::milli>(notesStart - objectsStart)
+            .count();
+        _threadingStats.placementNotesMs += std::chrono::duration<double, std::milli>(placeStart - notesStart).count();
     }
 
     auto const placePlayer = [this, fullTick](Player* player, MapGridTask* task)
@@ -1368,12 +1438,14 @@ void Map::LogThreadingStats()
     LOG_INFO("maps.threading", "Map {} ({} threads): {} ticks, colour pass ms/tick {:.2f} / {:.2f} / {:.2f} / {:.2f}, "
         "serial epilogue ms/tick {:.2f}, heaviest grid {:.2f} ms at [{},{}] with {} players ({} alliance, "
         "{} horde), serial per full tick {:.1f} players and {:.1f} objects, task placement ms/full tick read {:.2f} "
-        "place {:.2f}, deferred ops {} (most from: {}), grid loads deferred {}, violations: {}",
+        "(players {:.2f}, objects {:.2f}, notes {:.2f}) place {:.2f}, deferred ops {} (most from: {}), grid loads "
+        "deferred {}, violations: {}",
         GetId(), _threadsPerMap, stats.ticks,
         stats.passMs[0] / ticks, stats.passMs[1] / ticks, stats.passMs[2] / ticks, stats.passMs[3] / ticks,
         stats.serialMs / ticks, stats.heaviestTaskMs, stats.heaviestTaskX, stats.heaviestTaskY,
         stats.heaviestTaskPlayers, stats.heaviestTaskAlliance, stats.heaviestTaskPlayers - stats.heaviestTaskAlliance,
         stats.serialPlayers / fullTicks, stats.serialObjects / fullTicks, stats.placementReadMs / fullTicks,
+        stats.placementPlayersMs / fullTicks, stats.placementObjectsMs / fullTicks, stats.placementNotesMs / fullTicks,
         stats.placementPlaceMs / fullTicks, stats.deferredOps,
         topSites.empty() ? "none" : topSites, stats.gridLoadsDeferred, violations.summary);
 
