@@ -1654,7 +1654,7 @@ namespace
             "run on the guard's owner; reads the guard's alive state, a stale answer costs one extra or skipped "
             "summon",
             "review:MoveInLineOfSight writes only SpawnedGUID and SpawnAssoc; the guard is changed only through "
-            "owner-routed core calls", "41cc52fe0" },
+            "owner-routed core calls", "6a66c39bd" },
         NamedScriptAllowEntry{ "npc_infernal_attacker", NamedScriptKind::Creature, AllowScope::Self,
             "changes only itself (display id, flags, random move); its caster learns of its death as its summoner",
             "review:Reset, SpellHit and UpdateAI write only me; no JustDied since 793515371", "793515371" },
@@ -1682,12 +1682,12 @@ namespace
             "changes only itself (entry, faction, follow, despawn); a trap within 5 yd credits the trap's owner, who "
             "can be far, on its owner; the follow check reads that player's distance (GetDistance2d, relaxed position "
             "loads) and its quest status only within 100 yd",
-            "review:SpellHit and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner", "41cc52fe0" },
+            "review:SpellHit and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner", "6a66c39bd" },
         NamedScriptAllowEntry{ "npc_mature_netherwing_drake", NamedScriptKind::Creature, AllowScope::AnyDistance,
             "changes only itself and the eaten carcass within 10 yd; looks for the carcass around its player only "
             "within 50 yd (GetDistance2d, relaxed position loads) and credits that player on its owner",
             "review:SpellHit, MovementInform and UpdateAI; DoKilledMonsterCredit queues through Map::RunOnOwner",
-            "41cc52fe0" },
+            "6a66c39bd" },
         NamedScriptAllowEntry{ "go_flames", NamedScriptKind::GameObject, AllowScope::OwnedArea,
             "every 3 s finds players within 0.3 yd and summons a world trigger (no script) at one of them, which "
             "casts Flames on itself",
