@@ -155,7 +155,9 @@ void CreatureAI::DoZoneInCombat(Creature* creature /*= nullptr*/, float maxRange
 
             creature->EngageWithTarget(player);
 
-            for (Unit* pet : player->m_Controlled)
+            // copied first: engaging can unsummon a pet and change m_Controlled
+            std::vector<Unit*> const pets(player->m_Controlled.begin(), player->m_Controlled.end());
+            for (Unit* pet : pets)
                 creature->EngageWithTarget(pet);
 
             if (Unit* vehicle = player->GetVehicleBase())

@@ -731,12 +731,16 @@ void BossAI::TeleportCheaters()
     float x, y, z;
     me->GetPosition(x, y, z);
 
+    // collected first: a teleport can end combat and change the walked references
+    std::vector<Unit*> outOfBoundary;
     for (auto const& pair : me->GetCombatManager().GetPvECombatRefs())
     {
         Unit* target = pair.second->GetOther(me);
         if (target->IsControlledByPlayer() && !IsInBoundary(target))
-            target->NearTeleportTo(x, y, z, 0);
+            outOfBoundary.push_back(target);
     }
+    for (Unit* target : outOfBoundary)
+        target->NearTeleportTo(x, y, z, 0);
 }
 
 void BossAI::JustSummoned(Creature* summon)

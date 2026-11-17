@@ -4328,8 +4328,8 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
     else
     {
         // in dungeons (or for nonplayers), reset this unit on all enemies' threat lists
-        for (auto const& pair : unitTarget->GetThreatMgr().GetThreatenedByMeList())
-            pair.second->ScaleThreat(0.0f);
+        // (the threatening units can be far, in other tasks' areas: this scales each one on its owner)
+        unitTarget->GetThreatMgr().ResetAllMyThreatOnOthers();
     }
 
     UnitList targets;

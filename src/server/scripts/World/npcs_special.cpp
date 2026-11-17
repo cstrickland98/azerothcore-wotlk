@@ -340,10 +340,11 @@ struct npc_training_dummy : NullCreatureAI
             if (itr->second <= 0s)
             {
                 // The attacker has not dealt any damage to the dummy for over 5 seconds. End combat.
-                auto const& pveRefs = me->GetCombatManager().GetPvECombatRefs();
-                auto it = pveRefs.find(itr->first);
-                if (it != pveRefs.end())
-                    it->second->EndCombat();
+                ObjectGuid const attackerGuid = itr->first;
+                me->GetCombatManager().EndCombatIf([this, attackerGuid](CombatReference const& ref)
+                {
+                    return ref.GetOther(me)->GetGUID() == attackerGuid;
+                }, false);
 
                 itr = _combatTimer.erase(itr);
             }

@@ -173,38 +173,40 @@ void CombatManager::Update(uint32 tdiff)
 
     Map* map = _owner->FindMap();
     bool const inColourPass = map && map->InColourPass();
-    auto it = _pvpRefs.begin(), end = _pvpRefs.end();
-    while (it != end)
+    // EndCombat's combat-exit handling can end or create more of our refs, so no iterator is held across it: the
+    // timers tick first, then each expired reference is looked up again and ends if it is still expired
+    std::vector<ObjectGuid> expired;
+    for (auto const& [otherGuid, ref] : _pvpRefs)
     {
-        PvPCombatReference* const ref = it->second;
-        if (ref->first == _owner && !ref->Update(tdiff)) // only update if we're the first unit involved (otherwise double decrement)
+        if (ref->first != _owner || ref->Update(tdiff)) // only update if we're the first unit involved (otherwise double decrement)
+            continue;
+
+        // the other unit is outside the running task's area: the expired reference ends in the serial step
+        if (inColourPass && !Acore::MapThreading::CanChange(ref->second))
         {
-            // the other unit is outside the running task's area: the expired reference ends in the serial step
-            if (inColourPass && !Acore::MapThreading::CanChange(ref->second))
+            // queued unconditionally: RunOnOwner on the (writable) owner would run it inline
+            map->RunOnOwnerAtPassEnd(_owner, [otherGuid](WorldObject* target)
             {
-                // queued unconditionally: RunOnOwner on the (writable) owner would run it inline
-                map->RunOnOwnerAtPassEnd(_owner, [otherGuid = it->first](WorldObject* target)
-                {
-                    Unit* unit = target->ToUnit();
-                    if (!unit)
-                        return;
+                Unit* unit = target->ToUnit();
+                if (!unit)
+                    return;
 
-                    // combat may have been refreshed since the pass saw the timer run out: end only if still expired
-                    auto const& refs = unit->GetCombatManager()._pvpRefs;
-                    if (PvPCombatReference* expired = Acore::Containers::MapGetValuePtr(refs, otherGuid))
-                        if (expired->first == unit && expired->IsExpired())
-                            expired->EndCombat();
-                });
-                ++it;
-                continue;
-            }
-
-            it = _pvpRefs.erase(it), end = _pvpRefs.end(); // remove it from our refs first to prevent invalidation
-            ref->EndCombat(); // this will remove it from the other side
+                // combat may have been refreshed since the pass saw the timer run out: end only if still expired
+                auto const& refs = unit->GetCombatManager()._pvpRefs;
+                if (PvPCombatReference* expiredRef = Acore::Containers::MapGetValuePtr(refs, otherGuid))
+                    if (expiredRef->first == unit && expiredRef->IsExpired())
+                        expiredRef->EndCombat();
+            });
+            continue;
         }
-        else
-            ++it;
+
+        expired.push_back(otherGuid);
     }
+
+    for (ObjectGuid const& otherGuid : expired)
+        if (PvPCombatReference* ref = Acore::Containers::MapGetValuePtr(_pvpRefs, otherGuid))
+            if (ref->first == _owner && ref->IsExpired())
+                ref->EndCombat(); // removes it from both sides
 }
 
 bool CombatManager::DeferCombatEnd(std::function<void(Unit*)> fn) const
@@ -400,34 +402,8 @@ void CombatManager::EndCombatBeyondRange(float range, bool includingPvP)
     if (DeferCombatEnd(deferred))
         return;
 
-    auto it = _pveRefs.begin(), end = _pveRefs.end();
-    while (it != end)
-    {
-        CombatReference* const ref = it->second;
-        if (!ref->first->IsWithinDistInMap(ref->second, range))
-        {
-            it = _pveRefs.erase(it), end = _pveRefs.end(); // erase manually here to avoid iterator invalidation
-            ref->EndCombat();
-        }
-        else
-            ++it;
-    }
-
-    if (!includingPvP)
-        return;
-
-    auto it2 = _pvpRefs.begin(), end2 = _pvpRefs.end();
-    while (it2 != end2)
-    {
-        CombatReference* const ref = it2->second;
-        if (!ref->first->IsWithinDistInMap(ref->second, range))
-        {
-            it2 = _pvpRefs.erase(it2), end2 = _pvpRefs.end(); // erase manually here to avoid iterator invalidation
-            ref->EndCombat();
-        }
-        else
-            ++it2;
-    }
+    EndCombatIf([range](CombatReference const& ref) { return !ref.first->IsWithinDistInMap(ref.second, range); },
+        includingPvP);
 }
 
 void CombatManager::SuppressPvPCombat()
@@ -462,23 +438,29 @@ void CombatManager::RevalidateCombat()
     if (DeferCombatEnd([](Unit* unit) { unit->GetCombatManager().RevalidateCombat(); }))
         return;
 
-    // EndCombat's combat-exit handling (AI, scripts, aura removal) can end or create more of our refs, so no
-    // iterator may be held across it: collect the invalid guids first, then look each one up again
-    auto endInvalidCombat = [this](auto& refs)
-    {
-        std::vector<ObjectGuid> invalid;
-        for (auto const& [guid, ref] : refs)
-            if (!CanBeginCombat(_owner, ref->GetOther(_owner)))
-                invalid.push_back(guid);
+    EndCombatIf([this](CombatReference const& ref) { return !CanBeginCombat(_owner, ref.GetOther(_owner)); }, true);
+}
 
-        for (ObjectGuid const& guid : invalid)
+void CombatManager::EndCombatIf(std::function<bool(CombatReference const& ref)> const& endIf, bool includingPvP)
+{
+    // EndCombat's combat-exit handling (AI, scripts, aura removal) can end or create more of our refs, so no
+    // iterator may be held across it: collect the matching guids first, then look each one up again
+    auto endMatching = [&endIf](auto& refs)
+    {
+        std::vector<ObjectGuid> matching;
+        for (auto const& [guid, ref] : refs)
+            if (endIf(*ref))
+                matching.push_back(guid);
+
+        for (ObjectGuid const& guid : matching)
             if (auto* ref = Acore::Containers::MapGetValuePtr(refs, guid))
-                if (!CanBeginCombat(_owner, ref->GetOther(_owner)))
+                if (endIf(*ref))
                     ref->EndCombat();
     };
 
-    endInvalidCombat(_pveRefs);
-    endInvalidCombat(_pvpRefs);
+    endMatching(_pveRefs);
+    if (includingPvP)
+        endMatching(_pvpRefs);
 }
 
 void CombatManager::EndAllPvPCombat()

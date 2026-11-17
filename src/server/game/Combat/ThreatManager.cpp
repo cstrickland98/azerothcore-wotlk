@@ -466,11 +466,16 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
         CombatManager& combatMgr = _owner->GetCombatManager();
         if (!combatMgr.SetInCombatWith(target))
             return;
-        // traverse redirects and put them in combat, too
-        for (auto const& pair : target->GetThreatMgr()._redirectInfo)
-            if (!combatMgr.IsInCombatWith(pair.first))
-                if (Unit* redirTarget = ObjectAccessor::GetUnit(*_owner, pair.first))
+        // traverse redirects and put them in combat, too - by index, as the redirect walk below: SetInCombatWith's
+        // AI calls might modify redirect info through spells
+        auto const& redirInfo = target->GetThreatMgr()._redirectInfo;
+        for (size_t i = 0; i < redirInfo.size(); ++i)
+        {
+            ObjectGuid const redirGuid = redirInfo[i].first;
+            if (!combatMgr.IsInCombatWith(redirGuid))
+                if (Unit* redirTarget = ObjectAccessor::GetUnit(*_owner, redirGuid))
                     combatMgr.SetInCombatWith(redirTarget);
+        }
         return;
     }
 

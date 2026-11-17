@@ -156,6 +156,10 @@ public:
     void RevalidateCombat();
     void EndAllPvPCombat();
     void EndAllCombat() { EndAllPvECombat(); EndAllPvPCombat(); }
+    // Ends every reference (PvE, and PvP when includingPvP) for which endIf returns true. Combat-exit hooks may end
+    // or create more references while it runs; each one is looked up and tested again just before it ends.
+    // Does not defer: callers in a colour pass go through DeferCombatEnd first.
+    void EndCombatIf(std::function<bool(CombatReference const& ref)> const& endIf, bool includingPvP);
 
     // Ending combat writes both units and frees the shared reference. In a colour pass, when the owner or any unit it
     // is in combat with is outside the running task's area, the whole call is deferred: DeferCombatEnd returns true

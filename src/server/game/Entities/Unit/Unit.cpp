@@ -11084,14 +11084,10 @@ void Unit::SetImmuneToPC(bool apply, bool keepCombat)
             if (m_combatManager.DeferCombatEnd([](Unit* unit) { unit->SetImmuneToPC(true, false); }))
                 return;
 
-            std::vector<CombatReference*> toEnd;
-            for (auto const& pair : m_combatManager.GetPvECombatRefs())
-                if (pair.second->GetOther(this)->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
-                    toEnd.push_back(pair.second);
-            for (auto const& pair : m_combatManager.GetPvPCombatRefs())
-                toEnd.push_back(pair.second);
-            for (CombatReference* ref : toEnd)
-                ref->EndCombat();
+            m_combatManager.EndCombatIf([this](CombatReference const& ref)
+            {
+                return ref._isPvP || ref.GetOther(this)->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            }, true);
         }
     }
     else
@@ -11108,12 +11104,10 @@ void Unit::SetImmuneToNPC(bool apply, bool keepCombat)
             if (m_combatManager.DeferCombatEnd([](Unit* unit) { unit->SetImmuneToNPC(true, false); }))
                 return;
 
-            std::vector<CombatReference*> toEnd;
-            for (auto const& pair : m_combatManager.GetPvECombatRefs())
-                if (!pair.second->GetOther(this)->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
-                    toEnd.push_back(pair.second);
-            for (CombatReference* ref : toEnd)
-                ref->EndCombat();
+            m_combatManager.EndCombatIf([this](CombatReference const& ref)
+            {
+                return !ref.GetOther(this)->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            }, false);
         }
     }
     else
@@ -17010,25 +17004,24 @@ void Unit::StopAttackFaction(uint32 faction_id)
 
     auto endFactionCombat = [faction_id](Unit* unit)
     {
-        // Collect GUIDs, not pointers: EndCombat can cascade through AI callbacks
-        // (formation MemberEvaded -> CombatStop) and free other refs in the list.
-        std::vector<ObjectGuid> guidsToEnd;
-        for (auto const& pair : unit->m_combatManager.GetPvECombatRefs())
-            if (pair.second->GetOther(unit)->GetFactionTemplateEntry()->faction == faction_id)
-                guidsToEnd.push_back(pair.first);
-        for (ObjectGuid const& guid : guidsToEnd)
+        unit->m_combatManager.EndCombatIf([unit, faction_id](CombatReference const& ref)
         {
-            auto const& refs = unit->m_combatManager.GetPvECombatRefs();
-            auto it = refs.find(guid);
-            if (it != refs.end())
-                it->second->EndCombat();
-        }
+            return ref.GetOther(unit)->GetFactionTemplateEntry()->faction == faction_id;
+        }, false);
     };
     if (!m_combatManager.DeferCombatEnd(endFactionCombat))
         endFactionCombat(this);
 
-    for (ControlSet::const_iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
-        (*itr)->StopAttackFaction(faction_id);
+    // A controlled unit can be far, in another task's area: it stops on its owner. The set is copied first: stopping
+    // can unsummon a pet and change m_Controlled.
+    Map* map = FindMap();
+    std::vector<Unit*> const controlledUnits(m_Controlled.begin(), m_Controlled.end());
+    for (Unit* controlled : controlledUnits)
+        Map::RunOnOwner(map, controlled, [faction_id](WorldObject* target)
+        {
+            if (Unit* unit = target->ToUnit())
+                unit->StopAttackFaction(faction_id);
+        });
 }
 
 void Unit::StopAttackingInvalidTarget()
@@ -17049,9 +17042,17 @@ void Unit::StopAttackingInvalidTarget()
                 if (unit->IsPlayer())
                     unit->ToPlayer()->SendAttackSwingCancelAttack();
 
+                // a controlled unit can be far from the attacker, in another task's area: it stops on its owner
+                Map* map = unit->FindMap();
                 for (Unit* controlled : unit->m_Controlled)
-                    if (controlled->GetVictim() == victim && !controlled->IsValidAttackTarget(victim))
-                        controlled->AttackStop();
+                    Map::RunOnOwner(map, controlled, [victimGuid](WorldObject* controlledTarget)
+                    {
+                        Unit* controlledUnit = controlledTarget->ToUnit();
+                        Unit* controlledVictim = controlledUnit ? controlledUnit->GetVictim() : nullptr;
+                        if (controlledVictim && controlledVictim->GetGUID() == victimGuid &&
+                            !controlledUnit->IsValidAttackTarget(controlledVictim))
+                            controlledUnit->AttackStop();
+                    });
             });
         return;
     }

@@ -3020,10 +3020,17 @@ void Creature::AtEngage(Unit* target)
 
     // Notify controlled creatures (guardians/pets) so they assist when
     // the owner enters combat via assist/aggro chain, not only via damage.
-    for (Unit* controlled : m_Controlled)
+    // A pet can be far, in another task's area: its AI reacts on its owner. The set is copied first: the AI may
+    // unsummon a pet and change m_Controlled.
+    Map* petMap = FindMap();
+    std::vector<Unit*> const controlledUnits(m_Controlled.begin(), m_Controlled.end());
+    for (Unit* controlled : controlledUnits)
         if (Creature* cControlled = controlled->ToCreature())
-            if (CreatureAI* controlledAI = cControlled->AI())
-                controlledAI->OwnerAttackedBy(target);
+            Map::RunOnOwner(petMap, cControlled, target, [](WorldObject* pet, WorldObject* attacker)
+            {
+                if (CreatureAI* controlledAI = pet->ToCreature()->AI())
+                    controlledAI->OwnerAttackedBy(attacker ? attacker->ToUnit() : nullptr);
+            });
 
     MovementGeneratorType const movetype = GetMotionMaster()->GetCurrentMovementGeneratorType();
     if (movetype == WAYPOINT_MOTION_TYPE || movetype == ESCORT_MOTION_TYPE || (IsAIEnabled && AI()->IsEscorted()))
