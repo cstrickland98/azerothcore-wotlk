@@ -21,6 +21,8 @@
 #include "Common.h"
 #include "ObjectGuid.h"
 #include "Position.h"
+#include "WalkedRefs.h"
+#include <atomic>
 #include <functional>
 #include <unordered_map>
 
@@ -136,9 +138,17 @@ public:
     bool HasCombat() const { return HasPvECombat() || HasPvPCombat(); }
     bool HasPvECombat() const;
     bool HasPvECombatWithPlayers() const;
+#ifdef ACORE_MAP_THREAD_CHECKS
+    Acore::WalkedRefs<std::unordered_map<ObjectGuid, CombatReference*>> GetPvECombatRefs() const { return { _pveRefs, _refWalks }; }
+#else
     std::unordered_map<ObjectGuid, CombatReference*> const& GetPvECombatRefs() const { return _pveRefs; }
+#endif
     bool HasPvPCombat() const;
+#ifdef ACORE_MAP_THREAD_CHECKS
+    Acore::WalkedRefs<std::unordered_map<ObjectGuid, PvPCombatReference*>> GetPvPCombatRefs() const { return { _pvpRefs, _refWalks }; }
+#else
     std::unordered_map<ObjectGuid, PvPCombatReference*> const& GetPvPCombatRefs() const { return _pvpRefs; }
+#endif
     // If the Unit is in combat, returns an arbitrary Unit that it's in combat with. Otherwise, returns nullptr.
     Unit* GetAnyTarget() const;
 
@@ -180,6 +190,10 @@ private:
     uint32 _evadeTimer;
     std::unordered_map<ObjectGuid, CombatReference*> _pveRefs;
     std::unordered_map<ObjectGuid, PvPCombatReference*> _pvpRefs;
+#ifdef ACORE_MAP_THREAD_CHECKS
+    // walks running over the maps through GetPvECombatRefs / GetPvPCombatRefs (see WalkedRefs)
+    mutable std::atomic<uint32> _refWalks{ 0 };
+#endif
 
     friend struct CombatReference;
     friend struct PvPCombatReference;

@@ -30,7 +30,9 @@
 #include "IteratorPair.h"
 #include "ObjectGuid.h"
 #include "SharedDefines.h"
+#include "WalkedRefs.h"
 #include <array>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -138,7 +140,11 @@ public:
     bool IsThreateningTo(ObjectGuid const& who, bool includeOffline = false) const;
     // is there a threat list entry on who's threat list for this.owner?
     bool IsThreateningTo(Unit const* who, bool includeOffline = false) const;
+#ifdef ACORE_MAP_THREAD_CHECKS
+    Acore::WalkedRefs<std::unordered_map<ObjectGuid, ThreatReference*>> GetThreatenedByMeList() const { return { _threatenedByMe, _threatenedByMeWalks }; }
+#else
     auto const& GetThreatenedByMeList() const { return _threatenedByMe; }
+#endif
 
     // Notify the ThreatManager that its owner may now be suppressed on others' threat lists
     void EvaluateSuppressed(bool canExpire = false);
@@ -230,6 +236,10 @@ private:
     bool ForEachThreatenedByMeOnOwner(std::function<void(ThreatReference*)> fn);
     // written by other units' threat lists; guarded by the owner's link lock (Unit::GetLinkLock)
     std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;
+#ifdef ACORE_MAP_THREAD_CHECKS
+    // walks running over _threatenedByMe through GetThreatenedByMeList (see WalkedRefs)
+    mutable std::atomic<uint32> _threatenedByMeWalks{ 0 };
+#endif
     std::array<float, MAX_SPELL_SCHOOL> _singleSchoolModifiers;
     mutable std::unordered_map<std::underlying_type<SpellSchoolMask>::type, float> _multiSchoolModifiers;
 

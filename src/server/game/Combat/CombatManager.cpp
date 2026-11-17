@@ -481,6 +481,10 @@ void CombatManager::EndAllPvPCombat()
 void CombatManager::PutReference(ObjectGuid const& guid, CombatReference* ref)
 {
     ACORE_ASSERT_OWNED(_owner);
+#ifdef ACORE_MAP_THREAD_CHECKS
+    ASSERT(!_refWalks.load(std::memory_order_relaxed), "Combat reference of %s changed while its references are walked",
+        _owner->GetGUID().ToString().c_str());
+#endif
     if (ref->_isPvP)
     {
         auto& inMap = _pvpRefs[guid];
@@ -498,6 +502,10 @@ void CombatManager::PutReference(ObjectGuid const& guid, CombatReference* ref)
 void CombatManager::PurgeReference(ObjectGuid const& guid, bool pvp)
 {
     ACORE_ASSERT_OWNED(_owner);
+#ifdef ACORE_MAP_THREAD_CHECKS
+    ASSERT(!_refWalks.load(std::memory_order_relaxed), "Combat reference of %s changed while its references are walked",
+        _owner->GetGUID().ToString().c_str());
+#endif
     if (pvp)
         _pvpRefs.erase(guid);
     else

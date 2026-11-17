@@ -1021,6 +1021,11 @@ void ThreatManager::PurgeThreatListRef(ObjectGuid const& guid)
 
 void ThreatManager::PutThreatenedByMeRef(ObjectGuid const& guid, ThreatReference* ref)
 {
+#ifdef ACORE_MAP_THREAD_CHECKS
+    ASSERT(!_threatenedByMeWalks.load(std::memory_order_relaxed),
+        "Threatened-by-me reference of %s changed while the list is walked",
+        _owner->GetGUID().ToString().c_str());
+#endif
     std::lock_guard<std::mutex> lock(_owner->GetLinkLock());
     auto& inMap = _threatenedByMe[guid];
     ASSERT(!inMap, "Duplicate threatened-by-me reference at %p being inserted on %s for %s - memory leak!", (void*)ref, _owner->GetGUID().ToString().c_str(), guid.ToString().c_str());
@@ -1029,6 +1034,11 @@ void ThreatManager::PutThreatenedByMeRef(ObjectGuid const& guid, ThreatReference
 
 void ThreatManager::PurgeThreatenedByMeRef(ObjectGuid const& guid)
 {
+#ifdef ACORE_MAP_THREAD_CHECKS
+    ASSERT(!_threatenedByMeWalks.load(std::memory_order_relaxed),
+        "Threatened-by-me reference of %s changed while the list is walked",
+        _owner->GetGUID().ToString().c_str());
+#endif
     std::lock_guard<std::mutex> lock(_owner->GetLinkLock());
     auto it = _threatenedByMe.find(guid);
     if (it != _threatenedByMe.end())
