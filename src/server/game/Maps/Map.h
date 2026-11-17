@@ -879,14 +879,17 @@ private:
         int32 gridY{0};
         uint8 laneReasons{0};
         bool hasGrid{false};                     // GetObjectGridCoord found gridX and gridY
+        bool canFoldIntoRoot{false};             // root and CanFoldInto(obj, root): it can run with root's task
     };
 
     [[nodiscard]] static GridPlacement ReadGridPlacement(WorldObject* obj);
     // Notes the placed object's controller root, formation leader and vehicle when one of them, or any unit its vehicle
     // carries, has a serial lane of its own, as NoteSerialLaneGroups would for it: one out of every player's sight
     // drops off the update list, so the first sweep never reaches it, while a summon that runs with it stays on the
-    // list
+    // list. Also notes the root of a controlled unit too far to run with it: the root still reads and writes it.
     void NoteSerialLaneLeaders(GridPlacement const& placement);
+    // Whether a unit player controls stands too far to run with player's task (on ticks that update only players)
+    [[nodiscard]] bool HasFarControlledUnit(Player const* player) const;
     // The lane reasons the object takes from its groups this tick (Acore::MapThreading::LANE_FOLDED)
     [[nodiscard]] uint8 GetFoldedLaneReasons(GridPlacement const& placement) const;
     // Applies the placed object's folded lanes for this tick (fold: whether it can run with its root's task) and

@@ -1660,12 +1660,12 @@ namespace
             "review:Reset, SpellHit and UpdateAI write only me; no JustDied since 793515371", "793515371" },
         NamedScriptAllowEntry{ "npc_invis_infernal_caster", NamedScriptKind::Creature, AllowScope::OwnedArea,
             "summons at its own place; UpdateAI reads its attacker's display id and casts on it: an attacker close "
-            "enough runs in the caster's grid task, a farther one runs serially on its own (the caster stays in its "
-            "task), so the read sees no change during the pass and the cast's hit on it leaves the pass; the "
+            "enough runs in the caster's grid task, a farther one runs serially with the caster (a root with a far "
+            "controlled unit runs serially), so the read and the cast happen outside the colour passes; the "
             "attacker's death reaches the caster on the caster's owner (SummonedCreatureDies)",
             "review:UpdateAI reads only its latest attacker's display id; Reset and SummonedCreatureDies summon here; "
-            "a far summon gets LANE_CONTROLLER_GROUP itself (ControlledUnitFoldedLane), its root does not",
-            "793515371" },
+            "a far summon and its root get LANE_CONTROLLER_GROUP (NoteSerialLaneLeaders)",
+            "c5a939ea0" },
         NamedScriptAllowEntry{ "npc_mindless_ghoul", NamedScriptKind::Creature, AllowScope::OwnedArea,
             "changes only itself (corpse delay); reads the entry of the unit it may attack",
             "review:CanAIAttack and JustDied", "793515371" },

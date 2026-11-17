@@ -360,7 +360,9 @@ void Map::NoteSerialLaneGroups(WorldObject const* obj)
 
 void Map::NoteSerialLaneLeaders(GridPlacement const& placement)
 {
-    if (placement.root && HasOwnSerialLane(placement.root))
+    // A controlled unit too far to run with its root runs serially, and the root, which writes it (pet and guardian
+    // bookkeeping, auras, spell mods), with it
+    if (placement.root && (!placement.canFoldIntoRoot || HasOwnSerialLane(placement.root)))
         _serialLaneGroups.insert(placement.root);
 
     if (placement.formationLeader && HasOwnSerialLane(placement.formationLeader))
@@ -384,7 +386,17 @@ Map::GridPlacement Map::ReadGridPlacement(WorldObject* obj)
     placement.vehicleRoot = FindVehicleRoot(obj);
     placement.hasGrid = GetObjectGridCoord(obj, placement.gridX, placement.gridY);
     placement.laneReasons = obj->GetLaneReasons();
+    placement.canFoldIntoRoot = placement.root && CanFoldInto(obj, placement.root);
     return placement;
+}
+
+bool Map::HasFarControlledUnit(Player const* player) const
+{
+    for (Unit const* controlled : player->m_Controlled)
+        if (controlled->IsInWorld() && controlled->FindMap() == this && !CanFoldInto(controlled, player))
+            return true;
+
+    return false;
 }
 
 uint8 Map::GetFoldedLaneReasons(GridPlacement const& placement) const
@@ -410,7 +422,7 @@ Map::MapGridTask* Map::PlaceObject(GridPlacement const& placement, Unit const* t
 {
     // A unit too far to run with its root still reads and writes it (spell mods, owner state), so it runs serially,
     // and other tasks queue their work on it
-    bool const canFoldIntoRoot = placement.root && CanFoldInto(placement.obj, placement.root);
+    bool const canFoldIntoRoot = placement.canFoldIntoRoot;
     uint8 const folded = GetFoldedLaneReasons(placement)
         | Acore::MapThreading::ControlledUnitFoldedLane(placement.root != nullptr, canFoldIntoRoot);
     uint8 const reasons = uint8((placement.laneReasons & ~Acore::MapThreading::LANE_FOLDED) | folded);
@@ -564,7 +576,9 @@ void Map::BuildGridTasks(bool fullTick)
             if (!player || !player->IsInWorld())
                 continue;
 
-            placePlayer(player, player->IsSerialLane() ? nullptr : GetUpdateTask(player, FindControllerRoot(player)));
+            // The lanes are from the last full tick, but the player may have moved away from a pet since
+            placePlayer(player, player->IsSerialLane() || HasFarControlledUnit(player) ? nullptr
+                : GetUpdateTask(player, FindControllerRoot(player)));
         }
     }
 
