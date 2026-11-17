@@ -80,36 +80,32 @@ std::string Map::DescribeRunningGridTasks() const
 #ifdef ACORE_MAP_THREAD_CHECKS
 namespace
 {
-    // The grid of obj's current cell when it is a creature, game object or dynamic object in a grid, as the mirror
-    // should hold it
-    uint16 GridFromCell(WorldObject const* obj)
-    {
-        Cell const* currentCell = nullptr;
-        if (Creature const* creature = obj->ToCreature())
-        {
-            if (creature->IsInGrid())
-                currentCell = &creature->GetCurrentCell();
-        }
-        else if (GameObject const* go = obj->ToGameObject())
-        {
-            if (go->IsInGrid())
-                currentCell = &go->GetCurrentCell();
-        }
-        else if (DynamicObject const* dynObj = obj->ToDynObject())
-        {
-            if (dynObj->IsInGrid())
-                currentCell = &dynObj->GetCurrentCell();
-        }
-
-        return currentCell ? uint16((currentCell->GridX() << 8) | currentCell->GridY()) : WorldObject::NO_GRID;
-    }
-
     std::atomic<uint32> GridMirrorMismatches{0};
 }
 
 void Map::CheckGridMirror(WorldObject const* obj, uint16 grid)
 {
-    uint16 const fromCell = GridFromCell(obj);
+    // The grid of obj's current cell when it is a creature, game object or dynamic object in a grid, as the mirror
+    // should hold it
+    Cell const* currentCell = nullptr;
+    if (Creature const* creature = obj->ToCreature())
+    {
+        if (creature->IsInGrid())
+            currentCell = &creature->GetCurrentCell();
+    }
+    else if (GameObject const* go = obj->ToGameObject())
+    {
+        if (go->IsInGrid())
+            currentCell = &go->GetCurrentCell();
+    }
+    else if (DynamicObject const* dynObj = obj->ToDynObject())
+    {
+        if (dynObj->IsInGrid())
+            currentCell = &dynObj->GetCurrentCell();
+    }
+
+    uint16 const fromCell = currentCell ? uint16((currentCell->GridX() << 8) | currentCell->GridY())
+        : WorldObject::NO_GRID;
     if (fromCell != grid && GridMirrorMismatches.fetch_add(1, std::memory_order_relaxed) < 20)
         LOG_ERROR("maps.threading", "Map threading: {} grid mirror {:#06x}, current cell's grid {:#06x}",
             obj->GetGUID().ToString(), grid, fromCell);
