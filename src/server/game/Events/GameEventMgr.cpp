@@ -37,6 +37,7 @@
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <chrono>
+#include <vector>
 
 GameEventMgr* GameEventMgr::instance()
 {
@@ -1946,24 +1947,52 @@ class GameEventAIHookWorker
 public:
     GameEventAIHookWorker(uint16 eventId, bool activate) : _eventId(eventId), _activate(activate) { }
 
+    // A hook can remove objects from the store (a creature that respawns), so the store is walked by a copy of its
+    // GUIDs, each found again before its hook runs
     void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
     {
-        for (auto const& p : creatureMap)
-            if (p.second->IsInWorld() && !p.second->IsDuringRemoveFromWorld() && p.second->FindMap() && p.second->IsAIEnabled && p.second->AI())
-                p.second->AI()->sOnGameEvent(_activate, _eventId);
+        for (ObjectGuid const& guid : CopyGuids(creatureMap))
+        {
+            auto const itr = creatureMap.find(guid);
+            if (itr == creatureMap.end())
+                continue;
+
+            Creature* creature = itr->second;
+            if (creature->IsInWorld() && !creature->IsDuringRemoveFromWorld() && creature->FindMap()
+                && creature->IsAIEnabled && creature->AI())
+                creature->AI()->sOnGameEvent(_activate, _eventId);
+        }
     }
 
     void Visit(std::unordered_map<ObjectGuid, GameObject*>& gameObjectMap)
     {
-        for (auto const& p : gameObjectMap)
-            if (p.second->IsInWorld() && p.second->FindMap() && p.second->AI())
-                p.second->AI()->OnGameEvent(_activate, _eventId);
+        for (ObjectGuid const& guid : CopyGuids(gameObjectMap))
+        {
+            auto const itr = gameObjectMap.find(guid);
+            if (itr == gameObjectMap.end())
+                continue;
+
+            GameObject* go = itr->second;
+            if (go->IsInWorld() && go->FindMap() && go->AI())
+                go->AI()->OnGameEvent(_activate, _eventId);
+        }
     }
 
     template<class T>
     void Visit(std::unordered_map<ObjectGuid, T*>&) { }
 
 private:
+    template<class T>
+    static std::vector<ObjectGuid> CopyGuids(std::unordered_map<ObjectGuid, T*> const& store)
+    {
+        std::vector<ObjectGuid> guids;
+        guids.reserve(store.size());
+        for (auto const& p : store)
+            guids.push_back(p.first);
+
+        return guids;
+    }
+
     uint16 _eventId;
     bool _activate;
 };
