@@ -397,11 +397,14 @@ bool Map::AddToMap(T* obj, bool checkTransport)
     // In a colour pass, a creature or gameobject outside the running task's owned area is parked: it enters the world
     // now, so the caller's setup (and a summon's AI init and InitSummon) runs on it as with one thread, but its grid,
     // which another task may be using, is entered at the end of the pass (AddParkedToGrid). Until then no other task
-    // can reach it. The caller gets true, as with one thread, so a multi-summon produces every summon.
+    // can reach it. The caller gets true, as with one thread, so a multi-summon produces every summon. So is one whose
+    // transport search (GetTransportForPos) would reach out of the owned area: the end of the pass runs it.
     if constexpr (std::is_same_v<T, Creature> || std::is_same_v<T, GameObject>)
     {
-        if (MapWorkerScratch* scratch = GetPassScratch();
-            scratch && !Acore::MapThreading::IsPositionWritable(obj->GetPositionX(), obj->GetPositionY()))
+        if (MapWorkerScratch* scratch = GetPassScratch(); scratch
+            && (!Acore::MapThreading::IsPositionWritable(obj->GetPositionX(), obj->GetPositionY())
+                || (checkTransport && !Acore::MapThreading::IsSearchInOwnedArea(*this, obj->GetPositionX(),
+                    obj->GetPositionY(), TRANSPORT_SEARCH_DISTANCE))))
         {
             EnsureGridCreated(GridCoord(cell.GridX(), cell.GridY()));
             scratch->parkedAdds.Park(obj, checkTransport);

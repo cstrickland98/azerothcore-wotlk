@@ -650,7 +650,10 @@ void Map::UpdatePlayers(std::vector<Player*> const& players, uint32 s_diff, bool
         if (!player->IsInWorld() || player->FindMap() != this)
             continue;
 
-        player->Update(s_diff);
+        {
+            Acore::MapThreading::ScopedUpdatingObject const updating(player);
+            player->Update(s_diff);
+        }
 
         if (recheck)
         {
@@ -729,7 +732,10 @@ void Map::RunGridTask(MapGridTask& task, uint32 workerIndex, uint32 t_diff, uint
                 continue;
             }
 
-            obj->Update(t_diff);
+            {
+                Acore::MapThreading::ScopedUpdatingObject const updating(obj);
+                obj->Update(t_diff);
+            }
 
             // Removed after the colour passes, once every player marked its cells
             if (recheck && !obj->IsUpdateNeeded())
@@ -949,7 +955,8 @@ void Map::FinishPass(uint32 shuffleSeed)
         {
             if (op.target.IsEmpty())
                 op.fn(nullptr);
-            else if (WorldObject* obj = FindObjectForDeferredOp(op.target); obj && (op.evenOutOfWorld || obj->IsInWorld()))
+            else if (WorldObject* obj = FindObjectForDeferredOp(op.target);
+                obj && (op.evenOutOfWorld || obj->IsInWorld()))
                 op.fn(obj);
         }
         catch (std::exception const& e)

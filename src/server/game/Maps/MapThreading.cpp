@@ -417,6 +417,14 @@ void Acore::MapThreading::CheckSearchBox(Map const& map, float x, float y, float
             map.GetInstanceId());
     if (SearchSpellId)
         what += Acore::StringFormat(", for spell {}", SearchSpellId);
+    if (&map == context.map)
+        what += Acore::StringFormat(", centre {:.1f} yd outside the task's grid",
+            std::sqrt(SquaredGridUnitsFromTaskGrid(context, x, y)) * SIZE_OF_GRIDS);
+    if (WorldObject const* updating = context.updating)
+        what += Acore::StringFormat(", in the update of {} (lanes 0x{:02X}, {:.1f} yd outside the task's grid)",
+            updating->GetGUID().ToString(), updating->GetLaneReasons(),
+            std::sqrt(SquaredGridUnitsFromTaskGrid(context, updating->GetPublishedPositionX(),
+                updating->GetPublishedPositionY())) * SIZE_OF_GRIDS);
 
     ReportViolation(RULE_SEARCH_REACH, "Cell::Visit", nullptr, what);
 }
@@ -554,6 +562,13 @@ Acore::MapThreading::TaskUpdate Acore::MapThreading::ClaimUpdate(WorldObject* ob
         return TaskUpdate::Skip;
 
     if (!CanChange(obj))
+        return TaskUpdate::Epilogue;
+
+    // One the task may change but that stands outside its grid, too close to or past the edge of its owned area for
+    // its own update's searches (a controlled unit far from the root whose task it runs with, an object that moved
+    // out this tick): the epilogue updates it, with nothing else running
+    if (Context const& context = CurrentContext; context.map
+        && !IsInOwnedArea(obj, context.gridX, context.gridY, FOLDED_UNIT_SEARCH_REACH))
         return TaskUpdate::Epilogue;
 
     obj->SetLastUpdateTick(tick);

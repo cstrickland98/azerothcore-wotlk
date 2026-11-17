@@ -61,6 +61,7 @@ namespace Acore::MapThreading
         int32 gridY = -1;
         uint16 task = 0;            // token of the task being run (NewTaskToken); 0 outside a task
         Map* updatingMap = nullptr; // map whose Update this thread runs, serial steps included; nullptr outside one
+        WorldObject const* updating = nullptr; // object whose own update the grid task runs, named by MT-R07 reports
     };
 
     // Colour pass (0 to 3) of a grid: neighbouring grids always get different colours. Coordinates are not negative.
@@ -132,6 +133,23 @@ namespace Acore::MapThreading
 
     Context& Current();             // thread_local
     bool InColourPassTask();         // Current().map != nullptr
+
+    // Names obj as the object whose own update the calling grid task runs, for the search-reach report (MT-R07)
+    class ScopedUpdatingObject
+    {
+    public:
+        explicit ScopedUpdatingObject(WorldObject const* obj) : _previous(Current().updating)
+        {
+            Current().updating = obj;
+        }
+        ~ScopedUpdatingObject() { Current().updating = _previous; }
+
+        ScopedUpdatingObject(ScopedUpdatingObject const&) = delete;
+        ScopedUpdatingObject& operator=(ScopedUpdatingObject const&) = delete;
+
+    private:
+        WorldObject const* _previous;
+    };
 
     // Set when the first colour pass of any map starts (ArmChecks), never cleared. Read through InCheckedPass.
     extern std::atomic<bool> ChecksArmed;
@@ -237,7 +255,8 @@ namespace Acore::MapThreading
         Run,        // update it now; the object is stamped with the tick
         Skip,       // it was already updated this tick
         Epilogue    // the running task may no longer change it (CanChange): it left the task's owned area before the
-                    // task reached it, or it entered the serial lane at the end of an earlier pass. The serial
+                    // task reached it, or it entered the serial lane at the end of an earlier pass; or it stands
+                    // outside the task's grid beyond FOLDED_UNIT_SEARCH_REACH of the owned area's edge. The serial
                     // epilogue updates it.
     };
 
