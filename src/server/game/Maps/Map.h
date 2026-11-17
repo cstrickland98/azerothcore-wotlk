@@ -351,6 +351,10 @@ public:
     // Runs fn at the end of the running colour pass when called from a grid task of this map, otherwise now. For
     // work that changes two objects with different owners as one operation.
     void AtPassEnd(std::function<void()> fn, std::source_location site = std::source_location::current());
+#ifdef ACORE_MAP_THREAD_CHECKS
+    // Logs a grid mirror (WorldObject::GetGridMirror) that differs from obj's current cell
+    static void CheckGridMirror(WorldObject const* obj, uint16 grid);
+#endif
     // Whether the grids update in four colour passes: several threads, or one thread emulating them
     [[nodiscard]] bool UpdatesInColourPasses() const { return _colourPasses; }
     // emulate runs the colour passes, their queues and every check on one thread (MapUpdate.ThreadsPerMap.Emulate)

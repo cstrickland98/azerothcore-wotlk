@@ -398,6 +398,7 @@ public:
     {
         ASSERT(IsInGrid());
         _gridRef.unlink();
+        static_cast<T*>(this)->SetGridMirror(T::NO_GRID);
     }
 private:
     GridReference<T> _gridRef;
@@ -583,6 +584,15 @@ public:
     // Whether the unit ever had a vehicle kit or rode a vehicle. false means it is neither a vehicle nor a passenger
     // now, so Map::BuildGridTasks skips reading its vehicle fields. Set with those fields, never cleared.
     [[nodiscard]] bool HasVehicleLink() const { return _hasVehicleLink; }
+
+    // The grid of a creature, game object or dynamic object in a map grid, (gridX << 8) | gridY, kept next to its lanes
+    // so Map::GetObjectGridCoord reads it without the grid fields far down the object; NO_GRID when it is in no grid.
+    // Map::AddToGrid sets it with the object's cell, GridObject::RemoveFromGrid clears it. Written by the task that
+    // owns the object; other tasks read the old or the new grid.
+    static constexpr uint16 NO_GRID = 0xFFFF;
+    [[nodiscard]] uint16 GetGridMirror() const { return Acore::RelaxedLoad(_gridMirror); }
+    void SetGridMirror(uint16 grid) { Acore::RelaxedStore(_gridMirror, grid); }
+    void SetGridMirror(uint32 gridX, uint32 gridY) { SetGridMirror(uint16((gridX << 8) | gridY)); }
 
     void GetNearPoint2D(WorldObject const* searcher, float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
     void GetNearPoint2D(float& x, float& y, float distance, float absAngle, Position const* startPos = nullptr) const;
@@ -998,6 +1008,7 @@ private:
     uint8 _latchedLaneReasons{0};
     bool _hasFormationLink{false};                      // see HasFormationLink; read with _laneReasons as well
     bool _hasVehicleLink{false};                        // see HasVehicleLink
+    uint16 _gridMirror{NO_GRID};                        // see GetGridMirror; read with _laneReasons as well
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 

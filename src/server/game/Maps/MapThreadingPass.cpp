@@ -77,32 +77,59 @@ std::string Map::DescribeRunningGridTasks() const
     return running;
 }
 
+#ifdef ACORE_MAP_THREAD_CHECKS
+namespace
+{
+    // The grid of obj's current cell when it is a creature, game object or dynamic object in a grid, as the mirror
+    // should hold it
+    uint16 GridFromCell(WorldObject const* obj)
+    {
+        Cell const* currentCell = nullptr;
+        if (Creature const* creature = obj->ToCreature())
+        {
+            if (creature->IsInGrid())
+                currentCell = &creature->GetCurrentCell();
+        }
+        else if (GameObject const* go = obj->ToGameObject())
+        {
+            if (go->IsInGrid())
+                currentCell = &go->GetCurrentCell();
+        }
+        else if (DynamicObject const* dynObj = obj->ToDynObject())
+        {
+            if (dynObj->IsInGrid())
+                currentCell = &dynObj->GetCurrentCell();
+        }
+
+        return currentCell ? uint16((currentCell->GridX() << 8) | currentCell->GridY()) : WorldObject::NO_GRID;
+    }
+
+    std::atomic<uint32> GridMirrorMismatches{0};
+}
+
+void Map::CheckGridMirror(WorldObject const* obj, uint16 grid)
+{
+    uint16 const fromCell = GridFromCell(obj);
+    if (fromCell != grid && GridMirrorMismatches.fetch_add(1, std::memory_order_relaxed) < 20)
+        LOG_ERROR("maps.threading", "Map threading: {} grid mirror {:#06x}, current cell's grid {:#06x}",
+            obj->GetGUID().ToString(), grid, fromCell);
+}
+#endif
+
 bool Map::GetObjectGridCoord(WorldObject const* obj, int32& gridX, int32& gridY)
 {
     if (!obj)
         return false;
 
-    Cell const* currentCell = nullptr;
-    if (Creature const* creature = obj->ToCreature())
+    // A creature, game object or dynamic object in a grid: its current cell's grid, mirrored next to its lanes
+    uint16 const grid = obj->GetGridMirror();
+#ifdef ACORE_MAP_THREAD_CHECKS
+    CheckGridMirror(obj, grid);
+#endif
+    if (grid != WorldObject::NO_GRID)
     {
-        if (creature->IsInGrid())
-            currentCell = &creature->GetCurrentCell();
-    }
-    else if (GameObject const* go = obj->ToGameObject())
-    {
-        if (go->IsInGrid())
-            currentCell = &go->GetCurrentCell();
-    }
-    else if (DynamicObject const* dynObj = obj->ToDynObject())
-    {
-        if (dynObj->IsInGrid())
-            currentCell = &dynObj->GetCurrentCell();
-    }
-
-    if (currentCell)
-    {
-        gridX = int32(currentCell->GridX());
-        gridY = int32(currentCell->GridY());
+        gridX = int32(grid >> 8);
+        gridY = int32(grid & 0xFF);
         return true;
     }
 
@@ -177,20 +204,21 @@ namespace
     // The root of obj's controller group, nullptr when obj is its own root or not a unit
     Unit const* FindControllerRoot(WorldObject const* obj)
     {
-        Unit const* const unit = obj->ToUnit();
-        if (!unit)
-            return nullptr;
-
-        // A unit that never had a controller is its own root; its controller fields are not read
-        if (!unit->HasControllerLink())
+        // A unit that never had a controller is its own root; its controller fields are not read. The link sits next to
+        // the lanes, so most objects are done without reading their type.
+        if (!obj->HasControllerLink())
         {
 #ifdef ACORE_MAP_THREAD_CHECKS
-            if (ControllerGuid(unit))
+            if (Unit const* const unit = obj->ToUnit(); unit && ControllerGuid(unit))
                 LOG_ERROR("maps", "Map threading: {} has a controller {} but no controller link",
                     unit->GetGUID().ToString(), ControllerGuid(unit).ToString());
 #endif
             return nullptr;
         }
+
+        Unit const* const unit = obj->ToUnit();
+        if (!unit)
+            return nullptr;
 
         Unit const* root = nullptr;
         Unit const* current = unit;
@@ -211,21 +239,21 @@ namespace
     // neither a vehicle nor a passenger
     Unit const* FindVehicleRoot(WorldObject const* obj)
     {
-        Unit const* const unit = obj->ToUnit();
-        if (!unit)
-            return nullptr;
-
         // A unit that never had a vehicle kit or rode a vehicle is neither a vehicle nor a passenger; its vehicle
         // fields are not read
-        if (!unit->HasVehicleLink())
+        if (!obj->HasVehicleLink())
         {
 #ifdef ACORE_MAP_THREAD_CHECKS
-            if (unit->GetVehicle() || unit->GetVehicleKit())
+            if (Unit const* const unit = obj->ToUnit(); unit && (unit->GetVehicle() || unit->GetVehicleKit()))
                 LOG_ERROR("maps", "Map threading: {} is a vehicle or a passenger but has no vehicle link",
                     unit->GetGUID().ToString());
 #endif
             return nullptr;
         }
+
+        Unit const* const unit = obj->ToUnit();
+        if (!unit)
+            return nullptr;
 
         if (!unit->GetVehicle() && !unit->GetVehicleKit())
             return nullptr;
@@ -247,19 +275,19 @@ namespace
     // none; its formation field is not read.
     CreatureGroup const* FindFormation(WorldObject const* obj)
     {
-        Creature const* const creature = obj->ToCreature();
-        if (!creature)
-            return nullptr;
-
-        if (!creature->HasFormationLink())
+        if (!obj->HasFormationLink())
         {
 #ifdef ACORE_MAP_THREAD_CHECKS
-            if (creature->GetFormation())
+            if (Creature const* const creature = obj->ToCreature(); creature && creature->GetFormation())
                 LOG_ERROR("maps", "Map threading: {} is in a formation but has no formation link",
                     creature->GetGUID().ToString());
 #endif
             return nullptr;
         }
+
+        Creature const* const creature = obj->ToCreature();
+        if (!creature)
+            return nullptr;
 
         return creature->GetFormation();
     }
@@ -403,7 +431,7 @@ void Map::ReadPlacements(std::vector<WorldObject*> const& sources, std::vector<G
     // Reads only: nothing changes these objects while the tasks are built, so the workers can share the list. Each
     // result lands at its object's index and each chunk keeps its own noted indices, so the sweeps after it see the
     // order one thread would.
-    constexpr std::size_t Chunk = 512;
+    constexpr std::size_t Chunk = 256;
     std::size_t const count = sources.size();
     std::size_t const chunks = (count + Chunk - 1) / Chunk;
     placements.resize(count);

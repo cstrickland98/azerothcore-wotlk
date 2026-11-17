@@ -147,6 +147,7 @@ void Map::AddToGrid(T* obj, Cell const& cell)
     grid->AddGridObject<T>(cell.CellX(), cell.CellY(), obj);
 
     obj->SetCurrentCell(cell);
+    obj->SetGridMirror(cell.GridX(), cell.GridY());
 }
 
 template<>
@@ -158,6 +159,7 @@ void Map::AddToGrid(Creature* obj, Cell const& cell)
         grid->AddFarVisibleObject(cell.CellX(), cell.CellY(), obj);
 
     obj->SetCurrentCell(cell);
+    obj->SetGridMirror(cell.GridX(), cell.GridY());
 }
 
 template<>
@@ -169,6 +171,7 @@ void Map::AddToGrid(GameObject* obj, Cell const& cell)
         grid->AddFarVisibleObject(cell.CellX(), cell.CellY(), obj);
 
     obj->SetCurrentCell(cell);
+    obj->SetGridMirror(cell.GridX(), cell.GridY());
 }
 
 template<>
@@ -443,6 +446,7 @@ void Map::AddParkedObjectToGrid(T* obj, bool checkTransport)
     {
         GetMapGrid(cell.GridX(), cell.GridY())->AddGridObject(cell.CellX(), cell.CellY(), obj);
         obj->SetCurrentCell(cell);
+        obj->SetGridMirror(cell.GridX(), cell.GridY());
         return;
     }
 
