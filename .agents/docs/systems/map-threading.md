@@ -28,7 +28,8 @@ The v1 names are retired; the doc's appendix maps them.
   including `GetExactDist*` / `IsInDist*`, `IsPublishedSpawned`; not plain `GetPositionX/Y/Z`); containers and
   sub-objects only when `CanReadContainers(obj)`.
 - New containers on shared objects: owner-only with `ACORE_ASSERT_OWNED(this)` in each mutator, or
-  `Acore::Synchronized<T>` (MT010). New statics: `Synchronized`, world-thread-only, or moved into an object (MT020).
+  `Acore::Synchronized<T>`, declared with its `ProtectionTags.h` tag (`ACORE_OWNER_ONLY`, `ACORE_LINK_LOCKED`,
+  `ACORE_WORLD_THREAD_ONLY`, `ACORE_SERIAL_ONLY`) (MT010). New statics: `Synchronized`, world-thread-only, or moved into an object (MT020).
 - Group members: `Group::LockedMembers()`; no game code under `GetLock()` or any leaf/link lock (MT090).
 - No threading API under `src/server/scripts/` (MT080). Scripts run serially unless the allowlist certifies them
   (`MapThreadingAllowlist.cpp`: SmartAI action/event/target tables, named creature/gameobject/aura scripts, ScriptMgr

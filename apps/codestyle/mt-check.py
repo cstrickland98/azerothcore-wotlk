@@ -19,7 +19,9 @@ Rules (Q = quick tier, F = full tier):
              or an ObjectAccessor lookup). That work belongs in the unlink step.
   MT010 Q    A container or raw game-object pointer member in a game-object class, Map,
              Group, Guild, CreatureGroup, a singleton or a module manager, unless it is
-             Synchronized<T> or owner-only (ACORE_ASSERT_OWNED in a function using it).
+             Synchronized<T>, owner-only (ACORE_ASSERT_OWNED in a function using it), or
+             declared with a protection tag (ProtectionTags.h: ACORE_OWNER_ONLY,
+             ACORE_LINK_LOCKED, ACORE_WORLD_THREAD_ONLY, ACORE_SERIAL_ONLY).
   MT020 Q    A mutable static: a non-const static local, namespace-scope variable or static
              data member, or a 'mutable' member of a shared template (ItemTemplate, SpellInfo,
              CreatureTemplate, ...). Existing ones are listed in mt-statics.baseline.
@@ -124,6 +126,8 @@ MT010_PTR_TYPES = CAPTURE_PTR_TYPES | MAP_TYPES | {'Guild', 'WorldSession'}
 STD_CONTAINERS = ('vector', 'list', 'deque', 'forward_list', 'map', 'multimap', 'set', 'multiset',
                   'unordered_map', 'unordered_multimap', 'unordered_set', 'unordered_multiset',
                   'queue', 'priority_queue', 'stack')
+# MT010: protection tags (src/common/Threading/ProtectionTags.h) that declare how a member stays safe
+protection_tag_regex = re.compile(r'ACORE_(?:OWNER_ONLY|LINK_LOCKED|WORLD_THREAD_ONLY|SERIAL_ONLY)')
 std_container_regex = re.compile(r'^(?:std\s*::\s*)(?:' + '|'.join(STD_CONTAINERS) + r')\s*<')
 # Container aliases used across the code base, besides the ones found by alias_names().
 KNOWN_CONTAINER_ALIASES = {'GuidSet', 'GuidList', 'GuidVector', 'GuidUnorderedSet', 'GuidDeque'}
@@ -164,7 +168,7 @@ HINTS = {
     'MT002': 'move work on other objects into the unlink step; destructors touch only '
              'their own memory and private sub-objects',
     'MT010': 'make the member Acore::Synchronized<T>, or owner-only with ACORE_ASSERT_OWNED(this) in '
-             'its mutators',
+             'its mutators, or declare how it stays safe with a ProtectionTags.h tag',
     'MT020': 'use Acore::Synchronized<T>, write it only on the world thread outside map updates '
              '(asserted), or move it into an object (in scripts: move it into your AI class)',
     'MT030': 'capture values and ObjectGuids instead of pointers/this/references; '
@@ -1130,6 +1134,8 @@ class Checker:
         for st in stmts:
             raw = code[st.start:st.end]
             if not raw.strip():
+                continue
+            if st.ctx == 'class' and 'static' not in raw and protection_tag_regex.search(raw):
                 continue
             if st.ctx == 'class':
                 if 'static' not in raw and 'mutable' not in raw and st.cls not in MT010_CLASSES \

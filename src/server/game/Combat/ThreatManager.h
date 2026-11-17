@@ -29,6 +29,7 @@
 #include "Common.h"
 #include "IteratorPair.h"
 #include "ObjectGuid.h"
+#include "ProtectionTags.h"
 #include "SharedDefines.h"
 #include "WalkedRefs.h"
 #include <array>
@@ -227,8 +228,8 @@ private:
 
     bool _needClientUpdate;
     uint32 _updateTimer;
-    std::unique_ptr<Heap> _sortedThreatList;
-    std::unordered_map<ObjectGuid, ThreatReference*> _myThreatListEntries;
+    ACORE_OWNER_ONLY std::unique_ptr<Heap> _sortedThreatList;
+    ACORE_OWNER_ONLY std::unordered_map<ObjectGuid, ThreatReference*> _myThreatListEntries;
 
     void ProcessAIUpdates();
     void RegisterForAIUpdate(ObjectGuid const& guid) { _needsAIUpdate.push_back(guid); }
@@ -249,7 +250,7 @@ private:
     // pass, every access holds the owner's link lock (Unit::GetLinkLock). The one member of the threat links not
     // changed only by its owner. The references' own fields are written by their list's owner without that lock, so
     // a read through them here (IsAvailable, GetThreat) may see a value from before or after that owner's update.
-    std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;
+    ACORE_LINK_LOCKED std::unordered_map<ObjectGuid, ThreatReference*> _threatenedByMe;
 #ifdef ACORE_MAP_THREAD_CHECKS
     // walks running over _threatenedByMe through GetThreatenedByMeList (see WalkedRefs)
     mutable std::atomic<uint32> _threatenedByMeWalks{ 0 };

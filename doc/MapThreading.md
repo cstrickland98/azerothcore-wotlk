@@ -215,7 +215,7 @@ one thread per map each runs in place, as upstream.
 | read another unit's position, health, power, flags, target, level or faction | `GetPublished*()`. The distance helpers between two objects (`GetDistance*`, `IsWithinDist*`, `IsInRange`, the seen side of `IsWithinSightRange`) and Position's `GetExactDist*` / `IsInDist*` (both sides) already read published positions, as does `IsInWintergrasp`; a plain `GetPositionX/Y/Z()` on another object does not, and `HasUnitState` / `GetUnitState` read a published word |
 | read whether another task's gameobject is spawned, or its state | `IsPublishedSpawned()`, `GetPublishedGoState()` |
 | read another unit's auras, threat list, current spell or other containers | only when `CanReadContainers(unit)`; otherwise a published scalar such as `GetCurrentSpellIdRelaxed()`, or do the work in `RunOnOwner` |
-| add a container or object pointer member to a game object, Map, Group, Guild or manager | owner-only with `ACORE_ASSERT_OWNED(this)` in every mutator, or `Acore::Synchronized<T>` (MT010) |
+| add a container or object pointer member to a game object, Map, Group, Guild or manager | owner-only with `ACORE_ASSERT_OWNED(this)` in every mutator, or `Acore::Synchronized<T>`, and say which with a tag from `ProtectionTags.h` before the declaration: `ACORE_OWNER_ONLY`, `ACORE_LINK_LOCKED`, `ACORE_WORLD_THREAD_ONLY` or `ACORE_SERIAL_ONLY` (MT010) |
 | iterate a container that several tasks write | `auto locked = member.Lock();` and iterate `locked`; no game code while it is held |
 | walk the units that have a unit on their threat list | `GetThreatMgr().GetThreatenedByMe()`, a copy made under the unit's link lock; `GetThreatenedByMeList()` only outside a colour pass (asserted). Other units' threat lists add and remove these references from their own tasks, so this map is the one threat link guarded by a lock rather than owner-only; the threat and online state read through it may be one update old |
 | add a static or a `mutable` member of a shared template | `Acore::Synchronized<T>`, written only on the world thread outside map updates, or moved into an object; in scripts, into the AI class (MT020) |
@@ -362,7 +362,7 @@ python apps/codestyle/mt-check.py --quick --root <module checkout>
 |---|---|---|---|
 | MT001 | quick, full | `delete` of a game-object type outside `DeferDelete` (core and module; scripts exempt) | I6 |
 | MT002 | quick | a destructor of a game-object type reaching another game object | I6 |
-| MT010 | quick | a new container or raw game-object pointer member in a game-object class, Map, Group, Guild, CreatureGroup, a singleton or a module manager, unless owner-only or `Synchronized` | I9 |
+| MT010 | quick | a new container or raw game-object pointer member in a game-object class, Map, Group, Guild, CreatureGroup, a singleton or a module manager, unless owner-only, `Synchronized` or tagged (`ProtectionTags.h`) | I9 |
 | MT020 | quick | a new mutable static, or a `mutable` member of a shared template | I9 |
 | MT030 | quick, full | a queued, event or DB-callback lambda capturing a game-object pointer, by reference, or `this` into another object's queue | I7 |
 | MT031 | quick, full | an `ObjectAccessor` lookup inside a queued body | I7 |

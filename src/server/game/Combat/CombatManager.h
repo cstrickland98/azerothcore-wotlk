@@ -21,6 +21,7 @@
 #include "Common.h"
 #include "ObjectGuid.h"
 #include "Position.h"
+#include "ProtectionTags.h"
 #include "WalkedRefs.h"
 #include <atomic>
 #include <functional>
@@ -188,8 +189,8 @@ private:
     Unit* const _owner;
     EvadeState _evadeState;
     uint32 _evadeTimer;
-    std::unordered_map<ObjectGuid, CombatReference*> _pveRefs;
-    std::unordered_map<ObjectGuid, PvPCombatReference*> _pvpRefs;
+    ACORE_OWNER_ONLY std::unordered_map<ObjectGuid, CombatReference*> _pveRefs;
+    ACORE_OWNER_ONLY std::unordered_map<ObjectGuid, PvPCombatReference*> _pvpRefs;
 #ifdef ACORE_MAP_THREAD_CHECKS
     // walks running over the maps through GetPvECombatRefs / GetPvPCombatRefs (see WalkedRefs)
     mutable std::atomic<uint32> _refWalks{ 0 };
