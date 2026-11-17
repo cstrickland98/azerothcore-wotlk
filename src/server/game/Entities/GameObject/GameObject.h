@@ -23,6 +23,7 @@
 #include "GameObjectData.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include "ProtectionTags.h"
 #include "SharedDefines.h"
 #include "Unit.h"
 
@@ -424,7 +425,7 @@ protected:
     bool        m_spawnedByDefault;
     uint32      m_cooldownTime;                         // used as internal reaction delay time store (not state change reaction).
     // For traps this: spell casting cooldown, for doors/buttons: reset time.
-    std::unordered_map<ObjectGuid, int32> m_SkillupList;
+    ACORE_OWNER_ONLY std::unordered_map<ObjectGuid, int32> m_SkillupList;
 
     ObjectGuid m_ritualOwnerGUID;                       // used for GAMEOBJECT_TYPE_SUMMONING_RITUAL where GO is not summoned (no owner)
     GuidSet m_unique_users;

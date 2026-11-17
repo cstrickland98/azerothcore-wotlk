@@ -23,6 +23,7 @@
 #include "Common.h"
 #include "CreatureData.h"
 #include "LootMgr.h"
+#include "ProtectionTags.h"
 #include "Unit.h"
 #include <list>
 
@@ -591,11 +592,11 @@ private:
 
     ObjectGuid m_cannotReachTarget;
 
-    Spell const* _focusSpell;   ///> Locks the target during spell cast for proper facing
+    ACORE_OWNER_ONLY Spell const* _focusSpell;   ///> Locks the target during spell cast for proper facing
     ObjectGuid _spellFocusTarget; ///> Saved target during spell focus for restoration
 
-    CreatureTextRepeatGroup m_textRepeat;
-    std::unordered_map<uint8, uint32> m_textCooldowns; // groupID -> expiry time (s)
+    ACORE_OWNER_ONLY CreatureTextRepeatGroup m_textRepeat;
+    ACORE_OWNER_ONLY std::unordered_map<uint8, uint32> m_textCooldowns; // groupID -> expiry time (s)
 
     bool _isMissingSwimmingFlagOutOfCombat;
 

@@ -31,6 +31,7 @@
 #include "ObjectGuid.h"
 #include "Optional.h"
 #include "Position.h"
+#include "ProtectionTags.h"
 #include "RelaxedAtomic.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
@@ -971,7 +972,7 @@ protected:
     //difference from IsAlwaysVisibleFor: 1. after distance check; 2. use owner or charmer as seer
     virtual bool IsAlwaysDetectableFor(WorldObject const* /*seer*/) const { return false; }
 private:
-    Map* m_currMap;                                    //current object's Map location
+    ACORE_OWNER_ONLY Map* m_currMap;                                    //current object's Map location
     Milliseconds _heartbeatTimer;
     //uint32 m_mapId;                                     // object at map with map_id
     uint32 m_InstanceId;                                // in map copy with instance id
@@ -1011,7 +1012,7 @@ private:
     void RemoveFromMapVisibilityOverrideContainers();
     void AddToMapVisibilityOverrideContainers();
 
-    GuidUnorderedSet _allowedLooters;
+    ACORE_OWNER_ONLY GuidUnorderedSet _allowedLooters;
 
     ObjectVisibilityContainer _objectVisibilityContainer;
 

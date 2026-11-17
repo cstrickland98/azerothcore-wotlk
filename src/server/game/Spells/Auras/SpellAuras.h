@@ -18,6 +18,7 @@
 #ifndef ACORE_SPELLAURAS_H
 #define ACORE_SPELLAURAS_H
 
+#include "ProtectionTags.h"
 #include "SpellAuraDefines.h"
 #include "Synchronized.h"
 #include "Unit.h"
@@ -53,8 +54,8 @@ class AuraApplication
     friend void Unit::RemoveAura(AuraApplication* aurApp, AuraRemoveMode mode);
     friend AuraApplication* Unit::_CreateAuraApplication(Aura* aura, uint8 effMask);
 private:
-    Unit* const _target;
-    Aura* const _base;
+    ACORE_OWNER_ONLY Unit* const _target;
+    ACORE_OWNER_ONLY Aura* const _base;
     AuraRemoveMode _removeMode: 8;                 // Store info for know remove aura reason
     uint8 _slot;                                   // Aura slot on unit
     uint8 _flags;                                  // Aura info flag
@@ -320,7 +321,7 @@ public:
         return dynamic_cast<Script*>(GetScriptByName(scriptName));
     }
 
-    std::list<AuraScript*> m_loadedScripts;
+    ACORE_OWNER_ONLY std::list<AuraScript*> m_loadedScripts;
 
     virtual std::string GetDebugInfo() const;
 
@@ -344,7 +345,7 @@ protected:
     uint32 const m_castItemEntry;                       // when deleted, we could retrieve some information from template instead
     time_t const m_applyTime;
     Milliseconds m_refreshTime;                         // last apply or refresh, m_applyTime stays at the first one
-    WorldObject* const m_owner;
+    ACORE_OWNER_ONLY WorldObject* const m_owner;
 
     int32 m_maxDuration;                                // Max aura duration
     int32 m_duration;                                   // Current time
@@ -357,7 +358,7 @@ protected:
     int8 m_staticOnOwner = -1;                          // cached IsStaticOnOwner(): -1 unknown, 0 no, 1 yes
     bool m_serialInteractionScripts = false;            // see HasSerialInteractionScripts
 
-    AuraEffect* m_effects[3];
+    ACORE_OWNER_ONLY AuraEffect* m_effects[3];
     // The applications by target, and those unapplied but not freed yet (_DeleteRemovedApplications)
     struct Applications
     {

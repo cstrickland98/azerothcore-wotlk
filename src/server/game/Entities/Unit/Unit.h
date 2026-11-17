@@ -25,6 +25,7 @@
 #include "MotionMaster.h"
 #include "Object.h"
 #include "PetDefines.h"
+#include "ProtectionTags.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellDefines.h"
@@ -2319,7 +2320,7 @@ public:
     uint32 m_extraAttacks;
     DualWieldMode _dualWieldMode;
 
-    ControlSet m_Controlled;
+    ACORE_OWNER_ONLY ControlSet m_Controlled;
 
     SafeUnitPointer m_movedByPlayer;
 
@@ -2334,12 +2335,12 @@ public:
     float m_modAttackSpeedPct[3];
 
     typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
-    SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
+    ACORE_OWNER_ONLY SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
     uint32 m_lastSanctuaryTime;
 
     // pet auras
     typedef std::set<PetAura const*> PetAuraSet;
-    PetAuraSet m_petAuras;
+    ACORE_OWNER_ONLY PetAuraSet m_petAuras;
 
     ObjectGuid LastCharmerGUID;
     bool IsAIEnabled;
@@ -2349,7 +2350,7 @@ public:
     bool m_CreatedByPlayer;
 
     // Safe mover
-    std::set<SafeUnitPointer*> SafeUnitPointerSet;
+    ACORE_OWNER_ONLY std::set<SafeUnitPointer*> SafeUnitPointerSet;
 
     // Relocation Nofier optimization
     Position m_last_notify_position;
@@ -2400,7 +2401,7 @@ protected:
 
     // Written by the attackers, which may be updated by other tasks: locked while the map runs a colour pass
     Acore::Synchronized<AttackerSet> m_attackers;
-    Unit* m_attacking;
+    ACORE_OWNER_ONLY Unit* m_attacking;
     // Guards the ThreatManager threatened-by-me map, which other units write.
     // Lock order: hold at most one unit's link lock at a time and call nothing that can take another while held.
     mutable std::mutex _linkLock;
@@ -2412,35 +2413,37 @@ protected:
     int32 m_procDeep;
 
     typedef std::list<DynamicObject*> DynObjectList;
-    DynObjectList m_dynObj;
+    ACORE_OWNER_ONLY DynObjectList m_dynObj;
 
     typedef GuidList GameObjectList;
-    GameObjectList m_gameObj;
+    ACORE_OWNER_ONLY GameObjectList m_gameObj;
     uint32 m_transform;
 
-    Spell* m_currentSpells[CURRENT_MAX_SPELL];
+    ACORE_OWNER_ONLY Spell* m_currentSpells[CURRENT_MAX_SPELL];
     uint32 _publishedCurrentSpellIds[CURRENT_MAX_SPELL] = {};   // see GetCurrentSpellIdRelaxed
 
-    AuraMap m_ownedAuras;
-    AuraApplicationMap m_appliedAuras;
-    AuraList m_removedAuras;
-    std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
-    std::vector<Aura*> m_auraUpdateList;     // owned auras not known to be static on the owner, see _UpdateSpells
+    ACORE_OWNER_ONLY AuraMap m_ownedAuras;
+    ACORE_OWNER_ONLY AuraApplicationMap m_appliedAuras;
+    ACORE_OWNER_ONLY AuraList m_removedAuras;
+    ACORE_OWNER_ONLY std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
+    // owned auras not known to be static on the owner, see _UpdateSpells
+    ACORE_OWNER_ONLY std::vector<Aura*> m_auraUpdateList;
     bool m_needAuraClientUpdate = false;     // an AuraApplication of this unit has a client update pending
     uint16 _serialInteractionAuras = 0;      // owned auras with HasSerialInteractionScripts
     uint32 m_removedAurasCount;
 
-    AuraEffectList m_modAuras[TOTAL_AURAS];
+    ACORE_OWNER_ONLY AuraEffectList m_modAuras[TOTAL_AURAS];
     Acore::Synchronized<AuraList> m_scAuras;   // casted singlecast auras
-    AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
-    AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
+    ACORE_OWNER_ONLY AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
+    // Used for improve performance of aura state checks on aura apply/remove
+    ACORE_OWNER_ONLY AuraStateAurasMap m_auraStateAuras;
     uint32 m_interruptMask;
 
     float m_auraFlatModifiersGroup[UNIT_MOD_END][MODIFIER_TYPE_FLAT_END];
     float m_auraPctModifiersGroup[UNIT_MOD_END][MODIFIER_TYPE_PCT_END];
     float m_weaponDamage[MAX_ATTACK][MAX_WEAPON_DAMAGE_RANGE][MAX_ITEM_PROTO_DAMAGES];
     bool m_canModifyStats;
-    VisibleAuraMap m_visibleAuras;
+    ACORE_OWNER_ONLY VisibleAuraMap m_visibleAuras;
 
     float m_speed_rate[MAX_MOVE_TYPE];
 
@@ -2458,10 +2461,10 @@ protected:
     ThreatManager m_threatManager;
     CombatManager m_combatManager;
     typedef std::map<ObjectGuid, float> CharmThreatMap;
-    CharmThreatMap _charmThreatInfo;
+    ACORE_OWNER_ONLY CharmThreatMap _charmThreatInfo;
 
-    Vehicle* m_vehicle;
-    Vehicle* m_vehicleKit;
+    ACORE_OWNER_ONLY Vehicle* m_vehicle;
+    ACORE_OWNER_ONLY Vehicle* m_vehicleKit;
 
     uint32 m_unitTypeMask;
     LiquidTypeEntry const* _lastLiquid;
@@ -2513,7 +2516,7 @@ private:
     uint32 m_lastManaUse;                               // msecs
     //TimeTrackerSmall m_movesplineTimer;
 
-    Diminishing m_Diminishing;
+    ACORE_OWNER_ONLY Diminishing m_Diminishing;
 
     Acore::Synchronized<std::unordered_set<AbstractFollower*>> m_followingMe;
 
@@ -2540,7 +2543,7 @@ private:
     bool _isCombatDisallowed;
 
     uint32 _lastExtraAttackSpell;
-    std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
+    ACORE_OWNER_ONLY std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale
 

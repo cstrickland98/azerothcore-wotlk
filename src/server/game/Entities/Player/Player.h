@@ -35,6 +35,7 @@
 #include "PetDefines.h"
 #include "PlayerSettings.h"
 #include "PlayerTaxi.h"
+#include "ProtectionTags.h"
 #include "QuestDef.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
@@ -1702,7 +1703,7 @@ public:
 
     typedef std::unordered_map<ObjectGuid::LowType, Item*> ItemMap;
 
-    ItemMap mMitems;                                    //template defined in objectmgr.cpp
+    ACORE_OWNER_ONLY ItemMap mMitems;                                    //template defined in objectmgr.cpp
 
     Item* GetMItem(ObjectGuid::LowType itemLowGuid)
     {
@@ -2324,7 +2325,7 @@ public:
     void GetAurasForTarget(Unit* target, bool force = false);
 
     PlayerMenu* PlayerTalkClass;
-    std::vector<ItemSetEffect*> ItemSetEff;
+    ACORE_OWNER_ONLY std::vector<ItemSetEffect*> ItemSetEff;
 
     void SendLoot(ObjectGuid guid, LootType loot_type);
     void SendLootError(ObjectGuid guid, LootError error);
@@ -2419,7 +2420,7 @@ public:
     /*********************************************************/
     void UpdateFallInformationIfNeed(MovementInfo const& minfo, uint16 opcode);
     SafeUnitPointer m_mover;
-    WorldObject* m_seer;
+    ACORE_OWNER_ONLY WorldObject* m_seer;
     std::set<Unit*> m_isInSharedVisionOf;
     void SetFallInformation(uint32 time, float z)
     {
@@ -2471,7 +2472,7 @@ public:
     void SetEntryPoint();
 
     // currently visible objects at player client
-    std::vector<Unit*> m_newVisible; // pussywizard
+    ACORE_OWNER_ONLY std::vector<Unit*> m_newVisible; // pussywizard
 
     [[nodiscard]] bool HaveAtClient(WorldObject const* u) const;
     [[nodiscard]] bool HaveAtClient(ObjectGuid guid) const;
@@ -2499,7 +2500,7 @@ public:
     bool inRandomLfgDungeon();
 
     typedef std::set<uint32> DFQuestsDoneList;
-    DFQuestsDoneList m_DFQuests;
+    ACORE_OWNER_ONLY DFQuestsDoneList m_DFQuests;
 
     // Temporarily removed pet cache
     [[nodiscard]] uint32 GetTemporaryUnsummonedPetNumber() const { return m_temporaryUnsummonedPetNumber; }
@@ -2678,7 +2679,7 @@ public:
     void RemoveReceivedSpectatorResetFor(ObjectGuid guid) { m_receivedSpectatorResetFor.erase(guid); }
     uint32 m_pendingSpectatorForBG;
     uint32 m_pendingSpectatorInviteInstanceId;
-    GuidSet m_receivedSpectatorResetFor;
+    ACORE_OWNER_ONLY GuidSet m_receivedSpectatorResetFor;
 
     // Dancing Rune weapon
     void setRuneWeaponGUID(ObjectGuid guid) { m_drwGUID = guid; };
@@ -2747,7 +2748,7 @@ protected:
     void ProcessSpellQueue();
 
 public:
-    std::deque<PendingSpellCastRequest> SpellQueue;
+    ACORE_OWNER_ONLY std::deque<PendingSpellCastRequest> SpellQueue;
     PendingSpellCastRequest const* GetCastRequest(uint32 category) const;
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo);
     void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
@@ -2757,7 +2758,7 @@ protected:
     Unit* SelectCharmedAIGroupTarget(float distance) const;
 
     // Gamemaster whisper whitelist
-    WhisperListContainer WhisperList;
+    ACORE_WORLD_THREAD_ONLY WhisperListContainer WhisperList;
 
     // Performance Varibales
     bool m_NeedToSaveGlyphs;
@@ -2803,10 +2804,10 @@ protected:
     typedef std::set<uint32> QuestSet;
     typedef std::set<uint32> SeasonalQuestSet;
     typedef std::unordered_map<uint32, SeasonalQuestSet> SeasonalEventQuestMap;
-    QuestSet m_timedquests;
-    QuestSet m_weeklyquests;
-    QuestSet m_monthlyquests;
-    SeasonalEventQuestMap m_seasonalquests;
+    ACORE_OWNER_ONLY QuestSet m_timedquests;
+    ACORE_OWNER_ONLY QuestSet m_weeklyquests;
+    ACORE_OWNER_ONLY QuestSet m_monthlyquests;
+    ACORE_OWNER_ONLY SeasonalEventQuestMap m_seasonalquests;
 
     ObjectGuid m_divider;
     uint32 m_ingametime;
@@ -2897,29 +2898,29 @@ protected:
 
     uint32 m_atLoginFlags;
 
-    Item* m_items[PLAYER_SLOTS_COUNT];
+    ACORE_OWNER_ONLY Item* m_items[PLAYER_SLOTS_COUNT];
     uint32 m_currentBuybackSlot;
 
-    std::vector<Item*> m_itemUpdateQueue;
+    ACORE_OWNER_ONLY std::vector<Item*> m_itemUpdateQueue;
     bool m_itemUpdateQueueBlocked;
 
     uint32 m_ExtraFlags;
 
-    QuestStatusMap m_QuestStatus;
-    QuestStatusSaveMap m_QuestStatusSave;
+    ACORE_OWNER_ONLY QuestStatusMap m_QuestStatus;
+    ACORE_OWNER_ONLY QuestStatusSaveMap m_QuestStatusSave;
 
-    RewardedQuestSet m_RewardedQuests;
-    QuestStatusSaveMap m_RewardedQuestsSave;
+    ACORE_OWNER_ONLY RewardedQuestSet m_RewardedQuests;
+    ACORE_OWNER_ONLY QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
-    SkillStatusMap mSkillStatus;
+    ACORE_OWNER_ONLY SkillStatusMap mSkillStatus;
 
     uint32 m_GuildIdInvited;
     uint32 m_ArenaTeamIdInvited;
 
-    PlayerMails m_mail;
-    PlayerSpellMap m_spells;
-    PlayerTalentMap m_talents;
+    ACORE_OWNER_ONLY PlayerMails m_mail;
+    ACORE_OWNER_ONLY PlayerSpellMap m_spells;
+    ACORE_OWNER_ONLY PlayerTalentMap m_talents;
     uint32 m_lastPotionId;                              // last used health/mana potion in combat, that block next potion use
 
     GlobalCooldownMgr m_GlobalCooldownMgr;
@@ -2929,7 +2930,7 @@ protected:
 
     uint32 m_Glyphs[MAX_TALENT_SPECS][MAX_GLYPH_SLOT_INDEX];
 
-    ActionButtonList m_actionButtons;
+    ACORE_OWNER_ONLY ActionButtonList m_actionButtons;
 
     float m_auraBaseFlatMod[BASEMOD_END];
     float m_auraBasePctMod[BASEMOD_END];
@@ -2942,13 +2943,13 @@ protected:
     uint32 m_baseHealthRegen;
     int32 m_spellPenetrationItemMod;
 
-    SpellModContainer m_spellMods[MAX_SPELLMOD];
+    ACORE_OWNER_ONLY SpellModContainer m_spellMods[MAX_SPELLMOD];
     //uint32 m_pad;
     //        Spell* m_spellModTakingSpell;  // Spell for which charges are dropped in spell::finish
 
-    EnchantDurationList m_enchantDuration;
-    ItemDurationList m_itemDuration;
-    ItemDurationList m_itemSoulboundTradeable;
+    ACORE_OWNER_ONLY EnchantDurationList m_enchantDuration;
+    ACORE_OWNER_ONLY ItemDurationList m_itemDuration;
+    ACORE_OWNER_ONLY ItemDurationList m_itemSoulboundTradeable;
     std::mutex m_soulboundTradableLock;
 
     ObjectGuid m_resurrectGUID;
@@ -2956,10 +2957,10 @@ protected:
     float m_resurrectX, m_resurrectY, m_resurrectZ;
     uint32 m_resurrectHealth, m_resurrectMana;
 
-    WorldSession* m_session;
+    ACORE_WORLD_THREAD_ONLY WorldSession* m_session;
 
     typedef std::list<Channel*> JoinedChannelsList;
-    JoinedChannelsList m_channels;
+    ACORE_OWNER_ONLY JoinedChannelsList m_channels;
 
     uint8 m_cinematic;
 
@@ -3028,7 +3029,7 @@ protected:
 
     DeclinedName* m_declinedname;
     Runes* m_runes;
-    EquipmentSets m_EquipmentSets;
+    ACORE_OWNER_ONLY EquipmentSets m_EquipmentSets;
 
     bool CanAlwaysSee(WorldObject const* obj) const override;
 
@@ -3049,7 +3050,7 @@ private:
     CinematicMgr _cinematicMgr;
 
     typedef GuidSet RefundableItemsSet;
-    RefundableItemsSet m_refundableItems;
+    ACORE_OWNER_ONLY RefundableItemsSet m_refundableItems;
     void SendRefundInfo(Item* item);
     void RefundItem(Item* item);
 
@@ -3120,7 +3121,7 @@ private:
 
     uint32 m_ChampioningFaction;
 
-    InstanceTimeMap _instanceResetTimes;
+    ACORE_OWNER_ONLY InstanceTimeMap _instanceResetTimes;
     uint32 _pendingBindId;
     uint32 _pendingBindTimer;
 
@@ -3141,7 +3142,7 @@ private:
     bool _wasOutdoor;
     Position m_lastPositionDataPos; // where the terrain status was last derived, see Map::PlayerRelocation
 
-    PlayerSettingMap m_charSettingsMap;
+    ACORE_OWNER_ONLY PlayerSettingMap m_charSettingsMap;
 
     Seconds m_creationTime;
 
