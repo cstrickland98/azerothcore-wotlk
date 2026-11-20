@@ -1368,7 +1368,7 @@ MapUpdate.ThreadsPerMap.Maps = ""
 #                     rule, logged in the maps.threading category with an MT-Rnn id and a stack).
 #                     ".debug threading violations" lists the hit counts. Can be reloaded.
 #                     Report  - Logs the first hits of each rule and site, then each new caller once,
-#                               and counts the rest. For test servers.
+#                               and counts the rest. The server keeps all its threads. For any server.
 #                     Degrade - Logs the hit and runs that continent with one thread from the next update.
 #                               The offending change has already happened and may have corrupted memory.
 #                     Stop    - Stops the server with a crash dump. For debugging.
