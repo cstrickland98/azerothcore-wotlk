@@ -47,3 +47,7 @@ The v1 names are retired; the doc's appendix maps them.
   `--root <module checkout>`.
 - Suppress a checker hit only with `// mt-check: allow MT0xx <reason>`.
 - Runtime hits: `.debug threading violations`, and the `maps.threading` log (stacks: see the doc's Server owners).
+- Thread count per continent: `.debug threading status` (configured, effective, reason, first culprits), the startup
+  summary after `World Initialized`, and the 30-minute `Still on one thread:` ERROR for a reach or script fallback
+  (both MapUpdate.ThreadsPerMap > 1).
+  The record is filled in `SetThreadsPerMapFor` (MapMgr.cpp); a new fallback cause needs its own reason there.

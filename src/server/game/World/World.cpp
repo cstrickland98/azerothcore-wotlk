@@ -1066,6 +1066,9 @@ void World::SetInitialWorldSettings()
 
     METRIC_EVENT("events", "World initialized", "World Initialized In " + std::to_string(startupDuration / 60000) + " Minutes " + std::to_string((startupDuration % 60000) / 1000) + " Seconds");
 
+    // How each continent created so far updates (MapUpdate.ThreadsPerMap > 1 only)
+    sMapMgr->LogThreadsPerMapSummary();
+
     if (sConfigMgr->isDryRun())
     {
         // exit() below skips the ordered teardown in main() (mapManagementHandle):

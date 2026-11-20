@@ -80,7 +80,8 @@ public:
         };
         static ChatCommandTable debugThreadingCommandTable =
         {
-            { "violations",     HandleDebugThreadingViolationsCommand, rbac::RBAC_PERM_COMMAND_DEBUG_INFO,     Console::Yes}
+            { "violations", HandleDebugThreadingViolationsCommand, rbac::RBAC_PERM_COMMAND_DEBUG_INFO, Console::Yes },
+            { "status",     HandleDebugThreadingStatusCommand,     rbac::RBAC_PERM_COMMAND_DEBUG_INFO, Console::Yes }
         };
         static ChatCommandTable debugCommandTable =
         {
@@ -1655,6 +1656,24 @@ public:
 
         handler->PSendSysMessage("Map-threading rules broken since startup ({} sites, stacks in the maps.threading log):",
             lines.size());
+        for (std::string const& line : lines)
+            handler->SendSysMessage(line);
+
+        return true;
+    }
+
+    // How each continent created so far updates: configured and effective threads, the reason and its first culprits
+    static bool HandleDebugThreadingStatusCommand(ChatHandler* handler)
+    {
+        std::vector<std::string> const lines = sMapMgr->DescribeThreadsPerMap(3);
+        if (lines.empty())
+        {
+            handler->SendSysMessage("No continent records a thread count: MapUpdate.ThreadsPerMap is 1 and "
+                "MapUpdate.ThreadsPerMap.Emulate is off, or no continent was created yet.");
+            return true;
+        }
+
+        handler->PSendSysMessage("Threads per map ({} continents created so far):", lines.size());
         for (std::string const& line : lines)
             handler->SendSysMessage(line);
 

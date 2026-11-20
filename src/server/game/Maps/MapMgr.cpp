@@ -30,6 +30,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Optional.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SmartScriptMgr.h"
@@ -60,6 +61,15 @@ namespace
 
     // A refused map's report lists this many far reaches, then counts the rest
     constexpr std::size_t FAR_REACHES_LOGGED_PER_MAP = 10;
+
+    // A continent's record keeps this many culprits of its fallback (MapMgr::ThreadsPerMapStatus)
+    constexpr std::size_t THREADS_PER_MAP_CULPRITS_KEPT = 10;
+
+    // Culprits named by each periodic fallback warning
+    constexpr std::size_t THREADS_PER_MAP_CULPRITS_WARNED = 3;
+
+    // How often the world thread repeats the warning for continents left on one thread
+    constexpr uint32 THREADS_PER_MAP_WARN_INTERVAL = 30 * MINUTE * IN_MILLISECONDS;
 
     // Timed action lists started by other timed action lists are followed this deep
     constexpr uint32 ACTION_LIST_DEPTH = 2;
@@ -277,13 +287,27 @@ namespace
 
     // Sets a continent's threads: MapUpdate.ThreadsPerMap, or one thread emulating the colour passes
     // (MapUpdate.ThreadsPerMap.Emulate), limited to the continents listed in MapUpdate.ThreadsPerMap.Maps when that
-    // list is set. Logs the outcome once per continent, so the startup log says how each map updates, and why.
-    void SetThreadsPerMapFor(Map* map, uint32 mapId, char const* mapName)
+    // list is set. Logs the outcome once per continent, so the startup log says how each map updates, and why, and
+    // returns it for MapMgr's per-continent record; nothing while colour passes are not configured.
+    Optional<MapMgr::ThreadsPerMapStatus> SetThreadsPerMapFor(Map* map, uint32 mapId, char const* mapName)
     {
         uint32 const threads = std::max<uint32>(sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP), 1);
         bool const emulate = sWorld->getBoolConfig(CONFIG_MAP_THREADS_PER_MAP_EMULATE);
         if (threads == 1 && !emulate)
-            return;
+            return {};
+
+        MapMgr::ThreadsPerMapStatus status;
+        status.mapId = mapId;
+        status.mapName = mapName;
+        status.configuredThreads = threads;
+        status.effectiveThreads = 1;
+        auto const addCulprit = [&status](std::string culprit)
+        {
+            if (status.culprits.size() < THREADS_PER_MAP_CULPRITS_KEPT)
+                status.culprits.push_back(std::move(culprit));
+
+            ++status.culpritCount;
+        };
 
         std::string_view const listed = sWorld->getStringConfig(CONFIG_MAP_THREADS_PER_MAP_MAPS);
         if (!listed.empty())
@@ -307,7 +331,9 @@ namespace
             {
                 LOG_WARN("maps.threading", "Map {} ({}): 1 thread (not listed in MapUpdate.ThreadsPerMap.Maps)", mapId,
                     mapName);
-                return;
+                status.reason = MapMgr::ThreadsPerMapReason::NotListed;
+                addCulprit(Acore::StringFormat("MapUpdate.ThreadsPerMap.Maps = \"{}\"", listed));
+                return status;
             }
         }
 
@@ -324,36 +350,99 @@ namespace
                 LOG_ERROR("maps.threading", "Map {} ({}): {} more reaches beyond a grid task's owned area", mapId,
                     mapName, farReaches.size() - FAR_REACHES_LOGGED_PER_MAP);
 
-            return;
+            status.reason = MapMgr::ThreadsPerMapReason::FarWriteReach;
+            for (WriteReach const& reach : farReaches)
+                addCulprit(reach.source);
+
+            return status;
         }
 
         // A server-wide script hook that can fire inside a colour pass, without a certified allowlist entry, could run
         // on several threads of any continent at once. Emulation runs every pass on one thread, so it stays allowed.
         if (!emulate && sScriptMgr->HasUncertifiedColourPassScripts())
         {
+            status.reason = MapMgr::ThreadsPerMapReason::UncertifiedScripts;
             std::string scripts;
             for (std::string const& name : sScriptMgr->GetUncertifiedColourPassScripts())
+            {
                 scripts += Acore::StringFormat("{}'{}'", scripts.empty() ? "" : ", ", name);
+                addCulprit(Acore::StringFormat("script '{}'", name));
+            }
 
             LOG_ERROR("maps.threading", "Map {} ({}): 1 thread: these scripts enable hooks that can run in a colour "
                 "pass without a certified allowlist entry (MapThreadingAllowlist.cpp): {}", mapId, mapName, scripts);
-            return;
+            return status;
         }
 
         if (emulate)
+        {
             LOG_WARN("maps.threading", "Map {} ({}): colour passes emulated on 1 thread "
                 "(MapUpdate.ThreadsPerMap.Emulate)", mapId, mapName);
+            status.reason = MapMgr::ThreadsPerMapReason::Emulated;
+            addCulprit("MapUpdate.ThreadsPerMap.Emulate = 1");
+        }
         else
+        {
             LOG_WARN("maps.threading", "Map {} ({}): {} threads (MapUpdate.ThreadsPerMap)", mapId, mapName, threads);
+            status.reason = MapMgr::ThreadsPerMapReason::Granted;
+            status.effectiveThreads = threads;
+        }
 
         map->SetThreadsPerMap(threads, emulate);
+        return status;
+    }
+
+    char const* DescribeThreadsPerMapReason(MapMgr::ThreadsPerMapReason reason)
+    {
+        switch (reason)
+        {
+            case MapMgr::ThreadsPerMapReason::Granted:
+                return "granted";
+            case MapMgr::ThreadsPerMapReason::Emulated:
+                return "emulated (MapUpdate.ThreadsPerMap.Emulate)";
+            case MapMgr::ThreadsPerMapReason::NotListed:
+                return "not listed in MapUpdate.ThreadsPerMap.Maps";
+            case MapMgr::ThreadsPerMapReason::FarWriteReach:
+                return "far write reach beyond a grid task's owned area";
+            case MapMgr::ThreadsPerMapReason::UncertifiedScripts:
+                return "uncertified colour-pass scripts";
+        }
+
+        return "unknown";
+    }
+
+    // Configured for more than one thread, left on one by code or data rather than by MapUpdate.ThreadsPerMap.Maps
+    // or MapUpdate.ThreadsPerMap.Emulate
+    bool IsThreadsPerMapFallback(MapMgr::ThreadsPerMapStatus const& status)
+    {
+        return status.reason == MapMgr::ThreadsPerMapReason::FarWriteReach
+            || status.reason == MapMgr::ThreadsPerMapReason::UncertifiedScripts;
+    }
+
+    // "Map <id> (<name>): configured=N effective=N reason=<reason>", then up to culpritsShown culprits. Worded unlike
+    // the decision lines above ("1 thread:", "N threads"), so a search for those finds only the decisions.
+    std::string DescribeThreadsPerMapStatus(MapMgr::ThreadsPerMapStatus const& status, std::size_t culpritsShown)
+    {
+        std::string line = Acore::StringFormat("Map {} ({}): configured={} effective={} reason={}", status.mapId,
+            status.mapName, status.configuredThreads, status.effectiveThreads,
+            DescribeThreadsPerMapReason(status.reason));
+
+        std::size_t const shown = std::min(culpritsShown, status.culprits.size());
+        for (std::size_t i = 0; i < shown; ++i)
+            line += Acore::StringFormat("{}{}", i ? "; " : ": ", status.culprits[i]);
+
+        if (shown && status.culpritCount > shown)
+            line += Acore::StringFormat(" (+{} more)", status.culpritCount - shown);
+
+        return line;
     }
 }
 
 MapMgr::MapMgr() : _worldThreadId(std::thread::id()), _mapsUpdating(false), _colourPassMaps(false),
-    _testMapUpdate(false)
+    _testMapUpdate(false), _threadsPerMapFallback(false)
 {
     i_timer[3].SetInterval(sWorld->getIntConfig(CONFIG_INTERVAL_MAPUPDATE));
+    _threadsPerMapWarnTimer.SetInterval(THREADS_PER_MAP_WARN_INTERVAL);
     mapUpdateStep = 0;
     _nextInstanceId = 0;
 }
@@ -406,7 +495,9 @@ Map* MapMgr::CreateBaseMap(uint32 id)
                 map = new Map(id, 0, REGULAR_DIFFICULTY);
                 if (entry->IsWorldMap())
                 {
-                    SetThreadsPerMapFor(map, id, entry->name[0]);
+                    if (Optional<ThreadsPerMapStatus> status = SetThreadsPerMapFor(map, id, entry->name[0]))
+                        RecordThreadsPerMap(std::move(*status));
+
                     if (map->UpdatesInColourPasses())
                         _colourPassMaps.store(true, std::memory_order_relaxed);
                 }
@@ -663,7 +754,20 @@ void MapMgr::Update(uint32 diff)
             std::chrono::duration<double, std::milli>(Clock::now() - drainStart).count(), diff);
 
     if (deferFrees)
+    {
         Acore::MapThreading::EndMapUpdate();
+
+        // A continent left on one thread is easy to miss once the startup log has scrolled away
+        if (_threadsPerMapFallback.load(std::memory_order_relaxed))
+        {
+            _threadsPerMapWarnTimer.Update(diff);
+            if (_threadsPerMapWarnTimer.Passed())
+            {
+                _threadsPerMapWarnTimer.Reset();
+                LogThreadsPerMapFallbacks();
+            }
+        }
+    }
 
     if (mapUpdateStep == 3 && i_timer[3].Passed())
     {
@@ -732,6 +836,52 @@ void MapMgr::RunPendingMapExits()
 std::vector<std::string> MapMgr::DescribeThreadingViolations() const
 {
     return Acore::MapThreading::DescribeViolationTotals();
+}
+
+void MapMgr::RecordThreadsPerMap(ThreadsPerMapStatus status)
+{
+    bool const fallback = IsThreadsPerMapFallback(status);
+    {
+        std::lock_guard<std::mutex> guard(_threadsPerMapLock);
+        _threadsPerMap[status.mapId] = std::move(status);
+    }
+
+    if (fallback)
+        _threadsPerMapFallback.store(true, std::memory_order_relaxed);
+}
+
+std::vector<std::string> MapMgr::DescribeThreadsPerMap(std::size_t culpritsShown) const
+{
+    std::vector<std::string> lines;
+    std::lock_guard<std::mutex> guard(_threadsPerMapLock);
+    lines.reserve(_threadsPerMap.size());
+    for (auto const& [mapId, status] : _threadsPerMap)
+        lines.push_back(DescribeThreadsPerMapStatus(status, culpritsShown));
+
+    return lines;
+}
+
+void MapMgr::LogThreadsPerMapSummary() const
+{
+    uint32 const threads = sWorld->getIntConfig(CONFIG_MAP_THREADS_PER_MAP);
+    if (threads <= 1)
+        return;
+
+    std::vector<std::string> const lines = DescribeThreadsPerMap(0);
+    // server.loading, so the default logging shows it
+    LOG_INFO("server.loading", "Threads per map (MapUpdate.ThreadsPerMap = {}), {} continents created so far:",
+        threads, lines.size());
+    for (std::string const& line : lines)
+        LOG_INFO("server.loading", "  {}", line);
+}
+
+void MapMgr::LogThreadsPerMapFallbacks() const
+{
+    std::lock_guard<std::mutex> guard(_threadsPerMapLock);
+    for (auto const& [mapId, status] : _threadsPerMap)
+        if (IsThreadsPerMapFallback(status))
+            LOG_ERROR("maps.threading", "Still on one thread: {}",
+                DescribeThreadsPerMapStatus(status, THREADS_PER_MAP_CULPRITS_WARNED));
 }
 
 void MapMgr::LogRunningGridTasks() const

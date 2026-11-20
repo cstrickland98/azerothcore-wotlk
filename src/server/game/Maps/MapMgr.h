@@ -27,7 +27,9 @@
 #include "Timer.h"
 #include <atomic>
 #include <functional>
+#include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -191,6 +193,34 @@ public:
     // (Acore::MapThreading::DescribeViolationTotals); any thread, changes nothing
     [[nodiscard]] std::vector<std::string> DescribeThreadingViolations() const;
 
+    // Why a continent runs on the threads it does
+    enum class ThreadsPerMapReason : uint8
+    {
+        Granted,                // colour passes on MapUpdate.ThreadsPerMap threads
+        Emulated,               // colour passes emulated on one thread (MapUpdate.ThreadsPerMap.Emulate)
+        NotListed,              // one thread: not listed in MapUpdate.ThreadsPerMap.Maps
+        FarWriteReach,          // one thread: a config value or data row changes objects beyond a grid task's area
+        UncertifiedScripts      // one thread: scripts enable colour-pass hooks without a certified allowlist entry
+    };
+
+    // How a continent updates, decided once when it is created while colour passes are configured
+    struct ThreadsPerMapStatus
+    {
+        uint32 mapId = 0;
+        std::string mapName;
+        uint32 configuredThreads = 1;       // MapUpdate.ThreadsPerMap
+        uint32 effectiveThreads = 1;
+        ThreadsPerMapReason reason = ThreadsPerMapReason::Granted;
+        std::vector<std::string> culprits;  // the first ten: config keys, data rows or script names
+        std::size_t culpritCount = 0;       // all of them
+    };
+
+    // One "Map <id> (<name>): configured=N effective=N reason=<reason>" line per continent created so far, by map
+    // id, each followed by up to culpritsShown culprits; any thread, changes nothing
+    [[nodiscard]] std::vector<std::string> DescribeThreadsPerMap(std::size_t culpritsShown) const;
+    // Logs one line per continent created so far, after the world is initialised; MapUpdate.ThreadsPerMap > 1 only
+    void LogThreadsPerMapSummary() const;
+
     // Logs the grid tasks still running on each continent. For the freeze detector, from its own thread while the
     // world thread is stuck: takes no lock, reads only atomics of maps that live for the whole run.
     void LogRunningGridTasks() const;
@@ -255,6 +285,19 @@ private:
     Acore::MapThreading::RetireList _worldDrain;       // guarded by _worldDrainLock
     // mt-check: allow MT010 every access holds _worldDrainLock; see NoteRetiringMap
     std::vector<Map*> _retiringMaps;
+
+    // Records how a continent updates; under Lock from CreateBaseMap, on whichever thread creates the map
+    void RecordThreadsPerMap(ThreadsPerMapStatus status);
+    // Logs one ERROR line per continent that code or data left on one thread although MapUpdate.ThreadsPerMap > 1;
+    // world thread
+    void LogThreadsPerMapFallbacks() const;
+
+    mutable std::mutex _threadsPerMapLock;
+    // mt-check: allow MT010 every access holds _threadsPerMapLock
+    std::map<uint32, ThreadsPerMapStatus> _threadsPerMap;
+    // Set once code or data leaves a continent on one thread (IsThreadsPerMapFallback); arms the periodic warning
+    std::atomic<bool> _threadsPerMapFallback;
+    IntervalTimer _threadsPerMapWarnTimer;      // world thread only
 };
 
 template<typename Worker>

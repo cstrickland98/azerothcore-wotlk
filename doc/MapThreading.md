@@ -270,6 +270,27 @@ passes and the per-minute stats lines use the same category.
 `.debug threading violations` (console too) lists every rule and site broken since startup with its hit count,
 busiest first; the stacks are in that log.
 
+`.debug threading status` (console too) prints one line per continent created so far:
+`Map <id> (<name>): configured=<N> effective=<N> reason=<reason>`, followed by the first three culprits (config key,
+`smart_scripts` row or creature AI, script name) and how many more there are. The reason is `granted`, `emulated`,
+`not listed in MapUpdate.ThreadsPerMap.Maps`, `far write reach beyond a grid task's owned area` or
+`uncertified colour-pass scripts`. Each continent keeps its first ten culprits, as the startup lines above log its
+first ten reaches (then a count of the rest) and all its scripts.
+
+With `MapUpdate.ThreadsPerMap` > 1 the server also prints, with the default logging:
+
+- after `World Initialized`, a summary block at INFO in `server.loading`: `Threads per map (MapUpdate.ThreadsPerMap =
+  <N>), <n> continents created so far:`, then one `configured=… effective=… reason=…` line per continent;
+- every 30 minutes, from the world thread, an ERROR in `maps.threading`: `Still on one thread: Map <id> (<name>):
+  configured=<N> effective=1 reason=<reason>: <first culprits>` for each continent that a far write reach or an
+  uncertified script left on one thread. A continent left out of `MapUpdate.ThreadsPerMap.Maps` or emulated is a
+  setting, so it does not warn.
+
+Continents are created on first use, so the summary and the command list only the continents created so far; a
+continent created later records itself and joins the periodic warning. The new lines never contain `1 thread:` or
+`<N> threads`, so a search for those finds only the per-continent decision lines. A continent that
+`MapUpdate.ThreadsPerMap.OnViolation = Degrade` dropped to one thread while running still shows its startup record.
+
 A violation line ends in `Stack +off +off ...`: return addresses as offsets into worldserver. On Windows they are
 relative to the image base: load `worldserver.exe` with its `.pdb` (dbghelp `SymLoadModuleEx` at any base) and look up
 base + offset. On Linux (checks builds only, see below) they are addresses in the ELF file:
