@@ -5,3 +5,27 @@ Foundation	src/server/game/AI/SmartScripts/SmartScript.cpp	RunOnTarget
 Foundation	src/server/game/Maps/Map.cpp	Map::RunOnOwner
 Foundation	src/server/game/Maps/Map.cpp	Map::AtPassEnd
 Foundation	src/server/game/Maps/MapThreadingPass.cpp	Map::FinishPass
+Foundation	src/server/game/Maps/Map.h	RunOnOwner
+Foundation	src/server/game/Maps/Map.h	RunOnOwnerAtPassEnd
+Foundation	src/server/game/Maps/Map.h	RunOrQueueOnOwner
+Foundation	src/server/game/Maps/Map.cpp	Map::QueueOnOwner
+Foundation	src/server/game/Maps/Map.cpp	Map::PushDeferred
+Foundation	src/server/game/Maps/Map.cpp	Map::RunOnOwnerByGuid
+
+# Core functions a SmartAI row's evidence names
+SmartAction:SMART_ACTION_FLEE_FOR_ASSIST	src/server/game/Entities/Creature/Creature.cpp	Creature::DoFleeToGetAssistance
+SmartAction:SMART_ACTION_CALL_KILLEDMONSTER	src/server/game/Entities/Player/Player.cpp	Player::RewardPlayerAndGroupAtEvent
+SmartAction:SMART_ACTION_ALLOW_COMBAT_MOVEMENT	src/server/game/AI/SmartScripts/SmartAI.cpp	SmartAI::SetCombatMovement
+SmartAction:SMART_ACTION_AUTO_ATTACK	src/server/game/AI/SmartScripts/SmartAI.h	SetAutoAttack
+SmartAction:SMART_ACTION_UPDATE_TEMPLATE	src/server/game/Entities/Creature/Creature.cpp	Creature::UpdateEntry
+SmartAction:SMART_ACTION_CALL_FOR_HELP	src/server/game/Entities/Creature/Creature.cpp	Creature::CallForHelp
+SmartAction:SMART_ACTION_ZONE_UNDER_ATTACK	src/server/game/Entities/Creature/Creature.cpp	Creature::SendZoneUnderAttackMessage
+SmartAction:SMART_ACTION_SUMMON_GO	src/server/game/Entities/Object/Object.cpp	WorldObject::SummonGameObject
+SmartAction:SMART_ACTION_COMBAT_STOP	src/server/game/Entities/Unit/Unit.cpp	Unit::CombatStop
+SmartAction:SMART_ACTION_ESCORT_PAUSE	src/server/game/AI/SmartScripts/SmartAI.cpp	SmartAI::PausePath
+SmartAction:SMART_ACTION_ESCORT_STOP	src/server/game/AI/SmartScripts/SmartAI.cpp	SmartAI::StopPath
+SmartAction:SMART_ACTION_ADD_ITEM	src/server/game/Entities/Player/Player.cpp	Player::AddItem
+SmartAction:SMART_ACTION_REMOVE_ITEM	src/server/game/Entities/Player/PlayerStorage.cpp	Player::DestroyItemCount
+SmartEvent:SMART_EVENT_FOLLOW_COMPLETED	src/server/game/AI/SmartScripts/SmartAI.cpp	SmartAI::StopFollow
+SmartEvent:SMART_EVENT_GO_STATE_CHANGED	src/server/game/Entities/GameObject/GameObject.cpp	GameObject::SetLootState
+SmartEvent:SMART_EVENT_GO_STATE_CHANGED	src/server/game/AI/SmartScripts/SmartAI.cpp	SmartGameObjectAI::OnStateChanged

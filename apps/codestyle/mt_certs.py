@@ -57,6 +57,7 @@ function_tail_regex = re.compile(
     r'\s*(?:(?:const|override|noexcept|final|volatile)\b\s*|&&?\s*|->\s*[\w:<>,*&\s]+?)*(?::[^;{]*)?\{')
 scriptmgr_call_regex = re.compile(r'\bsScriptMgr\s*->\s*(\w+)\s*\(')
 hook_enum_regex = re.compile(r'\b[A-Z][A-Z0-9]*HOOK_\w+\b')
+call_or_definition_regex = re.compile(r'(?<![\w:.>])(\w+)\s*\(')
 script_class_regex = re.compile(
     r'(?:CALL_ENABLED_\w*HOOKS\w*\s*\(\s*|(?:ScriptRegistry|ExecuteScript)\s*<\s*)(\w+Script)\b')
 
@@ -375,8 +376,42 @@ class Fingerprinter:
         self.reader = reader
         self.extra = extra
         self._cases = {}
+        self._helpers = None
         self._hook_funcs = None
         self._callers = None
+
+    def smart_helpers(self):
+        """The functions of SmartScript.cpp's unnamed namespaces, by name. A case block's fingerprint includes those
+        it calls, directly or through each other; the Foundation's own entry covers the ones it lists."""
+        if self._helpers is not None:
+            return self._helpers
+        text, masked = self.reader.read(SMART_FILE), self.reader.masked(SMART_FILE)
+        if text is None:
+            raise AnchorError(f'{SMART_FILE} not found')
+        covered = {symbol for rel, symbol in self.extra.get('Foundation', []) if rel == SMART_FILE}
+        helpers = {}
+        for ns in re.finditer(r'\bnamespace\s*\{', masked):
+            end = match_brace(masked, ns.end() - 1)
+            for m in call_or_definition_regex.finditer(masked, ns.end(), end):
+                name = m.group(1)
+                if name in covered or name in ('if', 'for', 'while', 'switch', 'return', 'catch'):
+                    continue
+                span = definition_span(masked, m.start(), m.end() - 1)
+                if span:
+                    helpers.setdefault(name, []).append(text[span[0]:span[1]])
+        self._helpers = helpers
+        return helpers
+
+    def helper_closure(self, raw):
+        helpers = self.smart_helpers()
+        found, todo = set(), [raw]
+        while todo:
+            body = mask(todo.pop())
+            for name, bodies in helpers.items():
+                if name not in found and re.search(r'(?<![\w:.>])' + name + r'\s*\(', body):
+                    found.add(name)
+                    todo += bodies
+        return sorted(found)
 
     # SmartAI ----------------------------------------------------------------------------------
 
@@ -482,8 +517,11 @@ class Fingerprinter:
             if row.kind in SMART_SWITCHES:
                 cases = self.smart_cases(row.kind)
                 func = SMART_SWITCHES[row.kind][0]
-                result.append((f'{SMART_FILE} case {row.name}',
-                               cases.get(row.name, f'<no case label {row.name} in SmartScript::{func}>')))
+                case = cases.get(row.name, f'<no case label {row.name} in SmartScript::{func}>')
+                result.append((f'{SMART_FILE} case {row.name}', case))
+                helpers = self.smart_helpers()
+                for name in self.helper_closure(case):
+                    result += [(f'{SMART_FILE} {name}', body) for body in helpers[name]]
             elif row.kind in ('Script', 'NamedScript'):
                 for name in (row.name, row.name + 'AI'):
                     found = []

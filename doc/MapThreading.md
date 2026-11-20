@@ -255,13 +255,14 @@ working tree on every run (all rows, not only changed lines). The module keeps i
 
 | Row | Anchor |
 |---|---|
-| SmartAI action, event, target | its case block in `SmartScript::ProcessAction`, `ProcessEvent` or `GetTargets`; labels that share a block share it |
+| SmartAI action, event, target | its case block in `SmartScript::ProcessAction`, `ProcessEvent` or `GetTargets` (labels that share a block share it), and the functions of `SmartScript.cpp`'s unnamed namespace it calls (`RunOnPlayer`, `CastIfAuraNotPresentAtPassEnd`, ...) |
 | `ScriptEntries`, `NamedScriptEntries`, the module's table | the script's class (or `<name>AI`) and its out-of-line member functions |
 | hook rows | the functions that call the `ScriptMgr` functions raising the hook (by name, so overloads count together) |
-| `Foundation` and extra anchors | functions listed in `apps/codestyle/mt-certs.anchors`: `RunOnTarget`, `Map::RunOnOwner`, `Map::AtPassEnd`, `Map::FinishPass` |
+| `Foundation` and extra anchors | functions listed in `apps/codestyle/mt-certs.anchors`: the routing every row relies on (`RunOnTarget`, `RunOnOwner` and its queue, `AtPassEnd`, `FinishPass`), and the core functions a row's evidence names (`Creature::CallForHelp`, `Player::RewardPlayerAndGroupAtEvent`, ...) |
 
 It sees edits to the anchor text, not changes deeper in the functions an anchor calls; list a callee in
-`mt-certs.anchors` to cover it. Those deeper changes stay covered by the runtime checks of a checks build.
+`mt-certs.anchors` to cover it. A row whose anchor is empty (a hook no core code calls, a type without a case label)
+records that, and goes stale when a caller or label appears. Those deeper changes stay covered by the runtime checks of a checks build.
 
 ```
 python apps/codestyle/mt-check.py --certs                      # every certificate, and that git keeps their commits
