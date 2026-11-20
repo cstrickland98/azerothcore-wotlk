@@ -22,6 +22,7 @@
 #include "GameEventMgr.h"
 #include "GridDefines.h"
 #include "InstanceScript.h"
+#include "MapMgr.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
 #include "ScriptedCreature.h"
@@ -316,6 +317,9 @@ void SmartAIMgr::LoadSmartAIFromDB()
 
     LOG_INFO("server.loading", ">> Loaded {} SmartAI scripts in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+
+    // a reload: continents already on several threads were checked against the old rows
+    sMapMgr->WarnThreadedDataReload("smart_scripts");
 }
 
 void SmartAIMgr::CheckIfSmartAIInDatabaseExists()

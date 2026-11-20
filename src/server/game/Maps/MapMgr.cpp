@@ -277,7 +277,7 @@ namespace
                 farReaches.push_back({ Acore::StringFormat("{} = {:.1f}", reach.source, reach.yards), reach.yards });
 
         // Read once, by the first map that would update in colour passes. Spawns added and SmartAI rows reloaded later
-        // are not read again.
+        // are not read again; a SmartAI reload logs that (WarnThreadedDataReload).
         static std::unordered_map<uint32, std::vector<WriteReach>> const dataReaches = CollectFarDataWriteReaches();
         if (auto itr = dataReaches.find(mapId); itr != dataReaches.end())
             farReaches.insert(farReaches.end(), itr->second.begin(), itr->second.end());
@@ -873,6 +873,21 @@ void MapMgr::LogThreadsPerMapSummary() const
         threads, lines.size());
     for (std::string const& line : lines)
         LOG_INFO("server.loading", "  {}", line);
+}
+
+void MapMgr::WarnThreadedDataReload(std::string_view what) const
+{
+    std::lock_guard<std::mutex> guard(_threadsPerMapLock);
+    for (auto const& [mapId, status] : _threadsPerMap)
+    {
+        if (status.reason != ThreadsPerMapReason::Granted && status.reason != ThreadsPerMapReason::Emulated)
+            continue;
+
+        LOG_ERROR("maps.threading", "{} reloaded while map {} ({}) runs colour passes: the startup check for "
+            "changes beyond a grid task's owned area is not repeated for the new rows; restart the server to check "
+            "them", what, mapId, status.mapName);
+        return;
+    }
 }
 
 void MapMgr::LogThreadsPerMapFallbacks() const

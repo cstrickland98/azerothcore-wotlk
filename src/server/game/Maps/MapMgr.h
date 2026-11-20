@@ -30,6 +30,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -220,6 +221,9 @@ public:
     [[nodiscard]] std::vector<std::string> DescribeThreadsPerMap(std::size_t culpritsShown) const;
     // Logs one line per continent created so far, after the world is initialised; MapUpdate.ThreadsPerMap > 1 only
     void LogThreadsPerMapSummary() const;
+    // Logs an ERROR when data the continents' startup check read (the table named by what) is reloaded while a
+    // continent runs colour passes, since that check is not repeated; nothing while none does (startup, one thread)
+    void WarnThreadedDataReload(std::string_view what) const;
 
     // Logs the grid tasks still running on each continent. For the freeze detector, from its own thread while the
     // world thread is stuck: takes no lock, reads only atomics of maps that live for the whole run.
