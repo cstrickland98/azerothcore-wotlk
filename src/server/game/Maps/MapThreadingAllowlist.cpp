@@ -100,7 +100,7 @@ namespace
             "removes auras or charges from each target on its task",
             "review:aura removal runs through RunOnTarget", "c6200399c" },
         { SMART_ACTION_ATTACK_START, AllowScope::Self,
-            "the owner attacks; Unit::Attack refuses a victim outside the owned area and the AI retries",
+            "the owner attacks; a victim another task may change is attacked at the end of the pass",
             "review:AttackStart changes me, combat links use RunOnOwner", "c6200399c" },
         { SMART_ACTION_CALL_RANDOM_TIMED_ACTIONLIST, AllowScope::AnyDistance,
             "starts a random timed action list on each target's script, on the target's task",
