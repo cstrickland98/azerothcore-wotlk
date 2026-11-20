@@ -34,7 +34,10 @@ The v1 names are retired; the doc's appendix maps them.
 - No threading API under `src/server/scripts/` (MT080). Scripts run serially unless the allowlist certifies them
   (`MapThreadingAllowlist.cpp`: SmartAI action/event/target tables, named creature/gameobject/aura scripts, ScriptMgr
   scripts per hook). A certified script changes other objects only through core calls that already reach their owner.
-  A new row needs scope, reason, evidence and the commit it was read at (MT060).
+  A new row needs scope, reason, evidence and the commit it was read at (MT060), and its fingerprint in
+  `apps/codestyle/mt-certs.lock` (`mt-check.py --certs --recertify KEY`). MT061 flags a row whose anchor code
+  (SmartAI case block, script class, hook callers, `mt-certs.anchors`) changed since: read it with
+  `--certs --show KEY`, then recertify, fix the code, or mark the row `UNCERTIFIED`. Never recertify unread.
 - Spell scripts have no allowlist: they run in the task of the spell's caster, so a hit or tick on another task's
   object leaves the pass before its hooks run (checks builds report MT-R09). An aura script with interaction hooks
   makes its owner's interactions leave the pass unless it has an `Aura` named-script row.
@@ -45,6 +48,8 @@ The v1 names are retired; the doc's appendix maps them.
 - `python apps/codestyle/codestyle-cpp.py` (runs `mt-check.py --quick` and `mt-error-ids.py`).
 - `python apps/codestyle/mt-check.py --quick --base intramap-v2-start`; for the module add
   `--root <module checkout>`.
+- Certificates: `python apps/codestyle/mt-check.py --certs` (add `--root <module checkout>` for the module). After an
+  upstream merge: `--certs --since <pre-merge commit>`, and read each row it lists.
 - Suppress a checker hit only with `// mt-check: allow MT0xx <reason>`.
 - Runtime hits: `.debug threading violations`, and the `maps.threading` log (stacks: see the doc's Server owners).
 - Thread count per continent: `.debug threading status` (configured, effective, reason, first culprits), the startup

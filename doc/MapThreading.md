@@ -245,7 +245,36 @@ listed as `UNCERTIFIED`, runs in a serial step; a missing row costs speed only. 
 
 To add a row: read the code the type or script runs at the current commit, write what it changes and reads in the
 reason, fix any change to another object first (it must go through `RunOnTarget` or `RunOnOwner`), and put that commit
-in the row.
+in the row. Then record its fingerprint (below).
+
+### Certificate fingerprints
+
+A row stays true only while the code it was read from stays the same. `apps/codestyle/mt-certs.lock` holds a hash
+of each certified row's anchor, with comments and whitespace removed, and mt-check rule MT061 compares it with the
+working tree on every run (all rows, not only changed lines). The module keeps its own lock.
+
+| Row | Anchor |
+|---|---|
+| SmartAI action, event, target | its case block in `SmartScript::ProcessAction`, `ProcessEvent` or `GetTargets`; labels that share a block share it |
+| `ScriptEntries`, `NamedScriptEntries`, the module's table | the script's class (or `<name>AI`) and its out-of-line member functions |
+| hook rows | the functions that call the `ScriptMgr` functions raising the hook (by name, so overloads count together) |
+| `Foundation` and extra anchors | functions listed in `apps/codestyle/mt-certs.anchors`: `RunOnTarget`, `Map::RunOnOwner`, `Map::AtPassEnd`, `Map::FinishPass` |
+
+It sees edits to the anchor text, not changes deeper in the functions an anchor calls; list a callee in
+`mt-certs.anchors` to cover it. Those deeper changes stay covered by the runtime checks of a checks build.
+
+```
+python apps/codestyle/mt-check.py --certs                      # every certificate, and that git keeps their commits
+python apps/codestyle/mt-check.py --certs --show KEY           # what changed in KEY's anchor since it was read
+python apps/codestyle/mt-check.py --certs --recertify KEY...   # after reading it: record the anchor as read at HEAD
+python apps/codestyle/mt-check.py --certs --since REF          # certificates to read again since REF
+```
+
+When MT061 fires, read the change with `--show`. If the row's reason and evidence still hold, `--recertify` it (the
+lock changes, the C++ row and its `certifiedAt` stay, no rebuild). If not, fix the code, or mark the row `UNCERTIFIED`
+(costs speed only; a refused script row can keep a whole continent on one thread). Before finishing an upstream merge,
+run `--certs --since <the commit before the merge>` and read every certificate it lists. A `certifiedAt` commit that
+is not an ancestor of `HEAD` needs a `cert-keep/<hash>` tag, or a `git gc` can lose it; `--certs` reports one without.
 
 ## Server owners
 
@@ -389,6 +418,7 @@ python apps/codestyle/mt-check.py --quick --root <module checkout>
 | MT031 | quick, full | an `ObjectAccessor` lookup inside a queued body | I7 |
 | MT050 | quick | a `WorldSession::Handle*` call outside `src/server/game/Handlers` and `RunInSerialLane` | I2 |
 | MT060 | quick | an allowlist entry without a reason, evidence or certified commit | I2 |
+| MT061 | quick | a certified allowlist row whose anchor code changed since it was read ([Certificate fingerprints](#certificate-fingerprints)) | I2 |
 | MT070 | quick | a use of another bot's `PlayerbotAI` outside the bot view or `PostToBot` (module) | I5 |
 | MT080 | quick | threading API used under `src/server/scripts/` | I11 |
 | MT090 | quick | a walk of a group's member list without the group lock | I10 |

@@ -1,0 +1,7 @@
+# Extra anchors of map-threading certificates (mt_certs.py, rule MT061).
+# KEY<TAB>path<TAB>Function, Class::Function or class:Name. A key that is not an allowlist row is its own lock
+# entry: Foundation holds the routing every SmartAI row's evidence relies on.
+Foundation	src/server/game/AI/SmartScripts/SmartScript.cpp	RunOnTarget
+Foundation	src/server/game/Maps/Map.cpp	Map::RunOnOwner
+Foundation	src/server/game/Maps/Map.cpp	Map::AtPassEnd
+Foundation	src/server/game/Maps/MapThreadingPass.cpp	Map::FinishPass

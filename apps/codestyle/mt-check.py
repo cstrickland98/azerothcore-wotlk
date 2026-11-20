@@ -33,6 +33,10 @@ Rules (Q = quick tier, F = full tier):
   MT060 Q    An entry of the map-threading allowlist (MapThreadingAllowlist.*) without a
              reason, evidence (stress:<commit>:<summary>, an existing test name, or
              review:<reason>) or certified commit.
+  MT061 Q    A certified allowlist row whose code changed since it was read: the hash of its
+             anchor (SmartAI case block, script class, hook callers, extra anchors) no longer
+             matches apps/codestyle/mt-certs.lock. Checks every row on every run, not only
+             changed lines. See mt_certs.py.
   MT070 Q    Reaching another bot's PlayerbotAI (GET_PLAYERBOT_AI(x) / GetPlayerbotAI(x) with
              x other than the bot itself) outside the bot view or PostToBot (module).
   MT080 Q    Map-threading API (RunOnOwner, CanChange, AtPassEnd, MapThreading::, ...)
@@ -50,6 +54,8 @@ A reason is required.
 Usage:
     python apps/codestyle/mt-check.py --quick [--base REF] [--all] [--root DIR] [--update-baseline]
     python apps/codestyle/mt-check.py --full -p BUILD_DIR [--base REF] [--all] [--root DIR]
+    python apps/codestyle/mt-check.py --certs [--root DIR] [--bootstrap [--force] | --show KEY |
+                                      --recertify KEY... | --since REF]
 
 By default only lines added or changed relative to REF (git diff REF, working tree included)
 are checked, plus untracked files under src/. Hits listed in the baselines are not reported:
@@ -67,6 +73,9 @@ import shutil
 import subprocess
 import sys
 from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mt_certs  # noqa: E402 (next to this file)
 
 DEFAULT_BASE = 'intramap-v2-start'
 BASELINE_REL = os.path.join('apps', 'codestyle', 'mt-check.baseline')
@@ -178,6 +187,8 @@ HINTS = {
              'calling the handler directly',
     'MT060': 'give every allowlist entry a reason, evidence (stress:<commit>:<summary>, a test name, '
              'or review:<reason>) and the commit it was certified at',
+    'MT061': 'read the change (mt-check.py --certs --show KEY); if the claim still holds, --certs --recertify '
+             'KEY, else fix the code or mark the row UNCERTIFIED',
     'MT070': "read other bots through the bot view, or send them work with PostToBot",
     'MT080': 'scripts do not use the map-threading API (queues, pass state, published reads); the core handles '
              'ownership for them: move the logic into a core helper',
@@ -1951,6 +1962,20 @@ def main():
                         help='rewrite the baseline(s) from a full scan')
     parser.add_argument('--baseline-changed-lines', action='store_true',
                         help='with --update-baseline: also baseline hits on lines changed since --base')
+    certs = parser.add_argument_group('certificates (MT061)')
+    certs.add_argument('--certs', action='store_true',
+                       help='check every allowlist certificate against apps/codestyle/mt-certs.lock, and that git '
+                            'keeps their commits')
+    certs.add_argument('--bootstrap', action='store_true',
+                       help='with --certs: write the lock from the commit each row was certified at (stale '
+                            'rows show up)')
+    certs.add_argument('--force', action='store_true', help='with --bootstrap: overwrite an existing lock')
+    certs.add_argument('--show', metavar='KEY', help='with --certs: the anchor diff since the row was read')
+    certs.add_argument('--recertify', metavar='KEY', nargs='+',
+                       help='with --certs: record the current anchors of KEY... (or "all") as read at HEAD')
+    certs.add_argument('--since', metavar='REF',
+                       help='with --certs: the certificates whose anchors changed since REF (before finishing an '
+                            'upstream merge)')
     parser.add_argument('--counts', action='store_true',
                         help='print hit counts per rule before suppressions and baselines are applied')
     args = parser.parse_args()
@@ -1959,6 +1984,9 @@ def main():
     if not os.path.isdir(os.path.join(root, 'src')):
         print(f'mt-check: no src/ directory under {root}', file=sys.stderr)
         return 2
+
+    if args.certs:
+        return mt_certs.certs_main(root, args)
 
     full = None
     if args.full:
@@ -2049,6 +2077,10 @@ def main():
     if changed is not None:
         # hits off the changed lines are pre-existing even when no baseline lists them
         reported = [h for h in reported if on_changed_line(changed, h[0], h[1])]
+
+    if full is None:
+        # certificates are checked in full on every run: an anchor can change in a file the diff does not touch
+        reported += [(rel, line, 'MT061', msg, '') for rel, line, msg in mt_certs.lint(root)]
 
     for relpath, line, msg in warnings:
         print(f'{display_path(root, relpath)}:{line}: warning: {msg}')
