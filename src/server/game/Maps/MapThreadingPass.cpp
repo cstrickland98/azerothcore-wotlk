@@ -451,8 +451,14 @@ void Map::ReadPlacements(std::vector<WorldObject*> const& sources, std::vector<G
                 sources[i + PrefetchAhead]->PrefetchPlacementFields();
 
             WorldObject* const obj = sources[i];
+            bool const inWorld = obj->GetInWorldMirror();
+#ifdef ACORE_MAP_THREAD_CHECKS
+            if (inWorld != obj->IsInWorld())
+                LOG_ERROR("maps", "Map threading: in-world mirror of {} is {} but IsInWorld is {}",
+                    obj->GetGUID().ToString(), inWorld, obj->IsInWorld());
+#endif
             GridPlacement& placement = placements[i];
-            placement = obj->IsInWorld() ? ReadGridPlacement(obj) : GridPlacement();
+            placement = inWorld ? ReadGridPlacement(obj) : GridPlacement();
             if (placement.obj && NeedsSerialNotes(placement))
                 chunkNotes.push_back(uint32(i));
         }

@@ -297,8 +297,8 @@ protected:
 
     bool m_objectUpdated;
 
-    // Where IsInWorld reads, for WorldObject::PrefetchPlacementFields
-    [[nodiscard]] bool const* GetInWorldField() const { return &m_inWorld; }
+    // Called by AddToWorld and RemoveFromWorld right after IsInWorld changed
+    virtual void OnInWorldChanged() {}
 
 private:
     bool m_inWorld;
@@ -594,8 +594,11 @@ public:
     // owns the object; other tasks read the old or the new grid.
     static constexpr uint16 NO_GRID = 0xFFFF;
     [[nodiscard]] uint16 GetGridMirror() const { return Acore::RelaxedLoad(_gridMirror); }
-    // Asks the processor to load the fields Map::ReadPlacements reads first (IsInWorld, then the lanes, links and grid
-    // mirror) while it still reads earlier objects. A hint only: it changes nothing.
+    // IsInWorld, mirrored next to the lanes so Map::ReadPlacements reads one cache line per object. Written with
+    // IsInWorld (OnInWorldChanged); read only while the tasks are built, when no task runs.
+    [[nodiscard]] bool GetInWorldMirror() const { return _inWorldMirror; }
+    // Asks the processor to load the fields Map::ReadPlacements reads first (the in-world mirror, lanes, links and
+    // grid mirror) while it still reads earlier objects. A hint only: it changes nothing.
     void PrefetchPlacementFields() const;
     void SetGridMirror(uint16 grid) { Acore::RelaxedStore(_gridMirror, grid); }
     void SetGridMirror(uint32 gridX, uint32 gridY) { SetGridMirror(uint16((gridX << 8) | gridY)); }
@@ -963,6 +966,7 @@ protected:
     void NoteFormationLink() { _hasFormationLink = true; }
     // Called when the unit gets a vehicle kit or boards a vehicle (see HasVehicleLink)
     void NoteVehicleLink() { _hasVehicleLink = true; }
+    void OnInWorldChanged() override { _inWorldMirror = IsInWorld(); }
     // The lazy refresh behind the zone, area, floor, outdoors and liquid getters
     void RefreshPendingPositionData() const;
     uint32 _zoneId;
@@ -1005,16 +1009,17 @@ private:
     // and the check reports it. Placed after the two notify fields, it takes padding that was already there.
     uint16 _outOfWorldOwnerTask;
     uint16 _parkedByTask{0};                            // see GetParkedByTask
+    uint8 _latchedLaneMask{0};                          // see GetLaneReasonsAtPassEnd; in padding that was there
+    uint8 _latchedLaneReasons{0};
 
     uint32 m_lastUpdateTick{0};                         // see GetLastUpdateTick
+    // The fields Map::ReadPlacements reads for every object, together in eight bytes on one cache line
     uint8 _laneReasons{0};                              // see GetLaneReasons
-    bool _hasControllerLink{false};                     // see HasControllerLink; next to _laneReasons, which
-                                                        // Map::BuildGridTasks reads for the same objects
-    uint8 _latchedLaneMask{0};                          // see GetLaneReasonsAtPassEnd
-    uint8 _latchedLaneReasons{0};
-    bool _hasFormationLink{false};                      // see HasFormationLink; read with _laneReasons as well
+    bool _hasControllerLink{false};                     // see HasControllerLink
+    bool _hasFormationLink{false};                      // see HasFormationLink
     bool _hasVehicleLink{false};                        // see HasVehicleLink
-    uint16 _gridMirror{NO_GRID};                        // see GetGridMirror; read with _laneReasons as well
+    bool _inWorldMirror{false};                         // see GetInWorldMirror
+    uint16 _gridMirror{NO_GRID};                        // see GetGridMirror
 
     virtual bool _IsWithinDist(WorldObject const* obj, float dist2compare, bool is3D, bool incOwnRadius = true, bool incTargetRadius = true) const;
 

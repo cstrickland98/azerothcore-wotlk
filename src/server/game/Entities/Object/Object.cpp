@@ -189,6 +189,7 @@ void Object::AddToWorld()
     ASSERT(m_uint32Values);
 
     Acore::RelaxedStore(m_inWorld, true);
+    OnInWorldChanged();
 
     // synchronize values mirror with values array (changes will send in updatecreate opcode any way
     ASSERT(!m_objectUpdated);
@@ -201,6 +202,7 @@ void Object::RemoveFromWorld()
         return;
 
     Acore::RelaxedStore(m_inWorld, false);
+    OnInWorldChanged();
 
     // if we remove from world then sending changes not required
     ClearUpdateMask(true);
@@ -1487,7 +1489,6 @@ namespace
 
 void WorldObject::PrefetchPlacementFields() const
 {
-    PrefetchLine(GetInWorldField());
     PrefetchLine(&_laneReasons);
 }
 
