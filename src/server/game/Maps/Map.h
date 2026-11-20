@@ -913,6 +913,9 @@ private:
     void NoteSerialGroup(void const* group);
     // Whether group is in _serialLaneGroups; the filter answers most misses without hashing
     [[nodiscard]] bool IsSerialGroup(void const* group) const;
+    // After the notes: makes a vehicle serial when the controller group of one of its units is, and the other way
+    // round (_vehicleMembers)
+    void LinkSerialVehicleGroups();
 #ifdef ACORE_MAP_THREAD_CHECKS
     // Notes every placement again, as before NeedsSerialNotes, and logs a difference from the noted subset's result
     void CheckSerialNotes();
@@ -1130,6 +1133,9 @@ private:
     // Outermost vehicle bases with a serial-lane passenger or base, found with _serialLaneGroups
     // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
     std::unordered_set<Unit const*> _serialVehicles;
+    // The controller group of each noted vehicle unit and its outermost base (LinkSerialVehicleGroups)
+    // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
+    std::vector<std::pair<void const*, Unit const*>> _vehicleMembers;
     // The first sweep's copies, in update order (GridPlacement)
     // mt-check: allow MT010 read and written only by the map's update thread, in BuildGridTasks
     std::vector<GridPlacement> _placedPlayers;

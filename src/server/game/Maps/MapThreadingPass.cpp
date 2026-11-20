@@ -493,6 +493,39 @@ void Map::NotePlacement(GridPlacement const& placement)
     NoteSerialLaneLeaders(placement);
     if (placement.formationRunsSerially)
         NoteSerialGroup(placement.formation);
+
+    if (placement.vehicleRoot)
+    {
+        // A vehicle unit is the root of its own controller group (NextControllerUp)
+        _vehicleMembers.emplace_back(placement.obj, placement.vehicleRoot);
+        // The base is its own controller root, and may be off the update list while a passenger is on it
+        _vehicleMembers.emplace_back(placement.vehicleRoot, placement.vehicleRoot);
+    }
+}
+
+void Map::LinkSerialVehicleGroups()
+{
+    // A vehicle and the controller group of each of its units run serially together. A summon too far from the base
+    // makes the base's group serial, and the passengers still write the base when they leave it; a passenger serial
+    // with its vehicle is written by its pets and summons, which run with their root. Each step only adds, so the loop
+    // ends.
+    for (bool changed = true; changed;)
+    {
+        changed = false;
+        for (auto const& [group, vehicle] : _vehicleMembers)
+        {
+            bool const vehicleSerial = _serialVehicles.count(vehicle) != 0;
+            if (vehicleSerial == IsSerialGroup(group))
+                continue;
+
+            if (vehicleSerial)
+                NoteSerialGroup(group);
+            else
+                _serialVehicles.insert(vehicle);
+
+            changed = true;
+        }
+    }
 }
 
 namespace
@@ -522,10 +555,13 @@ void Map::CheckSerialNotes()
     std::unordered_set<Unit const*> const vehicles = std::move(_serialVehicles);
     _serialLaneGroups.clear();
     _serialVehicles.clear();
+    _vehicleMembers.clear();
     for (std::vector<GridPlacement> const* placements : { &_placedPlayers, &_placedObjects })
         for (GridPlacement const& placement : *placements)
             if (placement.obj)
                 NotePlacement(placement);
+
+    LinkSerialVehicleGroups();
 
     // Placement goes on with the full result either way
     if (groups != _serialLaneGroups || vehicles != _serialVehicles)
@@ -657,6 +693,7 @@ void Map::BuildGridTasks(bool fullTick)
     {
         _serialLaneGroups.clear();
         _serialVehicles.clear();
+        _vehicleMembers.clear();
         _serialGroupFilter.reset();
         _placementPlayers.clear();
         for (MapReference const& ref : m_mapRefMgr)
@@ -673,6 +710,8 @@ void Map::BuildGridTasks(bool fullTick)
 
         for (uint32 index : _notedObjects)
             NotePlacement(_placedObjects[index]);
+
+        LinkSerialVehicleGroups();
 
 #ifdef ACORE_MAP_THREAD_CHECKS
         if (_threadingStats.fullTicks % 64 == 0)
