@@ -4336,34 +4336,45 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
     Acore::AnyUnfriendlyUnitInObjectRangeCheck u_check(unitTarget, unitTarget, unitTarget->GetVisibilityRange()); // no VISIBILITY_COMPENSATION, distance is enough
     Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(unitTarget, targets, u_check);
     Cell::VisitObjects(unitTarget, searcher, unitTarget->GetVisibilityRange());
-    for (UnitList::iterator iter = targets.begin(); iter != targets.end(); ++iter)
+    // each enemy's spells are read and interrupted on the enemy's own thread
+    for (Unit* enemy : targets)
     {
-        if (!(*iter)->HasUnitState(UNIT_STATE_CASTING))
-            continue;
-
-        for (uint32 i = CURRENT_FIRST_NON_MELEE_SPELL; i < CURRENT_MAX_SPELL; i++)
+        RunOnTarget(unitTarget, enemy, [targetGuid = unitTarget->GetGUID()](WorldObject* obj)
         {
-            if ((*iter)->GetCurrentSpell(i) && (*iter)->GetCurrentSpell(i)->m_targets.GetUnitTargetGUID() == unitTarget->GetGUID())
+            Unit* caster = obj->ToUnit();
+            if (!caster || !caster->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            for (uint32 i = CURRENT_FIRST_NON_MELEE_SPELL; i < CURRENT_MAX_SPELL; i++)
             {
-                SpellInfo const* si = (*iter)->GetCurrentSpell(i)->GetSpellInfo();
-                if (si->HasAttribute(SPELL_ATTR6_IGNORE_PHASE_SHIFT) && (*iter)->IsCreature())
+                Spell const* spell = caster->GetCurrentSpell(i);
+                if (spell && spell->m_targets.GetUnitTargetGUID() == targetGuid)
                 {
-                    Creature* c = (*iter)->ToCreature();
-                    if ((!c->IsPet() && c->GetCreatureTemplate()->rank == CREATURE_ELITE_WORLDBOSS) || c->isWorldBoss() || c->IsDungeonBoss())
-                        continue;
-                }
-                bool interrupt = false; // pussywizard: skip spells that don't target units, but casted on unit (eg. TARGET_DEST_TARGET_ENEMY)
-                for (uint8 j = 0; j < MAX_SPELL_EFFECTS; ++j)
-                    if (si->Effects[j].Effect && (si->Effects[j].GetUsedTargetObjectType() == TARGET_OBJECT_TYPE_UNIT || si->Effects[j].GetUsedTargetObjectType() == TARGET_OBJECT_TYPE_UNIT_AND_DEST))
+                    SpellInfo const* si = spell->GetSpellInfo();
+                    if (si->HasAttribute(SPELL_ATTR6_IGNORE_PHASE_SHIFT) && caster->IsCreature())
                     {
-                        // at least one effect truly targets an unit, interrupt the spell
-                        interrupt = true;
-                        break;
+                        Creature* c = caster->ToCreature();
+                        if ((!c->IsPet() && c->GetCreatureTemplate()->rank == CREATURE_ELITE_WORLDBOSS) ||
+                            c->isWorldBoss() || c->IsDungeonBoss())
+                            continue;
                     }
-                if (interrupt)
-                    (*iter)->InterruptSpell(CurrentSpellTypes(i), false);
+                    // pussywizard: skip spells that don't target units, but casted on unit
+                    // (eg. TARGET_DEST_TARGET_ENEMY)
+                    bool interrupt = false;
+                    for (uint8 j = 0; j < MAX_SPELL_EFFECTS; ++j)
+                        if (si->Effects[j].Effect &&
+                            (si->Effects[j].GetUsedTargetObjectType() == TARGET_OBJECT_TYPE_UNIT ||
+                             si->Effects[j].GetUsedTargetObjectType() == TARGET_OBJECT_TYPE_UNIT_AND_DEST))
+                        {
+                            // at least one effect truly targets an unit, interrupt the spell
+                            interrupt = true;
+                            break;
+                        }
+                    if (interrupt)
+                        caster->InterruptSpell(CurrentSpellTypes(i), false);
+                }
             }
-        }
+        });
     }
 
     // Xinef: Set last sanctuary time
