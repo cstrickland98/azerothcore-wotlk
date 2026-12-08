@@ -187,12 +187,14 @@ protected:
 
     Unit* SelectFreezingTrapTarget(WorldObject* caster)
     {
-        Spell spell(caster, _freezingTrapInfo.get(), TRIGGERED_NONE, _hunter->GetGUID());
+        Spell* spell = new Spell(caster, _freezingTrapInfo.get(), TRIGGERED_NONE, _hunter->GetGUID());
         SpellCastTargets targets;
         targets.SetUnitTarget(_shaman);
-        spell.InitExplicitTargets(targets);
-        spell.SelectExplicitTargets();
-        return spell.m_targets.GetUnitTarget();
+        spell->InitExplicitTargets(targets);
+        spell->SelectExplicitTargets();
+        Unit* const target = spell->m_targets.GetUnitTarget();
+        Spell::DiscardUnprepared(spell);
+        return target;
     }
 
     TestCreature* _hunter = nullptr;
