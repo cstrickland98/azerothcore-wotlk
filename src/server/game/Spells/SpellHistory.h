@@ -21,6 +21,7 @@
 #include "DatabaseEnvFwd.h"
 #include "GameTime.h"
 #include "SharedDefines.h"
+#include "Synchronized.h"
 #include <unordered_map>
 #include <vector>
 
@@ -53,7 +54,7 @@ public:
     typedef std::unordered_map<uint64 /*CategoryKey*/, CooldownEntry*> CategoryCooldownStorageType;
     typedef std::unordered_map<uint32 /*categoryId*/, Clock::time_point> GlobalCooldownStorageType;
 
-    explicit SpellHistory(Unit* owner) : _owner(owner), _schoolLockouts() { }
+    explicit SpellHistory(Unit* owner) : _owner(owner) { }
 
     template<class OwnerType>
     void LoadFromDB(PreparedQueryResult cooldownsResult);
@@ -89,22 +90,28 @@ public:
     void AnnounceToSpectators(uint32 spellId, uint32 durationMs);
     void ModifyCooldown(uint32 spellId, int32 cooldownModMs);
     void ResetCooldown(uint32 spellId, bool update = false);
-    void ResetCooldown(CooldownStorageType::iterator& itr, bool update = false);
+    // predicate(CooldownStorageType::iterator) runs under the cooldowns' lock: it may only read the entry and static
+    // data (spell info, item templates), never call into a unit
     template<typename Predicate>
     void ResetCooldowns(Predicate predicate, bool update = false)
     {
-        std::vector<int32> resetCooldowns;
-        resetCooldowns.reserve(_spellCooldowns.size());
-        for (auto itr = _spellCooldowns.begin(); itr != _spellCooldowns.end();)
+        AssertOwned();
+        std::vector<int32> resetCooldowns = WithData([&predicate](Data& data)
         {
-            if (predicate(itr))
+            std::vector<int32> reset;
+            for (auto itr = data.SpellCooldowns.begin(); itr != data.SpellCooldowns.end();)
             {
-                resetCooldowns.push_back(itr->first);
-                ResetCooldown(itr, false);
+                if (predicate(itr))
+                {
+                    reset.push_back(itr->first);
+                    itr = EraseCooldown(data, itr);
+                }
+                else
+                    ++itr;
             }
-            else
-                ++itr;
-        }
+
+            return reset;
+        });
 
         if (update && !resetCooldowns.empty())
             SendClearCooldowns(resetCooldowns);
@@ -131,31 +138,70 @@ public:
 
     static void GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemId, int32* cooldown, uint32* categoryId, int32* categoryCooldown);
 
-    [[nodiscard]] CooldownStorageType const& GetSpellCooldowns() const { return _spellCooldowns; }
-    [[nodiscard]] CooldownStorageType::size_type GetCooldownsSizeForPacket() const { return _spellCooldowns.size(); }
+    // A copy: another unit's task may read these while the owner's task changes them
+    [[nodiscard]] CooldownStorageType GetSpellCooldowns() const;
+    [[nodiscard]] CooldownStorageType::size_type GetCooldownsSizeForPacket() const;
     void SaveCooldownStateBeforeDuel();
     void RestoreCooldownStateAfterDuel();
 
 private:
+    // Everything a unit's spell history holds. Other units' tasks read and change it too (a spell on a target, a pet's
+    // bar sent to its owner), so it is reached only through WithData.
+    struct Data
+    {
+        CooldownStorageType SpellCooldowns;
+        CooldownStorageType SpellCooldownsBeforeDuel;
+        CategoryCooldownStorageType CategoryCooldowns;  // points into SpellCooldowns
+        Clock::time_point SchoolLockouts[MAX_SPELL_SCHOOL] = {};
+        GlobalCooldownStorageType GlobalCooldowns;
+    };
+
+    // Runs fn(Data&) and returns its result: under the lock while the owner's map runs a colour pass, directly
+    // otherwise. fn may only read or change the data and static tables: no calls into units, no packets sent.
+    template<typename Fn>
+    auto WithData(Fn&& fn)
+    {
+        if (!IsLockNeeded())
+            return fn(_data.Unguarded());
+
+        auto data = _data.Lock();
+        return fn(*data);
+    }
+    template<typename Fn>
+    auto WithData(Fn&& fn) const
+    {
+        if (!IsLockNeeded())
+            return fn(_data.Unguarded());
+
+        auto data = _data.Lock();
+        return fn(*data);
+    }
+
+    [[nodiscard]] bool IsLockNeeded() const;
+    // Reports a change of a player's cooldowns by a task that may not change the player
+    void AssertOwned() const;
     Player* GetPlayerOwner() const;
     void SendClearCooldowns(std::vector<int32> const& cooldowns) const;
     void SendCreatureCooldowns(SpellInfo const* spellInfo, uint32 categoryId) const;
-    [[nodiscard]] CooldownEntry const* GetBlockingCategoryCooldown(SpellInfo const* spellInfo, uint32 itemId) const;
+
+    static void StoreCooldown(Data& data, uint32 spellId, uint32 itemId, Clock::time_point cooldownEnd,
+        uint32 categoryId, Clock::time_point categoryEnd, bool onHold);
+    [[nodiscard]] static bool HasCooldownIn(Data const& data, SpellInfo const* spellInfo, uint32 itemId,
+        bool ignoreCategoryCooldown);
+    [[nodiscard]] static uint32 GetRemainingCooldownIn(Data const& data, SpellInfo const* spellInfo, uint32 itemId);
+    [[nodiscard]] static CooldownEntry const* GetBlockingCategoryCooldown(Data const& data, SpellInfo const* spellInfo,
+        uint32 itemId);
     static uint64 CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemId);
-    void LinkCategoryCooldown(CooldownEntry& entry);
-    void UnlinkCategoryCooldown(CooldownEntry const& entry);
-    CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)
+    static void LinkCategoryCooldown(Data& data, CooldownEntry& entry);
+    static void UnlinkCategoryCooldown(Data& data, CooldownEntry const& entry);
+    static CooldownStorageType::iterator EraseCooldown(Data& data, CooldownStorageType::iterator itr)
     {
-        UnlinkCategoryCooldown(itr->second);
-        return _spellCooldowns.erase(itr);
+        UnlinkCategoryCooldown(data, itr->second);
+        return data.SpellCooldowns.erase(itr);
     }
 
     Unit* _owner;
-    CooldownStorageType _spellCooldowns;
-    CooldownStorageType _spellCooldownsBeforeDuel;
-    CategoryCooldownStorageType _categoryCooldowns;
-    Clock::time_point _schoolLockouts[MAX_SPELL_SCHOOL];
-    GlobalCooldownStorageType _globalCooldowns;
+    Acore::Synchronized<Data> _data;
 
     template<class T>
     struct PersistenceHelper { };

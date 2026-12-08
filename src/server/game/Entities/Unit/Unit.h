@@ -985,8 +985,8 @@ public:
     // Use where a far unit may attack or stop attacking this one: copies the set into `copy` under its lock during a
     // colour pass and returns it, otherwise returns the set itself
     [[nodiscard]] AttackerSet const& GetAttackersForIteration(AttackerSet& copy) const;
-    // True while this unit's map runs a colour pass; the attacker set, the threat links and the player's spell
-    // cooldowns then need their locks. Inline: hot cooldown and attacker checks call it on every access.
+    // True while this unit's map runs a colour pass; the attacker set, the threat links and the spell history then
+    // need their locks. Inline: hot cooldown and attacker checks call it on every access.
     [[nodiscard]] bool IsLinkLockNeeded() const
     {
         Map const* map = FindMap();
