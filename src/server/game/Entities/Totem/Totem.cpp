@@ -21,6 +21,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TotemPackets.h"
@@ -184,7 +185,7 @@ void Totem::UnSummon(Milliseconds msTime)
                 player->SendMessageToSet(&data, true);
 
                 if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(createdBySpell))
-                    player->SendCooldownEvent(spell, 0, nullptr, false);
+                    player->GetSpellHistory()->SendCooldownEvent(spell, 0, nullptr, false);
 
                 if (Group* group = player->GetGroup())
                 {

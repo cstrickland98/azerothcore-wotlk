@@ -35,6 +35,7 @@
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "Util.h"
@@ -579,7 +580,7 @@ void AuraEffect::CalculatePeriodicData()
     if (GetBase()->GetType() == UNIT_AURA_TYPE && GetCaster())
     {
         if (m_spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL))
-            m_pctMods = GetCaster()->SpellPctHealingModsDone(GetBase()->GetUnitOwner(), GetSpellInfo(), DOT, false);
+            m_pctMods = GetCaster()->SpellPctHealingModsDone(GetBase()->GetUnitOwner(), GetSpellInfo(), DOT);
         else if (m_spellInfo->HasAura(SPELL_AURA_PERIODIC_DAMAGE) || m_spellInfo->HasAura(SPELL_AURA_PERIODIC_LEECH))
             m_pctMods = GetCaster()->SpellPctDamageModsDone(GetBase()->GetUnitOwner(), GetSpellInfo(), DOT);
     }
@@ -1540,14 +1541,14 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
         if (spellId)
         {
             if (player)
-                player->RemoveSpellCooldown(spellId);
+                player->GetSpellHistory()->ResetCooldown(spellId);
             target->CastSpell(target, spellId, true, nullptr, this, target->GetGUID());
         }
 
         if (spellId2)
         {
             if (player)
-                player->RemoveSpellCooldown(spellId2);
+                player->GetSpellHistory()->ResetCooldown(spellId2);
             target->CastSpell(target, spellId2, true, nullptr, this, target->GetGUID());
         }
 
@@ -2988,7 +2989,13 @@ void AuraEffect::HandleAuraTransform(AuraApplication const* aurApp, uint8 mode, 
         if (target->getTransForm() == GetId())
             target->setTransForm(0);
 
-        target->RestoreDisplayId();
+        // A creature dying under its own transform keeps the model on its corpse: changing the display at the
+        // moment of death makes the client skip the death animation. Respawn and pet revive reset the display.
+        bool const keepCorpseDisplay = aurApp->GetRemoveMode() == AURA_REMOVE_BY_DEATH && target->IsCreature()
+            && GetCasterGUID() == target->GetGUID();
+
+        if (!keepCorpseDisplay)
+            target->RestoreDisplayId();
 
         // Dragonmaw Illusion (restore mount model)
         if (GetId() == 42016 && target->GetMountID() == 16314)
@@ -6906,9 +6913,6 @@ void AuraEffect::HandlePeriodicHealAurasTick(Unit* target, Unit* caster) const
             if (dynObjAura)
                 damage = caster->SpellHealingBonusDone(target, spellInfo, damage, DOT, effIndex, 0.0f, stackAmount);
 
-            if (caster && !dynObjAura)
-                damage = int32(float(damage) * caster->GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_DONE_PERCENT));
-
             damage = target->SpellHealingBonusTaken(caster, spellInfo, damage, DOT, stackAmount);
         }
 
@@ -7344,14 +7348,16 @@ void AuraEffect::HandleRaidProcFromChargeWithValueAuraProc(AuraApplication* aurA
         {
             float radius = GetSpellInfo()->Effects[GetEffIndex()].CalcRadius(caster);
 
+            Player const* assister = caster->GetAffectingPlayer();
+
             Unit*                                                         triggerTarget = nullptr;
-            Acore::MostHPMissingGroupInRange                              u_check(target, radius, 0);
+            Acore::MostHPMissingGroupInRange                              u_check(target, radius, 0, assister);
             Acore::UnitLastSearcher<Acore::MostHPMissingGroupInRange>     searcher(target, triggerTarget, u_check);
             Cell::VisitObjects(target, searcher, radius);
 
             if (triggerTarget)
             {
-                target->CastSpell(triggerTarget, SPELL_PRAYER_OF_MENDING_VISUAL, true);
+                target->CastSpell(triggerTarget, SPELL_PRAYER_OF_MENDING_VISUAL, true, nullptr, this, GetCasterGUID());
                 target->CastCustomSpell(triggerTarget, GetId(), &value, nullptr, nullptr, true, nullptr, this, GetCasterGUID());
                 if (Aura* aura = triggerTarget->GetAura(GetId(), GetCasterGUID()))
                     aura->SetCharges(jumps);

@@ -175,37 +175,6 @@ public:
     [[nodiscard]] SpellSchoolMask GetMeleeDamageSchoolMask(WeaponAttackType /*attackType*/ = BASE_ATTACK, uint8 /*damageIndex*/ = 0) const override { return m_meleeDamageSchoolMask; }
     void SetMeleeDamageSchool(SpellSchools school) { m_meleeDamageSchoolMask = SpellSchoolMask(1 << school); }
 
-    void _AddCreatureSpellCooldown(uint32 spell_id, uint16 categoryId, uint32 end_time);
-    void AddSpellCooldown(uint32 spell_id, uint32 /*itemid*/, uint32 end_time, bool needSendToClient = false, bool forceSendToSpectator = false) override;
-    [[nodiscard]] bool HasSpellCooldown(uint32 spell_id) const override;
-    [[nodiscard]] uint32 GetSpellCooldown(uint32 spell_id) const;
-    void RemoveSpellCooldown(uint32 spell_id, bool update /* = false */);
-    void ClearSpellCooldowns();
-    // Runs fn(CreatureSpellCooldowns&) on this creature's cooldowns and returns its result: under their lock while
-    // this creature's map runs a colour pass (a task updating another area, such as the owner's, may reach them),
-    // directly otherwise. fn may only read or change the cooldowns: no calls into other objects, no packets sent.
-    template<typename Fn>
-    auto WithSpellCooldowns(Fn&& fn)
-    {
-        if (!IsLinkLockNeeded())
-            return fn(m_CreatureSpellCooldowns.Unguarded());
-
-        auto cooldowns = m_CreatureSpellCooldowns.Lock();
-        return fn(*cooldowns);
-    }
-    template<typename Fn>
-    auto WithSpellCooldowns(Fn&& fn) const
-    {
-        if (!IsLinkLockNeeded())
-            return fn(m_CreatureSpellCooldowns.Unguarded());
-
-        auto cooldowns = m_CreatureSpellCooldowns.Lock();
-        return fn(*cooldowns);
-    }
-    void ProhibitSpellSchool(SpellSchoolMask idSchoolMask, uint32 unTimeMs) override;
-    [[nodiscard]] bool IsSpellProhibited(SpellSchoolMask idSchoolMask) const;
-    void ClearProhibitedSpellTimers();
-
     [[nodiscard]] bool HasSpell(uint32 spellID) const override;
 
     void UpdateMovementFlags();
@@ -290,8 +259,6 @@ public:
     SpellInfo const* reachWithSpellCure(Unit* victim);
 
     uint32 m_spells[MAX_CREATURE_SPELLS];
-    Acore::Synchronized<CreatureSpellCooldowns> m_CreatureSpellCooldowns;   // through WithSpellCooldowns
-    uint32 m_ProhibitSchoolTime[7];
 
     bool CanStartAttack(Unit const* u, bool force = false) const;
     float GetAggroRange(Unit const* target) const;

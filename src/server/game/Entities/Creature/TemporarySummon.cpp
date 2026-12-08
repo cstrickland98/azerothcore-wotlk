@@ -439,13 +439,18 @@ void Minion::RemoveFromWorld()
     if (Unit* owner = GetOwner())
     {
         // the owner can be far, in another task's area (it walked away from its totem): its minion bookkeeping
-        // (m_Controlled, pet/critter guids, UNIT_FIELD_SUMMON, client packets) is updated on its owner. SetMinion
-        // only reads this minion, which DeferDelete frees after the tick.
+        // (m_Controlled, pet/critter guids, UNIT_FIELD_SUMMON, client packets) and its saved autocast state are
+        // updated on its owner. Both only read this minion, which DeferDelete frees after the tick.
         GetMap()->RunOnOwner(owner, Acore::MapThreading::EvenOutOfWorld,
             [minion = Acore::MapThreading::TickBound(this)](WorldObject* target)
         {
             if (Unit* minionOwner = target->ToUnit())
+            {
+                // the autocast state the player chose has to outlive the summon, so record it while it still exists
+                SavePetAutocast(minionOwner->ToPlayer(), minion);
+
                 minionOwner->SetMinion(minion, false);
+            }
         });
     }
 
@@ -520,7 +525,10 @@ void Guardian::InitStats(uint32 duration)
         InitStatsForLevel(m_owner->GetLevel());
 
         if (m_owner->IsPlayer() && HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+        {
             m_charmInfo->InitCharmCreateSpells();
+            ApplySavedPetAutocast(m_owner->ToPlayer(), this);
+        }
     }
 
     SetReactState(REACT_AGGRESSIVE);

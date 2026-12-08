@@ -33,6 +33,7 @@
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "Unit.h"
@@ -526,10 +527,8 @@ void Aura::_ApplyForTarget(Unit* target, Unit* caster, AuraApplication* auraApp)
         SpellInfo const* spellInfo = m_spellInfo;
         caster->GetMap()->RunOnOwner(caster, [spellInfo](WorldObject* owner)
         {
-            if (Player* player = owner->ToPlayer())
-                player->AddSpellAndCategoryCooldowns(spellInfo, 0, nullptr, true);
-            else if (Creature* creature = owner->ToCreature())
-                creature->AddSpellCooldown(spellInfo->Id, 0, infinityCooldownDelay);
+            if (Unit* unit = owner->ToUnit())
+                unit->GetSpellHistory()->StartCooldown(spellInfo, 0, nullptr, true);
         });
     }
 }
@@ -566,37 +565,15 @@ void Aura::_UnapplyForTarget(Unit* target, Unit* caster, AuraApplication* auraAp
     InvalidateStaticOnOwner();
 
     // reset cooldown state for spells
+    // note: item based cooldowns and cooldown spell mods with charges ignored (unknown existed cases)
     // Runs on the target's task; the caster's cooldowns are written on the caster's task (see _ApplyForTarget)
     if (m_spellInfo->IsCooldownStartedOnEvent() && !m_castItemGuid && caster)
     {
         SpellInfo const* spellInfo = m_spellInfo;
         caster->GetMap()->RunOnOwner(caster, Acore::MapThreading::EvenOutOfWorld, [spellInfo](WorldObject* casterObject)
         {
-            if (Player* player = casterObject->ToPlayer())
-            {
-                // note: item based cooldowns and cooldown spell mods with charges ignored (unknown existed cases)
-                player->SendCooldownEvent(spellInfo);
-                return;
-            }
-
-            Creature* creature = casterObject->ToCreature();
-            if (!creature)
-                return;
-
-            // Drop the infinite cooldown set on apply, a longer running cooldown would otherwise be kept
-            creature->RemoveSpellCooldown(spellInfo->Id, false);
-            creature->AddSpellCooldown(spellInfo->Id, 0, 0);
-
-            if (Unit* owner = creature->GetCharmerOrOwner())
-            {
-                if (Player* playerOwner = owner->ToPlayer())
-                {
-                    WorldPacket data(SMSG_COOLDOWN_EVENT, 4 + 8);
-                    data << uint32(spellInfo->Id);
-                    data << creature->GetGUID();
-                    playerOwner->SendDirectMessage(&data);
-                }
-            }
+            if (Unit* unit = casterObject->ToUnit())
+                unit->GetSpellHistory()->SendCooldownEvent(spellInfo);
         });
     }
 }
@@ -1759,7 +1736,7 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                         break;
                     case 60970: // Heroic Fury (remove Intercept cooldown)
                         if (target->IsPlayer())
-                            target->ToPlayer()->RemoveSpellCooldown(20252, true);
+                            target->ToPlayer()->GetSpellHistory()->ResetCooldown(20252, true);
                         break;
                 }
                 break;
@@ -2101,15 +2078,15 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                         // check cooldown
                         if (caster->IsPlayer())
                         {
-                            if (caster->ToPlayer()->HasSpellCooldown(aura->GetId()))
+                            if (caster->GetSpellHistory()->HasCooldown(aura->GetId()))
                             {
                                 // This additional check is needed to add a minimal delay before cooldown in in effect
                                 // to allow all bubbles broken by a single damage source proc mana return
-                                if (caster->ToPlayer()->GetSpellCooldownDelay(aura->GetId()) <= 11500)
+                                if (caster->GetSpellHistory()->GetRemainingCooldown(aura->GetSpellInfo()) <= 11500)
                                     break;
                             }
                             else    // and add if needed
-                                caster->ToPlayer()->AddSpellCooldown(aura->GetId(), 0, 12 * IN_MILLISECONDS);
+                                caster->GetSpellHistory()->AddCooldown(aura->GetId(), 0, 12s);
                         }
 
                         // effect on caster
@@ -2169,10 +2146,10 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                         // Glyph of Guardian Spirit
                         if (AuraEffect* aurEff = player->GetAuraEffect(63231, 0))
                         {
-                            if (!player->HasSpellCooldown(47788))
+                            if (!player->GetSpellHistory()->HasCooldown(47788))
                                 break;
 
-                            player->AddSpellCooldown(GetSpellInfo()->Id, 0, aurEff->GetAmount()*IN_MILLISECONDS);
+                            player->GetSpellHistory()->AddCooldown(GetSpellInfo()->Id, 0, std::chrono::seconds(aurEff->GetAmount()));
 
                             WorldPacket data(SMSG_MODIFY_COOLDOWN, 4 + 8 + 4);
                             data << uint32(GetId());                  // Spell ID
@@ -2502,8 +2479,12 @@ bool Aura::CanStackWith(Aura const* existingAura) const
         // xinef: allow direct auras to stack if there is no passenger in this slot
         if (AuraEffect* aurEff = GetEffect(VehicleAura1 - 1))
             if (aurEff->GetAmount() > 0)
-                if (!veh->GetPassenger(aurEff->GetAmount() - 1))
+            {
+                // A slot that already seats the caster is that passenger's own: this aura re-states it.
+                Unit* seated = veh->GetPassenger(aurEff->GetAmount() - 1);
+                if (!seated || seated->GetGUID() == GetCasterGUID())
                     return true;
+            }
 
         if (!veh->GetAvailableSeatCount())
             return false;   // No empty seat available
