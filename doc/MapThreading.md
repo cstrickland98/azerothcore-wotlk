@@ -297,6 +297,10 @@ for any fallback to one thread: not listed in `MapUpdate.ThreadsPerMap.Maps`; a 
 task owns; or a script that enables a colour-pass hook without a certified allowlist row. Violations, slow and stuck
 passes and the per-minute stats lines use the same category.
 
+The check runs when the map system starts ("Starting Map System"), after spawns, spells and SmartAI rows have loaded.
+A continent that something creates earlier, such as the zone lookup for a guild member saved without a zone, stays on
+one thread until then, and its line comes at that point.
+
 `.debug threading violations` (console too) lists every rule and site broken since startup with its hit count,
 busiest first; the stacks are in that log.
 

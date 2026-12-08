@@ -77,6 +77,8 @@ public:
         m->GetZoneAndAreaId(phaseMask, zoneid, areaid, x, y, z);
     }
 
+    // Starts the map update threads and decides the threads of each continent created so far (CreateBaseMap decides
+    // the ones created after it). World thread, once the world has loaded spawns, spells and SmartAI rows.
     void Initialize(void);
     void Update(uint32);
 
@@ -290,8 +292,13 @@ private:
     // mt-check: allow MT010 every access holds _worldDrainLock; see NoteRetiringMap
     std::vector<Map*> _retiringMaps;
 
+    // Decides how a new continent updates and records it; under Lock
+    void DecideThreadsPerMap(Map* map, MapEntry const* entry);
     // Records how a continent updates; under Lock from CreateBaseMap, on whichever thread creates the map
     void RecordThreadsPerMap(ThreadsPerMapStatus status);
+    // Set by Initialize, under Lock. A continent created before it (a startup lookup, such as a guild member's zone)
+    // stays on one thread until Initialize decides it, since the data its check reads may not be loaded yet.
+    bool _threadsPerMapDecidable = false;
     // Logs one ERROR line per continent that code or data left on one thread although MapUpdate.ThreadsPerMap > 1;
     // world thread
     void LogThreadsPerMapFallbacks() const;

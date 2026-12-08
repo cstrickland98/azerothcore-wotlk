@@ -191,8 +191,9 @@ namespace
         return farReaches;
     }
 
-    // The far data-driven reaches of every creature and gameobject spawn, by map. Built once: the world loads spawns,
-    // spells and SmartAI rows before it creates the first map.
+    // The far data-driven reaches of every creature and gameobject spawn, by map. Built once, when MapMgr::Initialize
+    // or a later CreateBaseMap decides the first continent: the world has loaded spawns, spells and SmartAI rows by
+    // then.
     std::unordered_map<uint32, std::vector<WriteReach>> CollectFarDataWriteReaches()
     {
         std::unordered_map<uint32, std::vector<WriteReach>> byMap;
@@ -276,8 +277,9 @@ namespace
             if (LeavesOwnedArea(reach.yards))
                 farReaches.push_back({ Acore::StringFormat("{} = {:.1f}", reach.source, reach.yards), reach.yards });
 
-        // Read once, by the first map that would update in colour passes. Spawns added and SmartAI rows reloaded later
-        // are not read again; a SmartAI reload logs that (WarnThreadedDataReload).
+        // Read once, by the first map that would update in colour passes, no earlier than MapMgr::Initialize. Spawns
+        // added and SmartAI rows reloaded later are not read again; a SmartAI reload logs that
+        // (WarnThreadedDataReload).
         static std::unordered_map<uint32, std::vector<WriteReach>> const dataReaches = CollectFarDataWriteReaches();
         if (auto itr = dataReaches.find(mapId); itr != dataReaches.end())
             farReaches.insert(farReaches.end(), itr->second.begin(), itr->second.end());
@@ -466,6 +468,24 @@ void MapMgr::Initialize()
     // Start mtmaps if needed
     if (num_threads > 0)
         m_updater.activate(num_threads);
+
+    std::lock_guard<std::mutex> guard(Lock);
+    _threadsPerMapDecidable = true;
+    for (auto const& [id, map] : i_maps)
+        if (MapEntry const* entry = sMapStore.LookupEntry(id))
+            DecideThreadsPerMap(map, entry);
+}
+
+void MapMgr::DecideThreadsPerMap(Map* map, MapEntry const* entry)
+{
+    if (!entry->IsWorldMap())
+        return;
+
+    if (Optional<ThreadsPerMapStatus> status = SetThreadsPerMapFor(map, entry->MapID, entry->name[0]))
+        RecordThreadsPerMap(std::move(*status));
+
+    if (map->UpdatesInColourPasses())
+        _colourPassMaps.store(true, std::memory_order_relaxed);
 }
 
 void MapMgr::InitializeVisibilityDistanceInfo()
@@ -493,14 +513,8 @@ Map* MapMgr::CreateBaseMap(uint32 id)
             else
             {
                 map = new Map(id, 0, REGULAR_DIFFICULTY);
-                if (entry->IsWorldMap())
-                {
-                    if (Optional<ThreadsPerMapStatus> status = SetThreadsPerMapFor(map, id, entry->name[0]))
-                        RecordThreadsPerMap(std::move(*status));
-
-                    if (map->UpdatesInColourPasses())
-                        _colourPassMaps.store(true, std::memory_order_relaxed);
-                }
+                if (_threadsPerMapDecidable)
+                    DecideThreadsPerMap(map, entry);
             }
 
             i_maps[id] = map;
