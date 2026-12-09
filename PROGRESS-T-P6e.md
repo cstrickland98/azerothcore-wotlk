@@ -15,3 +15,4 @@ per step; prediction in parentheses. "no-store" = runs with neither state nor sp
 | A3c | instance binds, achievements, spawn lookups via Fx; trap_los workaround dropped here | 152 (152) | 85 | 14 | 0 |
 | A3d | online+auras, ShiftLogoutTime, inventory slots, trade fallback dropped | 156 (156) | 85 | 10 | 0 |
 | A3e | guild membership via Fx; accounts via Fx.Accounts | 157 (157) | 85 | 9 | 0 |
+| A3f | spikes: NewScenario OwnAccounts, spikes_accounts deleted | 159 (159) | 85 | 7 | 0 |

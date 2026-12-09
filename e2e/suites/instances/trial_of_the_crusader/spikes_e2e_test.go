@@ -173,7 +173,12 @@ func TestAC_14076_PursuingSpikesImmunity(t *testing.T) {
 // newSpikeRaid returns two level-80 paladins in a fresh raid, in GM mode so they can enter ToC.
 func newSpikeRaid(t *testing.T) []*e2eharness.ScenarioBot {
 	t.Helper()
-	bots := newSpikeBots(t)
+	// Owned accounts: new ones, never an existing account, deleted with their characters when the
+	// test ends, also after a failed login.
+	bots := e2eharness.NewScenario(t, e2eharness.ScenarioOpts{
+		Prefix: "Spike", Count: 2, Race: e2eharness.RaceHuman, Class: e2eharness.ClassPaladin, Level: 80,
+		OwnAccounts: true,
+	})
 	a, b := bots[0], bots[1]
 	e2eharness.FormPartyAtPad(t, e2eharness.PackagePad(t), a, b)
 	// CMSG_GROUP_RAID_CONVERT has no payload (GroupHandler.cpp).
