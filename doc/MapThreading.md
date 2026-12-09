@@ -146,8 +146,9 @@ and grid, or the queued body's position in the queue, the function that queued i
 Terms:
 - **N**: threads per map (`MapUpdate.ThreadsPerMap`).
 - **Reach**: half a grid, 266.7 yd.
-- **Serial-only**: code or objects that run only in the serial prologue or epilogue: real players, creatures with a
-  C++ AI or SmartAI rows outside the allowlist, scripted gameobjects, transports, objects a zone script stores.
+- **Serial-only**: code or objects that run only in the serial prologue or epilogue: real players (a client, or a
+  headless session taking every packet), creatures with a C++ AI or SmartAI rows outside the allowlist, scripted
+  gameobjects, transports, objects a zone script stores.
 - **Parallel-safe**: everything else; it runs in colour passes.
 - **Allowlist**: the C++ tables of SmartAI types, hooks and handlers certified to run in a colour pass
   (`MapThreadingAllowlist.h`). A missing entry only costs speed.
@@ -159,7 +160,7 @@ other every update run in one task, or all serially, never in two tasks.
 
 | Object | Runs in | Lane reason | Unit test |
 |---|---|---|---|
-| Real player | serial prologue | `LANE_REAL_PLAYER` | |
+| Real player: a player whose session takes client packets (`WorldSession::TakesClientPackets`), a client's or a headless one with no packet interest (the classifier counts both as "real player") | serial prologue, also after a map change | `LANE_REAL_PLAYER` | `HeadlessWithoutInterest_HasRealPlayerLane` and the other `PlayerLaneTest` cases |
 | Creature with a C++ AI or SmartAI rows outside the allowlist, scripted gameobject, zone-script object | serial epilogue | `LANE_SCRIPTED`, `LANE_SMART_ROWS`, `LANE_ZONE_SCRIPT` | |
 | Transport and everything on it | serial epilogue | `LANE_TRANSPORT` | |
 | Creature that starts a cast or channel with a cast time searching farther than a task owns | serial epilogue from then on, until its AI is set up again | `LANE_SCRIPTED` | |
@@ -559,7 +560,8 @@ Searches that already leave the pass this way:
 - `WorldObject::UpdateObjectVisibility` of an object whose visibility distance override is above the reach, and the
   delayed relocation event of such a unit, of one that shares its vision, or of one that left the task's grid;
 - a creature text heard further than the reach (a yell): sent at the end of the pass;
-- a bot's far-visible pass (`VisitFarVisibleObjects`) is capped by `CapSearchRadius`: in a colour pass a bot tracks
+- a bot's far-visible pass (`VisitFarVisibleObjects`) is capped by `CapSearchRadius`: in a colour pass a bot (a
+  headless session with a packet interest; one without takes object updates and updates in the prologue) tracks
   far-visible objects up to about 187 yd (`WidestSearchInOwnedArea`) instead of 400 yd, and less when it stands
   outside its task's grid (down to 0 at the edge of the owned area). Real players update in the serial prologue and
   keep 400;

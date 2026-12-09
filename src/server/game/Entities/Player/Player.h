@@ -2013,11 +2013,14 @@ public:
     void RemovedInsignia(Player* looterPlr);
 
     [[nodiscard]] WorldSession* GetSession() const { return m_session; }
-    // Also sets the player's real-player lane (Acore::MapThreading::LANE_REAL_PLAYER): a client taking over a headless
-    // session's player moves it to the serial prologue, and the reverse moves it back
+    // Also sets the player's real-player lane (Acore::MapThreading::LANE_REAL_PLAYER) when the session takes client
+    // packets (WorldSession::TakesClientPackets): a client taking over a headless session's player moves it to the
+    // serial prologue, and the reverse moves it back. WorldSession::SetPacketInterest calls it again for its player.
+    // The lane stays with the player across map changes.
     void SetSession(WorldSession* sess);
-    // Whether any player has a client (a session with a socket). While none has, no player has the real-player lane,
-    // and a map updated in colour passes skips its search for the players of its serial prologue.
+    // Whether any player's session takes client packets (a client's, or a headless one with no packet interest). While
+    // none does, no player has the real-player lane, and a map updated in colour passes skips its search for the
+    // players of its serial prologue.
     [[nodiscard]] static bool AnyHasClient() { return PlayersWithClient.load(std::memory_order_relaxed) != 0; }
 
     void BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target) override;
@@ -3034,8 +3037,8 @@ private:
     WorldLocation _pendingMapExitDest;
     uint32 _pendingMapExitOptions = 0;
     std::atomic<bool> _hasPendingMapExit{ false };
-    // Players whose session has a client (see AnyHasClient), counted by SetSession and the destructor. Written on the
-    // world thread, outside map updates; map threads read it once per update.
+    // Players whose session takes client packets (see AnyHasClient), counted by SetSession and the destructor. Written
+    // on the world thread, outside map updates; map threads read it once per update.
     static std::atomic<uint32> PlayersWithClient;
     bool _countedWithClient{false};
     // Whether a far teleport must be recorded instead of carried out now: the player is on a map updated in colour

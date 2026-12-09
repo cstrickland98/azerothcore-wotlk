@@ -467,10 +467,17 @@ public:
     // A session without a client (a server-driven character) can name the server packets it reacts to. The
     // others are dropped before the send hooks, and broadcasts and object updates skip the session for them
     // instead of building and walking to it. Set it before the player enters the world: a nearby object reads
-    // it when the player starts to see the object. Null (the default): every packet.
-    void SetPacketInterest(OpcodeSet const* interest) { _packetInterest = interest; }
+    // it when the player starts to see the object. Null (the default): every packet, object updates included, so
+    // the player updates where a client's does (TakesClientPackets). The set is not copied: it must outlive the
+    // session. With a player, it also resets the player's lane (Player::SetSession): call it on the world thread,
+    // outside map updates.
+    void SetPacketInterest(OpcodeSet const* interest);
     [[nodiscard]] OpcodeSet const* GetPacketInterest() const { return _packetInterest; }
     [[nodiscard]] bool WantsPacket(uint16 opcode) const { return IsPacketWanted(_packetInterest, opcode); }
+    // Whether the session takes every server packet a client takes: it has a client, or it is headless with no packet
+    // interest. Its player then builds object updates for everything in its visibility range, beyond what a grid task
+    // of a colour pass owns, so it has the real-player lane (Player::SetSession)
+    [[nodiscard]] bool TakesClientPackets() const { return !_headless || !_packetInterest; }
 
     void SendPetNameInvalid(uint32 error, std::string const& name, DeclinedName* declinedName);
     void SendPartyResult(PartyOperation operation, std::string const& member, PartyResult res, uint32 val = 0);

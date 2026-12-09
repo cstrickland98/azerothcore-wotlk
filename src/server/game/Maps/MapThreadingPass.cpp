@@ -1234,11 +1234,12 @@ void Map::UpdateParallel(uint32 t_diff, uint32 s_diff)
 
     Balance();
 
-    // Players with a client update first, alone, in the order one thread updates them: every session, then every
-    // player, around the same steps as Map::Update. Their packets reach the handlers as they always did, and their
-    // grid tasks and the serial epilogue skip them (ClaimUpdate).
-    // Without a client anywhere no player has the real-player lane: the walk over every player, a cache miss each, is
-    // skipped
+    // Players with the real-player lane (a client, or a headless session taking every packet) update first, alone, in
+    // the order one thread updates them: every session, then every player, around the same steps as Map::Update.
+    // Their packets reach the handlers as they always did, and their grid tasks and the serial epilogue skip them
+    // (ClaimUpdate).
+    // Without such a player anywhere no player has the real-player lane: the walk over every player, a cache miss
+    // each, is skipped
     _prologuePlayers.clear();
     if (Player::AnyHasClient())
     {

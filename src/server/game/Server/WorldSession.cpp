@@ -312,6 +312,15 @@ ObjectGuid::LowType WorldSession::GetGuidLow() const
     return GetPlayer() ? GetPlayer()->GetGUID().GetCounter() : 0;
 }
 
+void WorldSession::SetPacketInterest(OpcodeSet const* interest)
+{
+    _packetInterest = interest;
+
+    // The player's lane follows the interest
+    if (_player)
+        _player->SetSession(this);
+}
+
 /// Send a packet to the client
 void WorldSession::SendPacket(WorldPacket const* packet)
 {

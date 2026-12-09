@@ -113,8 +113,10 @@ namespace Acore::MapThreading
         // task owns
         LANE_SCRIPTED           = 0x01,
         LANE_SMART_ROWS         = 0x02,     // SmartAI rows outside the allowlist, or casting such a spell
-        // A player with a client (not a headless session). Its session and update run first, in the serial
-        // prologue, in the same order as with one thread: its packets reach every handler as they always did.
+        // A player whose session takes client packets (WorldSession::TakesClientPackets): a client's, or a headless
+        // one with no packet interest, which builds object updates as a client's does. Its session and update run
+        // first, in the serial prologue, in the same order as with one thread: its packets reach every handler as
+        // they always did.
         LANE_REAL_PLAYER        = 0x04,
         // An object an outdoor PvP or battlefield script stores or spawns: the script reads and changes it from its
         // own update and hooks, which run outside the colour passes
@@ -204,9 +206,9 @@ namespace Acore::MapThreading
     bool IsSearchInOwnedArea(Map const& map, float x, float y, float radius);
     // radius, or about 187 yd when a search of radius around (x, y) would leave the running task's owned area: from
     // anywhere in the task's grid, the widest search that stays in it (less for a centre outside the task's grid,
-    // down to 0 at the edge of the owned area). For the far-visible pass of a player in a
-    // colour pass, which is a bot (real players update in the serial prologue): it tracks far-visible objects up to
-    // that distance instead of VISIBILITY_DISTANCE_GIGANTIC.
+    // down to 0 at the edge of the owned area). For the far-visible pass of a player in a colour pass, which is
+    // headless with a packet interest (players with the real-player lane update in the serial prologue): it tracks
+    // far-visible objects up to that distance instead of VISIBILITY_DISTANCE_GIGANTIC.
     float CapSearchRadius(Map const& map, float x, float y, float radius);
     // About 187 yd: the widest search that stays in the running task's owned area from anywhere in the task's grid
     float WidestSearchInOwnedArea();

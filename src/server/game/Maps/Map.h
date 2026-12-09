@@ -1123,7 +1123,8 @@ private:
     uint32 _gridTaskCount{0};
     std::vector<int32> _gridTaskIndex;
     std::array<std::vector<uint32>, 4> _colourTasks;
-    // Players with a client, updated in the serial prologue (Acore::MapThreading::LANE_REAL_PLAYER)
+    // Players whose session takes client packets, updated in the serial prologue
+    // (Acore::MapThreading::LANE_REAL_PLAYER)
     // mt-check: allow MT010 read and written only by the map's update thread, in UpdateParallel
     std::vector<Player*> _prologuePlayers;
     std::vector<Player*> _serialPlayers;

@@ -512,8 +512,9 @@ void Player::SetSession(WorldSession* sess)
 {
     m_session = sess;
 
-    // A client's packets are handled in the serial prologue when the map updates in colour passes
-    bool const hasClient = sess && !sess->IsHeadless();
+    // A client's packets are handled in the serial prologue when the map updates in colour passes. A headless session
+    // that takes every packet updates there too: its visibility pass builds object updates as a client's does
+    bool const hasClient = sess && sess->TakesClientPackets();
     SetLaneReasons(Acore::MapThreading::LANE_REAL_PLAYER, hasClient ? Acore::MapThreading::LANE_REAL_PLAYER : 0);
 
     if (hasClient != _countedWithClient)
