@@ -10,8 +10,8 @@ Authoring rules for the existing suite live in the harness:
 
 | Doc | Audience |
 |-----|----------|
-| [LLM_GUIDE.md](https://github.com/cstrickland98/AzerothGhost/blob/3b30bdd54707/e2e/LLM_GUIDE.md) | Compact MUST/NEVER + APIs |
-| [EXAMPLES.md](https://github.com/cstrickland98/AzerothGhost/blob/3b30bdd54707/e2e/EXAMPLES.md) | Full recipes and skeletons |
+| [LLM_GUIDE.md](https://github.com/cstrickland98/AzerothGhost/blob/15fc7bf6273d/e2e/LLM_GUIDE.md) | Compact MUST/NEVER + APIs |
+| [EXAMPLES.md](https://github.com/cstrickland98/AzerothGhost/blob/15fc7bf6273d/e2e/EXAMPLES.md) | Full recipes and skeletons |
 | `.agents/docs/e2e-policy.md` | Do not add e2e unless asked; suite conventions |
 
 ---
@@ -43,7 +43,7 @@ cp go.work.example go.work   # gitignored; edit the replace path
 ```
 
 `e2e/go.mod` replaces `github.com/azerothcore/AzerothGhost` with the fork
-`github.com/cstrickland98/AzerothGhost` at `3b30bdd` (branch `wn/fixture`: v1.0.8 plus the
+`github.com/cstrickland98/AzerothGhost` at `15fc7bf` (branch `wn/fixture`: v1.0.8 plus the
 fixture stores in `e2e/fixture`; see `go.sum`). `go test` / `go mod download` fetch that module.
 
 ---
