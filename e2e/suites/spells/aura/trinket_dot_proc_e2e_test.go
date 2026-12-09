@@ -113,20 +113,12 @@ func TestAC_27820_HarmfulSpellTrinketsProcOnDotApply(t *testing.T) {
 		Issue:    27820,
 	})
 
-	// Subtests close the harness's cached world DB after the first one; spawns need their own.
-	db, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.Preconditionf(t, "world DB: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
 	lock := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{
 		Prefix: "DotPrc",
 		Race:   e2eharness.RaceHuman,
 		Class:  e2eharness.ClassWarlock,
 		Level:  80,
 	})
-	lock.WorldDB = db
 	lock.TeleportPad(t, e2eharness.PackagePad(t))
 	lock.Learn(t, dotProcSpellCorruption)
 	lock.Learn(t, dotProcSpellFelArmor)

@@ -71,16 +71,6 @@ func TestAC_17825_EntrapmentRootsTrapVictim(t *testing.T) {
 	hunter := e2eharness.ByRole(t, bots, "hunter")
 	placer := e2eharness.ByRole(t, bots, "placer")
 
-	// Spawn opens the world DB lazily, ties its Close to the calling (sub)test and caches
-	// it on the bot, so the second subtest would inherit a closed handle and lose spawn
-	// cleanup. Open it here so it lives as long as the parent test.
-	worldDB, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.HarnessFailf(t, "open world DB: %v", err)
-	}
-	t.Cleanup(func() { _ = worldDB.Close() })
-	placer.WorldDB = worldDB
-
 	pad := e2eharness.PackagePad(t)
 	hunter.TeleportPad(t, pad)
 	placer.TeleportPad(t, pad)

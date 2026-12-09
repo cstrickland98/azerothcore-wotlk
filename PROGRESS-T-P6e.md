@@ -9,3 +9,4 @@ per step; prediction in parentheses. "no-store" = runs with neither state nor sp
 | Step | Commit | noRaw (pred.) | no-store | raw | sql-tagged |
 |---|---|---:|---:|---:|---:|
 | A1 | pin to the fork | 141 (141) | 85 | 25 | 0 |
+| A2 | drop 4 of 5 OpenWorldDB workarounds (trap_los moves to A3c: clearSpot reads bot.WorldDB) | 144 (144) | 85 | 22 | 0 |

@@ -68,15 +68,6 @@ func TestBattlegroundBuff_AppliesToPlayerOnAnyFloor(t *testing.T) {
 		Class: e2eharness.ClassPaladin, Level: 80,
 	})
 
-	// Spawn opens the world DB lazily and ties its Close to the calling subtest; opening it
-	// here keeps spawn cleanup working in every subtest, not only the first.
-	worldDB, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.HarnessFailf(t, "open world DB: %v", err)
-	}
-	t.Cleanup(func() { _ = worldDB.Close() })
-	bot.WorldDB = worldDB
-
 	pad := e2eharness.PackagePad(t)
 	for _, spot := range []struct {
 		name  string

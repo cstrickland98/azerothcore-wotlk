@@ -181,20 +181,12 @@ func TestAura_GlyphOfShadowfiendOnlyOnDeath(t *testing.T) {
 		expiryWindow = 25 * time.Second
 	)
 
-	// Subtests close the harness's cached world DB after the first one; spawns need their own.
-	db, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.Preconditionf(t, "world DB: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
 	priest := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{
 		Prefix: "Fiend",
 		Race:   e2eharness.RaceHuman,
 		Class:  e2eharness.ClassPriest,
 		Level:  80,
 	})
-	priest.WorldDB = db
 	priest.TeleportPad(t, e2eharness.PackagePad(t))
 	priest.Learn(t, fiendSpellShadowfiend)
 	// The glyph aura is passive and hidden, so the client never sees it: learn it, save, and check the
