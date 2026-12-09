@@ -69,7 +69,7 @@ func TestGuild_MultiBotLogin(t *testing.T) {
 		}
 		cancel()
 		if err != nil {
-			fixtures.FailStore(t, "ensure account "+id.Account, err)
+			fixtures.FailStore(t, fixture.StoreAccounts, "ensure account "+id.Account, err)
 		}
 	}
 	sessions := e2eharness.LoginAllianceBots(t, idents)

@@ -111,7 +111,7 @@ func backdateLogout(t *testing.T, bot *e2eharness.ScenarioBot) {
 	ctx, cancel := context.WithTimeout(context.Background(), fixtures.StoreOpTimeout)
 	defer cancel()
 	if err := bot.Fx.StateStore().ShiftLogoutTime(ctx, fixture.GUID(bot.GUID), -time.Hour); err != nil {
-		fixtures.FailStore(t, "backdate logout time", err)
+		fixtures.FailStore(t, fixture.StoreState, "backdate logout time", err)
 	}
 }
 
