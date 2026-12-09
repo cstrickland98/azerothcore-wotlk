@@ -11,6 +11,8 @@ import (
 
 	"github.com/azerothcore/AzerothGhost/client"
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -223,15 +225,21 @@ func TestChests_CatFigurineReopen(t *testing.T) {
 func fillBackpack(t *testing.T, bot *e2eharness.ScenarioBot) {
 	t.Helper()
 	bot.Save(t)
+	// The player's own slots: 19-22 hold equipped bags, 23-38 are the backpack.
 	var bags, used int
-	if err := bot.CharDB.QueryRow("SELECT COUNT(*) FROM character_inventory WHERE guid = ? AND bag = 0 AND slot BETWEEN 19 AND 22", bot.GUID).Scan(&bags); err != nil {
-		e2eharness.HarnessFailf(t, "bag query: %v", err)
+	for _, it := range fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetInventory).Inventory {
+		if it.Container != 0 {
+			continue
+		}
+		switch {
+		case it.Slot >= 19 && it.Slot <= 22:
+			bags++
+		case it.Slot >= 23 && it.Slot <= 38:
+			used++
+		}
 	}
 	if bags != 0 {
 		e2eharness.Preconditionf(t, "full-bag fixture expects a fresh character without equipped bags")
-	}
-	if err := bot.CharDB.QueryRow("SELECT COUNT(*) FROM character_inventory WHERE guid = ? AND bag = 0 AND slot BETWEEN 23 AND 38", bot.GUID).Scan(&used); err != nil {
-		e2eharness.HarnessFailf(t, "backpack query: %v", err)
 	}
 	if used < 16 {
 		if err := bot.World.SetTarget(0); err != nil {

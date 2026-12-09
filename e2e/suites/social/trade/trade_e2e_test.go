@@ -66,23 +66,11 @@ func walkAway(t *testing.T, bot *e2eharness.ScenarioBot, from *e2eharness.Scenar
 	}
 }
 
+// inventoryCount is the saved stack total of entry after Save. The fixture reads the
+// character by the low 32 bits of its GUID, so no low-GUID fallback is needed.
 func inventoryCount(t *testing.T, bot *e2eharness.ScenarioBot, entry uint32) int {
 	t.Helper()
-	n := bot.InventoryCount(t, entry)
-	if n > 0 {
-		return n
-	}
-	// Packed ObjectGuid vs character_inventory.guid (low 32).
-	var n2 int
-	err := bot.CharDB.QueryRow(`
-		SELECT COALESCE(SUM(ii.count), 0)
-		FROM character_inventory ci
-		INNER JOIN item_instance ii ON ii.guid = ci.item
-		WHERE ci.guid=? AND ii.itemEntry=?`, bot.GUID&0xffffffff, entry).Scan(&n2)
-	if err != nil {
-		e2eharness.HarnessFailf(t, "inventoryCount low-guid: %v", err)
-	}
-	return n2
+	return bot.InventoryCount(t, entry)
 }
 
 func waitInv(t *testing.T, bot *e2eharness.ScenarioBot, entry uint32, ok func(int) bool, timeout time.Duration) int {
@@ -128,11 +116,11 @@ func TestTrade_ItemGoldDualAcceptInventories(t *testing.T) {
 	b.CombatStop(t)
 	a.SetMoney(t, 50_000)
 	b.SetMoney(t, 10_000)
-	// CharDB oracle — live PLAYER_FIELD_COINAGE often lags under pad combat noise.
+	// Saved-state oracle — live PLAYER_FIELD_COINAGE often lags under pad combat noise.
 	a.AssertMoneyAtLeast(t, 50_000)
 	b.AssertMoneyAtLeast(t, 10_000)
 	bag, slot := a.AddItemWait(t, itemLinenCloth, 1)
-	// CharDB lags the item-push; wait before using counts as the oracle.
+	// The saved inventory lags the item-push; wait before using counts as the oracle.
 	aCount0 := waitInvAtLeast(t, a, itemLinenCloth, 1, 10*time.Second)
 	bCount0 := b.InventoryCount(t, itemLinenCloth)
 	aMoney0 := a.MoneyAfterSave(t)
@@ -242,7 +230,7 @@ func TestTrade_StackableMerge(t *testing.T) {
 	// After accept: totals conserved and B gains.
 	bag, slot := a.AddItemWait(t, itemLinenCloth, 5)
 	b.AddItemWait(t, itemLinenCloth, 3)
-	// Same oracle as the dual-accept test: client push can land before CharDB.
+	// Same oracle as the dual-accept test: client push can land before the save.
 	a0 := waitInvAtLeast(t, a, itemLinenCloth, 5, 10*time.Second)
 	b0 := waitInvAtLeast(t, b, itemLinenCloth, 3, 10*time.Second)
 

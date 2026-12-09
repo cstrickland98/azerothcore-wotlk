@@ -3,12 +3,16 @@
 package obtain_test
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -87,33 +91,31 @@ func waitAura(bot *e2eharness.ScenarioBot, spellID uint32, timeout time.Duration
 }
 
 // backdateLogout moves the offline character's logout an hour into the past, well beyond the
-// 15 minute lifetime of conjured items. The logout save runs asynchronously and writes
-// logout_time itself, so it has to land first: the account is flagged offline only after that
-// save was queued, and the Water Bucket aura row is written by it.
+// 15 minute lifetime of conjured items. The logout save runs asynchronously and writes the
+// logout time itself, so it has to land first: the character is saved offline only after that
+// save was queued, and the Water Bucket aura is saved by it.
 func backdateLogout(t *testing.T, bot *e2eharness.ScenarioBot) {
 	t.Helper()
-	var (
-		online, auraRows int
-		lastErr          error
-	)
+	var online, auraSaved bool
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		lastErr = bot.CharDB.QueryRow(`
-			SELECT c.online, (SELECT COUNT(*) FROM character_aura a WHERE a.guid = c.guid AND a.spell = ?)
-			FROM characters c WHERE c.guid = ?`, spellHasWaterBucket, bot.GUID).Scan(&online, &auraRows)
-		if lastErr == nil && online == 0 && auraRows > 0 {
+		ch := fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetOnline|fixture.FacetAuras)
+		online, auraSaved = ch.Online, slices.Contains(ch.Auras, spellHasWaterBucket)
+		if !online && auraSaved {
 			break
 		}
 	}
-	if lastErr != nil || online != 0 || auraRows == 0 {
-		e2eharness.Preconditionf(t, "logout save not visible in CharDB (online=%d, aura %d rows=%d, err=%v)",
-			online, spellHasWaterBucket, auraRows, lastErr)
+	if online || !auraSaved {
+		e2eharness.Preconditionf(t, "logout save not visible in the saved state (online=%v, aura %d saved=%v)",
+			online, spellHasWaterBucket, auraSaved)
 	}
-	if _, err := bot.CharDB.Exec(`UPDATE characters SET logout_time = logout_time - 3600 WHERE guid = ?`, bot.GUID); err != nil {
-		e2eharness.HarnessFailf(t, "backdate logout_time: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), fixtures.StoreOpTimeout)
+	defer cancel()
+	if err := bot.Fx.StateStore().ShiftLogoutTime(ctx, fixture.GUID(bot.GUID), -time.Hour); err != nil {
+		fixtures.FailStore(t, "backdate logout time", err)
 	}
 }
 
-// waitInventoryCount polls CharDB until the character holds want of entry; the deletion of an
+// waitInventoryCount polls the saved inventory until the character holds want of entry; the deletion of an
 // item dropped while the inventory loads is committed asynchronously.
 func waitInventoryCount(t *testing.T, bot *e2eharness.ScenarioBot, entry uint32, want int) int {
 	t.Helper()

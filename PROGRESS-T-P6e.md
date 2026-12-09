@@ -13,3 +13,4 @@ per step; prediction in parentheses. "no-store" = runs with neither state nor sp
 | A3a | quests rewarded via Fx (adds internal/fixtures/store.go) | 146 (146) | 85 | 20 | 0 |
 | A3b | spells, cooldowns via Fx | 148 (148) | 85 | 18 | 0 |
 | A3c | instance binds, achievements, spawn lookups via Fx; trap_los workaround dropped here | 152 (152) | 85 | 14 | 0 |
+| A3d | online+auras, ShiftLogoutTime, inventory slots, trade fallback dropped | 156 (156) | 85 | 10 | 0 |
