@@ -11,3 +11,4 @@ per step; prediction in parentheses. "no-store" = runs with neither state nor sp
 | A1 | pin to the fork | 141 (141) | 85 | 25 | 0 |
 | A2 | drop 4 of 5 OpenWorldDB workarounds (trap_los moves to A3c: clearSpot reads bot.WorldDB) | 144 (144) | 85 | 22 | 0 |
 | A3a | quests rewarded via Fx (adds internal/fixtures/store.go) | 146 (146) | 85 | 20 | 0 |
+| A3b | spells, cooldowns via Fx | 148 (148) | 85 | 18 | 0 |

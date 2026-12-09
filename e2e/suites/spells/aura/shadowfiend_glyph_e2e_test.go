@@ -14,6 +14,8 @@ import (
 
 	"github.com/azerothcore/AzerothGhost/client"
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -148,20 +150,10 @@ func summonFiend(t *testing.T, priest *e2eharness.ScenarioBot, target uint64) ui
 	return fiends[0].GUID
 }
 
-// hasLearnedSpell reports whether the bot's saved character_spell rows include spellID.
+// hasLearnedSpell reports whether the bot's saved spells include spellID.
 func hasLearnedSpell(t *testing.T, bot *e2eharness.ScenarioBot, spellID uint32) bool {
 	t.Helper()
-	charDB, err := e2eharness.OpenCharDB()
-	if err != nil {
-		e2eharness.Preconditionf(t, "characters DB: %v", err)
-	}
-	defer charDB.Close()
-	var n int
-	if err := charDB.QueryRow("SELECT COUNT(*) FROM character_spell WHERE guid = ? AND spell = ?",
-		uint32(bot.GUID), spellID).Scan(&n); err != nil {
-		e2eharness.Preconditionf(t, "character_spell query: %v", err)
-	}
-	return n > 0
+	return fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetSpells).Spells[spellID]
 }
 
 func TestAura_GlyphOfShadowfiendOnlyOnDeath(t *testing.T) {

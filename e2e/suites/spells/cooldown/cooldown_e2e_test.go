@@ -3,13 +3,14 @@
 package cooldown_test
 
 import (
-	"database/sql"
 	"testing"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -58,7 +59,7 @@ func TestCooldown_SurvivesRelog(t *testing.T) {
 	bot.FlushWorld(t)
 
 	// The table stores whole seconds; the cast lands within a second of castAt
-	end := waitSavedCooldownEnd(t, bot.CharDB, bot.GUID, spellHeroism, 20*time.Second)
+	end := waitSavedCooldownEnd(t, bot, spellHeroism, 20*time.Second)
 	drift := end.Sub(castAt.Add(5 * time.Minute))
 	if drift < -2*time.Second || drift > 2*time.Second {
 		e2eharness.Assertf(t, "saved Heroism cooldown ends %s off the cast time + 5 min", drift)
@@ -125,19 +126,17 @@ func TestCooldown_CategoryBlocksOwnSpellFamilyOnly(t *testing.T) {
 	t.Logf("PASS category 19 blocked Frost Shock, not Fire Blast, and released it after %s", shockCategoryRecovery)
 }
 
-// waitSavedCooldownEnd polls the characters DB until the logout save stored the spell's cooldown.
-func waitSavedCooldownEnd(t *testing.T, db *sql.DB, guid uint64, spellID uint32, timeout time.Duration) time.Time {
+// waitSavedCooldownEnd polls the saved character state until the logout save stored the spell's cooldown.
+func waitSavedCooldownEnd(t *testing.T, bot *e2eharness.ScenarioBot, spellID uint32, timeout time.Duration) time.Time {
 	t.Helper()
-	var end int64
-	var err error
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		err = db.QueryRow(`SELECT time FROM character_spell_cooldown WHERE guid = ? AND spell = ?`, uint32(guid), spellID).Scan(&end)
-		if err == nil {
-			return time.Unix(end, 0)
+		ch := fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetCooldowns)
+		if end, ok := ch.Cooldowns[spellID]; ok {
+			return end
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	e2eharness.Preconditionf(t, "no character_spell_cooldown row for spell %d after logout: %v", spellID, err)
+	e2eharness.Preconditionf(t, "no saved cooldown for spell %d after logout", spellID)
 	return time.Time{}
 }
