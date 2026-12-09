@@ -87,7 +87,7 @@ type itemInstance struct {
 }
 
 func TestRecovery_DestroyRestoresItemAsItWas(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "items"}, Runtime: "med", Category: "items/recovery"})
+	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "items", e2eharness.TagSQL}, Runtime: "med", Category: "items/recovery"})
 
 	bot := newRecoveryBot(t, "RcDstr")
 	requireRecoveryEnabled(t, bot)
@@ -184,7 +184,7 @@ func TestRecovery_DestroyRestoresItemAsItWas(t *testing.T) {
 }
 
 func TestRecovery_VendorRecordsPriceAndBuybackMatchesItem(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "items"}, Runtime: "med", Category: "items/recovery"})
+	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "items", e2eharness.TagSQL}, Runtime: "med", Category: "items/recovery"})
 
 	bot := newRecoveryBot(t, "RcVend")
 	requireRecoveryEnabled(t, bot)
@@ -242,7 +242,7 @@ func TestRecovery_VendorRecordsPriceAndBuybackMatchesItem(t *testing.T) {
 }
 
 func TestRecovery_PartialStackRecordsOnlyRemovedCount(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"short", "items"}, Runtime: "short", Category: "items/recovery"})
+	meta.Begin(t, meta.TestMeta{Tags: []string{"short", "items", e2eharness.TagSQL}, Runtime: "short", Category: "items/recovery"})
 
 	bot := newRecoveryBot(t, "RcStak")
 	requireRecoveryEnabled(t, bot)
@@ -275,7 +275,7 @@ func TestRecovery_PartialStackRecordsOnlyRemovedCount(t *testing.T) {
 }
 
 func TestRecovery_DisenchantRecordsLootedMaterials(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "items"}, Runtime: "med", Category: "items/recovery"})
+	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "items", e2eharness.TagSQL}, Runtime: "med", Category: "items/recovery"})
 
 	bot := newRecoveryBot(t, "RcDise")
 	requireRecoveryEnabled(t, bot)
@@ -325,6 +325,9 @@ func newRecoveryBot(t *testing.T, prefix string) *e2eharness.ScenarioBot {
 		Level:         80,
 		LearnAllClass: true,
 	})
+	// Oracle-only (tag sql): recovery_item, recovery_item_loot and the item_instance column
+	// formats have no fixture facet, so these tests read bot.CharDB.
+	e2eharness.RequireSQL(t, bot)
 	bot.TeleportPad(t, e2eharness.PackagePad(t))
 	return bot
 }

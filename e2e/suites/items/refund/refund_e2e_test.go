@@ -34,7 +34,7 @@ const (
 )
 
 func TestRefund_DestroyDeletesRefundRow(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"short", "items"}, Runtime: "short", Category: "items/refund"})
+	meta.Begin(t, meta.TestMeta{Tags: []string{"short", "items", e2eharness.TagSQL}, Runtime: "short", Category: "items/refund"})
 
 	bot := newRefundBot(t, "RfDstr")
 	item, bag, slot := buyRefundable(t, bot)
@@ -51,7 +51,7 @@ func TestRefund_DestroyDeletesRefundRow(t *testing.T) {
 }
 
 func TestRefund_CharacterDeleteDeletesRefundRows(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"short", "items"}, Runtime: "short", Category: "items/refund"})
+	meta.Begin(t, meta.TestMeta{Tags: []string{"short", "items", e2eharness.TagSQL}, Runtime: "short", Category: "items/refund"})
 
 	bot := newRefundBot(t, "RfDelC")
 	item, _, _ := buyRefundable(t, bot)
@@ -113,6 +113,9 @@ func newRefundBot(t *testing.T, prefix string) *e2eharness.ScenarioBot {
 		Class:  e2eharness.ClassWarrior,
 		Level:  80,
 	})
+	// Oracle-only (tag sql): the oracle is item_refund_instance row hygiene, which no
+	// fixture facet covers, so these tests read bot.CharDB.
+	e2eharness.RequireSQL(t, bot)
 	bot.TeleportPad(t, e2eharness.PackagePad(t))
 	return bot
 }

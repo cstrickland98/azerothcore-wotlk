@@ -16,3 +16,4 @@ per step; prediction in parentheses. "no-store" = runs with neither state nor sp
 | A3d | online+auras, ShiftLogoutTime, inventory slots, trade fallback dropped | 156 (156) | 85 | 10 | 0 |
 | A3e | guild membership via Fx; accounts via Fx.Accounts | 157 (157) | 85 | 9 | 0 |
 | A3f | spikes: NewScenario OwnAccounts, spikes_accounts deleted | 159 (159) | 85 | 7 | 0 |
+| A4 | 7 oracle-only tests tagged sql + RequireSQL; README inventory | 159 run, 7 filtered by E2E_SKIP_TAGS=sql | 85 | 7 | 7 |

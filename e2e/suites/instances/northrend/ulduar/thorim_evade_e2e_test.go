@@ -35,7 +35,7 @@ import (
 // hostile Thorim comes back, and the instance save keeps his encounter DONE.
 func TestUlduar_ThorimEvadeDespawnDoesNotYield(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
-		Tags:     []string{"long", "instances", "multi_bot"},
+		Tags:     []string{"long", "instances", "multi_bot", e2eharness.TagSQL},
 		Runtime:  "long",
 		Category: "instances/northrend/ulduar",
 	})
@@ -86,6 +86,9 @@ func TestUlduar_ThorimEvadeDespawnDoesNotYield(t *testing.T) {
 	})
 	driver := e2eharness.ByRole(t, bots, "driver")
 	bait := e2eharness.ByRole(t, bots, "bait")
+	// Oracle-only (tag sql): the saved encounter state is parsed from instance.data by field
+	// index, which no fixture facet covers, so the test reads driver.CharDB.
+	e2eharness.RequireSQL(t, driver)
 
 	// A plain tele would hand each bot its own instance copy; .summon pulls the bait into the
 	// driver's. Stay GM through the raid enter.
