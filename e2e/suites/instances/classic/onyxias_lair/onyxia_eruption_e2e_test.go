@@ -18,6 +18,8 @@ import (
 
 	"github.com/azerothcore/AzerothGhost/client"
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -250,27 +252,15 @@ func monsterMoveDrop(data []byte) (guid uint64, fromZ, toZ float32, length time.
 
 type fissurePos struct{ x, y, z float32 }
 
+// loadLavaFissures reads the Lava Fissure spawns of Onyxia's Lair from the persistent spawn
+// records, keyed by gameobject entry.
 func loadLavaFissures(t *testing.T) map[uint32]fissurePos {
 	t.Helper()
-	db, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.Preconditionf(t, "world DB: %v", err)
-	}
-	defer db.Close()
-	rows, err := db.Query("SELECT `id`, `position_x`, `position_y`, `position_z` FROM `gameobject` WHERE `map` = ?", onyxiasLairMap)
-	if err != nil {
-		e2eharness.Preconditionf(t, "load Onyxia's Lair gameobjects: %v", err)
-	}
-	defer rows.Close()
+	fx := e2eharness.NewFixture(t)
 	out := map[uint32]fissurePos{}
-	for rows.Next() {
-		var id uint32
-		var p fissurePos
-		if err := rows.Scan(&id, &p.x, &p.y, &p.z); err != nil {
-			e2eharness.Preconditionf(t, "scan gameobject: %v", err)
-		}
-		if isLavaFissure(id) {
-			out[id] = p
+	for _, s := range fixtures.QuerySpawns(t, fx, fixture.SpawnQuery{Kind: fixture.GameObject, Map: onyxiasLairMap}) {
+		if isLavaFissure(s.Entry) {
+			out[s.Entry] = fissurePos{s.X, s.Y, s.Z}
 		}
 	}
 	if len(out) != 52 {

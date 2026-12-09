@@ -13,6 +13,8 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -185,14 +187,8 @@ func grantAchievement(t *testing.T, bot *e2eharness.ScenarioBot, achievement uin
 	bot.Save(t)
 
 	deadline := time.Now().Add(10 * time.Second)
-	var count int
 	for {
-		if err := bot.CharDB.QueryRow(
-			`SELECT COUNT(*) FROM character_achievement WHERE guid=? AND achievement=?`,
-			bot.GUID, achievement).Scan(&count); err != nil {
-			e2eharness.HarnessFailf(t, "read character_achievement: %v", err)
-		}
-		if count > 0 {
+		if fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetAchievements).Achievements[achievement] {
 			break
 		}
 		if time.Now().After(deadline) {

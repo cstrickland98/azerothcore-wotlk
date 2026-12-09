@@ -9,6 +9,8 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -228,23 +230,17 @@ func TestBind_CharacterInstanceAfterEnter(t *testing.T) {
 	}
 	bot.Save(t)
 	var n int
-	var lastErr error
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		lastErr = bot.CharDB.QueryRow(
-			`SELECT COUNT(*) FROM character_instance WHERE guid=?`, bot.GUID,
-		).Scan(&n)
-		if lastErr == nil && n > 0 {
+		n = len(fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetInstanceBinds).InstanceBinds)
+		if n > 0 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if lastErr != nil {
-		e2eharness.HarnessFailf(t, "character_instance query: %v", lastErr)
-	}
 	if n <= 0 {
-		e2eharness.Assertf(t, "expected character_instance row after Stockade enter+save, got count=%d map=%d", n, m)
+		e2eharness.Assertf(t, "expected a saved instance bind after Stockade enter+save, got count=%d map=%d", n, m)
 	}
 	bot.AssertWorldAlive(t)
-	t.Logf("PASS character_instance rows=%d map=%d", n, m)
+	t.Logf("PASS saved instance binds=%d map=%d", n, m)
 }

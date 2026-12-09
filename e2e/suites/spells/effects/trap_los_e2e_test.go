@@ -14,6 +14,8 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -88,15 +90,6 @@ func TestTrap_EveryTrapAffectsItsVictimOnAnyFloor(t *testing.T) {
 	})
 	hunter := e2eharness.ByRole(t, bots, "hunter")
 	placer := e2eharness.ByRole(t, bots, "placer")
-
-	// Spawn opens the world DB lazily and ties its Close to the calling subtest; opening it
-	// here keeps spawn cleanup working in every subtest, not only the first.
-	worldDB, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.HarnessFailf(t, "open world DB: %v", err)
-	}
-	t.Cleanup(func() { _ = worldDB.Close() })
-	placer.WorldDB = worldDB
 
 	pad := e2eharness.PackagePad(t)
 	// Grouped so both bots land in the same dungeon instances.
@@ -261,26 +254,26 @@ func auraUpdateApplies(data []byte, target uint64, auras []uint32) bool {
 func clearSpot(t *testing.T, bot *e2eharness.ScenarioBot) []uint32 {
 	t.Helper()
 	x, y, _, mapID := bot.Pos()
-	rows, err := bot.WorldDB.Query(
-		`SELECT id, COUNT(*) FROM creature WHERE map = ? AND spawnMask & 1 AND phaseMask & 1
-			AND POW(position_x - ?, 2) + POW(position_y - ?, 2) < ? GROUP BY id`,
-		mapID, x, y, trapLOSClearRadius*trapLOSClearRadius)
-	if err != nil {
-		e2eharness.HarnessFailf(t, "query creatures near %.1f, %.1f: %v", x, y, err)
-	}
+	// Creature spawns of the normal difficulty and the default phase in the circle; the
+	// store answers a box, so the circle is cut out here.
+	found := fixtures.QuerySpawns(t, bot.Fx, fixture.SpawnQuery{
+		Kind: fixture.Creature, Map: mapID, SpawnMask: 1, PhaseMask: 1,
+		MinX: x - trapLOSClearRadius, MaxX: x + trapLOSClearRadius,
+		MinY: y - trapLOSClearRadius, MaxY: y + trapLOSClearRadius,
+	})
 	var entries []uint32
 	spawns := 0
-	for rows.Next() {
-		var entry uint32
-		var count int
-		if err := rows.Scan(&entry, &count); err != nil {
-			_ = rows.Close()
-			e2eharness.HarnessFailf(t, "scan creature entry: %v", err)
+	for _, s := range found {
+		dx, dy := s.X-x, s.Y-y
+		if dx*dx+dy*dy >= trapLOSClearRadius*trapLOSClearRadius {
+			continue
 		}
-		entries = append(entries, entry)
-		spawns += count
+		if !slices.Contains(entries, s.Entry) {
+			entries = append(entries, s.Entry)
+		}
+		spawns++
 	}
-	_ = rows.Close()
+	slices.Sort(entries)
 	if len(entries) == 0 {
 		return nil
 	}
