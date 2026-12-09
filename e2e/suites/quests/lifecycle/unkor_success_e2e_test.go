@@ -50,6 +50,12 @@ func TestAC_26277_UnkorSubmitsForSuccess(t *testing.T) {
 	if _, inLog := bot.QuestStatus(t, questSuccess); inLog || waitQuestRewarded(t, bot, questSuccess, 0) {
 		e2eharness.Preconditionf(t, "quest %d already taken before Unkor submits", questSuccess)
 	}
+	// Second, client-visible check of the same setup: the server's rewarded-quest list.
+	if completed := bot.QuestsCompleted(t); !completed[questDontKillTheFatOne] || completed[questSuccess] {
+		e2eharness.Preconditionf(t, "SMSG_QUERY_QUESTS_COMPLETED_RESPONSE: quest %d rewarded=%v (want true),"+
+			" quest %d rewarded=%v (want false)", questDontKillTheFatOne, completed[questDontKillTheFatOne],
+			questSuccess, completed[questSuccess])
+	}
 
 	unkorGUID := bot.Spawn(t, creatureUnkor, 10*time.Second)
 	bot.CombatReady(t)

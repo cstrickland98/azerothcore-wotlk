@@ -130,4 +130,8 @@ func rewardReportQuest(t *testing.T, bot *e2eharness.ScenarioBot, kadrakGUID uin
 	if !ch.Quests[questID].Rewarded {
 		e2eharness.ConfirmedBugf(t, 27417, "quest %d was not rewarded", questID)
 	}
+	// Second, client-visible check: the server's rewarded-quest list.
+	if !bot.QuestsCompleted(t)[questID] {
+		e2eharness.ConfirmedBugf(t, 27417, "quest %d missing from SMSG_QUERY_QUESTS_COMPLETED_RESPONSE", questID)
+	}
 }

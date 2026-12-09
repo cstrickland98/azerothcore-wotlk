@@ -180,6 +180,9 @@ func grantAchievement(t *testing.T, bot *e2eharness.ScenarioBot, achievement uin
 	t.Helper()
 	bot.GM(t, ".gm off")
 	bot.FlushWorld(t)
+	// SMSG_ACHIEVEMENT_EARNED is sent once, so the waiter is armed before the grant.
+	waitEarned, cancelEarned := bot.ArmAchievementEarned(achievement)
+	defer cancelEarned()
 	bot.GM(t, ".achievement add "+strconv.FormatUint(uint64(achievement), 10))
 	bot.FlushWorld(t)
 	bot.GM(t, ".gm on")
@@ -195,6 +198,10 @@ func grantAchievement(t *testing.T, bot *e2eharness.ScenarioBot, achievement uin
 			e2eharness.Preconditionf(t, ".achievement add %d did not grant the achievement", achievement)
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+	// Second, client-visible check of the same setup.
+	if _, err := waitEarned(e2eharness.DefaultProtocolCheckTimeout); err != nil {
+		e2eharness.Preconditionf(t, ".achievement add %d: %v", achievement, err)
 	}
 	t.Logf("granted achievement %d", achievement)
 }
