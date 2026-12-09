@@ -10,6 +10,8 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -82,20 +84,14 @@ func TestAC_26277_UnkorSubmitsForSuccess(t *testing.T) {
 		e2eharness.QuestStatusName(status))
 }
 
-// Rewarding a quest saves the character asynchronously, so the row can land a moment later.
+// Rewarding a quest saves the character asynchronously, so the saved state can show it a moment later.
 func waitQuestRewarded(t *testing.T, bot *e2eharness.ScenarioBot, questID uint32, timeout time.Duration) bool {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for {
-		var rewarded int
-		if err := bot.CharDB.QueryRow(
-			"SELECT COUNT(*) FROM character_queststatus_rewarded WHERE guid = ? AND quest = ?",
-			bot.GUID, questID,
-		).Scan(&rewarded); err != nil {
-			e2eharness.HarnessFailf(t, "query rewarded quest=%d: %v", questID, err)
-		}
-		if rewarded == 1 || !time.Now().Before(deadline) {
-			return rewarded == 1
+		rewarded := fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetQuests).Quests[questID].Rewarded
+		if rewarded || !time.Now().Before(deadline) {
+			return rewarded
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

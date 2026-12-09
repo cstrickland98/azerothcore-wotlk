@@ -9,6 +9,8 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -124,14 +126,8 @@ func rewardReportQuest(t *testing.T, bot *e2eharness.ScenarioBot, kadrakGUID uin
 	bot.FlushWorld(t)
 	bot.Save(t)
 
-	var rewarded int
-	if err := bot.CharDB.QueryRow(
-		"SELECT COUNT(*) FROM character_queststatus_rewarded WHERE guid = ? AND quest = ?",
-		bot.GUID, questID,
-	).Scan(&rewarded); err != nil {
-		e2eharness.HarnessFailf(t, "query rewarded quest=%d: %v", questID, err)
-	}
-	if rewarded != 1 {
+	ch := fixtures.MustLoadCharacter(t, bot.Fx, bot.GUID, fixture.FacetQuests)
+	if !ch.Quests[questID].Rewarded {
 		e2eharness.ConfirmedBugf(t, 27417, "quest %d was not rewarded", questID)
 	}
 }
