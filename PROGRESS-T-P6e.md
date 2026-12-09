@@ -1,0 +1,11 @@
+# T-P6e progress (temporary; deleted at the end)
+
+Design: plans repo `rewrite/rewrite.P6-FIXTURE.md` section 7 (A1-A4), 9.0, 9.0a, 9.0b.
+Harness: fork `github.com/cstrickland98/AzerothGhost` `wn/fixture` 526bc52.
+
+Static count: tests that run with no characters/world SQL (state and spawns from a backend),
+per step; prediction in parentheses. "no-store" = runs with neither state nor spawns store.
+
+| Step | Commit | noRaw (pred.) | no-store | raw | sql-tagged |
+|---|---|---:|---:|---:|---:|
+| A1 | pin to the fork | 141 (141) | 85 | 25 | 0 |

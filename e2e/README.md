@@ -10,8 +10,8 @@ Authoring rules for the existing suite live in the harness:
 
 | Doc | Audience |
 |-----|----------|
-| [LLM_GUIDE.md](https://github.com/azerothcore/AzerothGhost/blob/v1.0.8/e2e/LLM_GUIDE.md) | Compact MUST/NEVER + APIs |
-| [EXAMPLES.md](https://github.com/azerothcore/AzerothGhost/blob/v1.0.8/e2e/EXAMPLES.md) | Full recipes and skeletons |
+| [LLM_GUIDE.md](https://github.com/cstrickland98/AzerothGhost/blob/526bc52271c6/e2e/LLM_GUIDE.md) | Compact MUST/NEVER + APIs |
+| [EXAMPLES.md](https://github.com/cstrickland98/AzerothGhost/blob/526bc52271c6/e2e/EXAMPLES.md) | Full recipes and skeletons |
 | `.agents/docs/e2e-policy.md` | Do not add e2e unless asked; suite conventions |
 
 ---
@@ -42,8 +42,9 @@ cp go.work.example go.work   # gitignored; edit the replace path
 # replace github.com/azerothcore/AzerothGhost => /path/to/AzerothGhost
 ```
 
-`e2e/go.mod` pins `github.com/azerothcore/AzerothGhost v1.0.8` (see `go.sum`).
-`go test` / `go mod download` fetch that module.
+`e2e/go.mod` replaces `github.com/azerothcore/AzerothGhost` with the fork
+`github.com/cstrickland98/AzerothGhost` at `526bc52` (branch `wn/fixture`: v1.0.8 plus the
+fixture stores in `e2e/fixture`; see `go.sum`). `go test` / `go mod download` fetch that module.
 
 ---
 
@@ -57,6 +58,11 @@ Copy and adjust [`e2e/.env.example`](./.env.example). Stock AC and CI use `acore
 | `E2E_AUTH_DSN` | `acore:acore@tcp(127.0.0.1:3306)/acore_auth` | Auth DB |
 | `E2E_CHAR_DSN` | `acore:acore@tcp(127.0.0.1:3306)/acore_characters` | Characters DB |
 | `E2E_WORLD_DSN` | `acore:acore@tcp(127.0.0.1:3306)/acore_world` | World DB (spawns, tele names, cleanup) |
+| `E2E_CONTROL_ADDR` | unset | Test-control port; when set, saved state and spawns come from it instead of the characters and world DBs |
+| `E2E_CONTROL_TOKEN` | unset | Token for `E2E_CONTROL_ADDR` |
+
+A DSN variable set to the empty string switches that store off; an unset one keeps the default. The
+harness helpers read saved state and spawns through `ScenarioBot.Fx` (`e2e/fixture` in the harness).
 
 Optional filters (`internal/meta`):
 
