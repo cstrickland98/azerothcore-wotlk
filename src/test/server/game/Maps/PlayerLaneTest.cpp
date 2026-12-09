@@ -136,8 +136,8 @@ TEST_F(PlayerLaneTest, RealPlayerLane_OwnedPlayerWritableButNotChangeable)
     player->Relocate(WorldCoord(TASK_X + 0.5f), WorldCoord(TASK_Y + 0.5f), 0.0f);
     ASSERT_TRUE(player->IsSerialLane());
 
-    Acore::MapThreading::ScopedColourPass pass(_testMap, Acore::MapThreading::GridColourIndex(TASK_X, TASK_Y), TASK_X,
-        TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(GetTestMap(), Acore::MapThreading::GridColourIndex(TASK_X, TASK_Y),
+        TASK_X, TASK_Y);
     EXPECT_TRUE(Acore::MapThreading::IsWritable(player));
     EXPECT_FALSE(Acore::MapThreading::CanChange(player));
 }
@@ -150,8 +150,8 @@ TEST_F(PlayerLaneTest, FilteredPlayer_OwnedPlayerChangeable)
     player->Relocate(WorldCoord(TASK_X + 0.5f), WorldCoord(TASK_Y + 0.5f), 0.0f);
     ASSERT_FALSE(player->IsSerialLane());
 
-    Acore::MapThreading::ScopedColourPass pass(_testMap, Acore::MapThreading::GridColourIndex(TASK_X, TASK_Y), TASK_X,
-        TASK_Y);
+    Acore::MapThreading::ScopedColourPass pass(GetTestMap(), Acore::MapThreading::GridColourIndex(TASK_X, TASK_Y),
+        TASK_X, TASK_Y);
     EXPECT_TRUE(Acore::MapThreading::CanChange(player));
 }
 
