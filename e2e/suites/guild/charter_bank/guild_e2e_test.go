@@ -3,13 +3,15 @@
 package charter_bank_test
 
 import (
-	"database/sql"
+	"context"
 	"testing"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
+	"github.com/azerothcore/AzerothGhost/e2e/fixture"
+	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/fixtures"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
@@ -17,7 +19,7 @@ import (
 func TestGuild_CharterBuy(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "guild"}, Runtime: "med", Category: "guild/charter_bank"})
 
-	leader, setup, charDB := e2eharness.SetupGuildLeader(t, "GldBuy")
+	leader, setup, _ := e2eharness.SetupGuildLeader(t, "GldBuy")
 	if leader == nil || leader.GUID == 0 {
 		e2eharness.Preconditionf(t, "guild leader setup failed")
 	}
@@ -27,27 +29,26 @@ func TestGuild_CharterBuy(t *testing.T) {
 	if setup.PetitionGUID == 0 && setup.ItemLow == 0 {
 		e2eharness.Assertf(t, "SetupGuildLeader missing petition identity (charter buy incomplete)")
 	}
-	// guild_member insert is async (CharacterDatabase worker) after TURN_IN OK.
+	// The guild membership is saved asynchronously (CharacterDatabase worker) after TURN_IN OK.
+	// The leader is a Session, not a ScenarioBot, so it reads through its own fixture.
+	fx := e2eharness.NewFixture(t)
 	guid := leader.GUID & 0xffffffff
 	var guildID uint32
 	deadline := time.Now().Add(10 * time.Second)
 	var err error
 	for time.Now().Before(deadline) {
-		err = charDB.QueryRow(`SELECT guildid FROM guild_member WHERE guid=?`, guid).Scan(&guildID)
-		if err == nil && guildID != 0 {
-			break
-		}
-		err = charDB.QueryRow(`SELECT guildid FROM guild WHERE leaderguid=?`, guid).Scan(&guildID)
-		if err == nil && guildID != 0 {
+		var ch *fixture.Character
+		if ch, err = fixtures.LoadCharacter(t, fx, guid, fixture.FacetGuild); err == nil && ch.GuildID != 0 {
+			guildID = ch.GuildID
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	if guildID == 0 {
-		if err != nil && err != sql.ErrNoRows {
-			e2eharness.Assertf(t, "leader not in guild_member/guild after charter turn-in: err=%v guid=%d", err, guid)
+		if err != nil {
+			e2eharness.Assertf(t, "leader not in a saved guild after charter turn-in: err=%v guid=%d", err, guid)
 		} else {
-			e2eharness.Assertf(t, "leader not in guild_member/guild after charter turn-in (no row) guid=%d", guid)
+			e2eharness.Assertf(t, "leader not in a saved guild after charter turn-in (no guild) guid=%d", guid)
 		}
 	}
 	t.Logf("PASS charter buy+turn-in guild=%q id=%d leader=%d petition=0x%X",
@@ -59,9 +60,18 @@ func TestGuild_MultiBotLogin(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "guild", "multi_bot"}, Runtime: "med", Category: "guild/charter_bank"})
 
 	idents := e2eharness.MakeBotIdents("GldSign", 3)
-	auth, char := e2eharness.OpenTestDBs(t)
-	e2eharness.EnsureBotAccounts(t, auth, idents)
-	_ = char
+	acc := e2eharness.NewFixture(t).AccountsStore()
+	for _, id := range idents {
+		ctx, cancel := context.WithTimeout(context.Background(), fixtures.StoreOpTimeout)
+		_, err := acc.EnsureAccount(ctx, id.Account, e2eharness.DefaultPassword)
+		if err == nil {
+			err = acc.SetGMLevel(ctx, id.Account, 3)
+		}
+		cancel()
+		if err != nil {
+			fixtures.FailStore(t, "ensure account "+id.Account, err)
+		}
+	}
 	sessions := e2eharness.LoginAllianceBots(t, idents)
 	if len(sessions) != 3 {
 		e2eharness.Preconditionf(t, "want 3 sessions, got %d", len(sessions))
